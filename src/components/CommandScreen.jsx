@@ -14,6 +14,7 @@ import PracticePlanPrint from "./PracticePlanPrint.jsx";
 import BenchmarkLivePanel from "./BenchmarkLivePanel.jsx";
 import { EntitlementLockedMessage } from "./EntitlementNotice.jsx";
 import { catalogIdForError } from "../upsellCatalog.js";
+import { IS_NATIVE_APP, openNativeLivePractice } from "../native.js";
 
 // ── Local icon subset ──────────────────────────────────────────────────────────
 const Ic={
@@ -2630,6 +2631,8 @@ export default function CommandScreen({data,liveId,setLiveId,coachId,goHome,refr
   // header speaker icon simply never hears the two-minute/time's-up cues.
   const audioPromptSessionRef=useRef(null);
   useEffect(()=>{
+    // The iOS app plays its cues from the native live screen instead.
+    if(IS_NATIVE_APP)return;
     if(stage==="live"&&session&&audioPromptSessionRef.current!==session.id){
       audioPromptSessionRef.current=session.id;
       setShowAudioPrompt(true);
@@ -2956,6 +2959,30 @@ export default function CommandScreen({data,liveId,setLiveId,coachId,goHome,refr
     lastSyncedAtRef.current=Date.now();
     setSession(prev=>(prev&&fresh.version<prev.version)?prev:fresh);
   },[practice]);
+
+  // iOS app: once a practice is live, the native live screen
+  // (ios/App/App/LivePractice) opens over this one and drives the session
+  // through the same live_session_command. This screen stays mounted
+  // underneath for attendance, notes, groups and live edits, and takes over
+  // when the coach taps "Full controls" there; "Open App View" in the menu
+  // brings the native screen back.
+  const [nativeLiveOpen,setNativeLiveOpen]=useState(false);
+  const nativeCloseRef=useRef(null);
+  const nativeAutoOpenedRef=useRef(null);
+  const openNativeLive=useCallback(async()=>{
+    if(!IS_NATIVE_APP||!session||!practice||nativeCloseRef.current)return;
+    setNativeLiveOpen(true);
+    const close=await openNativeLivePractice({sessionId:session.id,practiceId:practice.id,userId:coachId,teamName:team?team.name:"",
+      onClose:()=>{nativeCloseRef.current=null;setNativeLiveOpen(false);reconcileSession();}});
+    if(close)nativeCloseRef.current=close;else setNativeLiveOpen(false);
+  },[session,practice,coachId,team,reconcileSession]);
+  useEffect(()=>{
+    if(!IS_NATIVE_APP||stage!=="live"||!session||nativeAutoOpenedRef.current===session.id)return;
+    nativeAutoOpenedRef.current=session.id;
+    openNativeLive().catch(e=>console.error("openNativeLive:",e));
+    // eslint-disable-next-line
+  },[stage,session&&session.id]);
+  useEffect(()=>()=>{if(nativeCloseRef.current)nativeCloseRef.current();},[]);
 
   // Realtime: pick up control handoffs / phase changes from another device.
   // postgres_changes has no catch-up/replay -- on the "not great" service a
@@ -3988,6 +4015,7 @@ export default function CommandScreen({data,liveId,setLiveId,coachId,goHome,refr
             {showEllipsis&&<div className="mini-menu" style={{right:0,minWidth:160}}>
               <button className="mm-item" onClick={()=>{setShowEllipsis(false);goHome();}}>Leave (keeps running)</button>
               {isController&&amHeadCoach&&<button className="mm-item" onClick={()=>{setShowEllipsis(false);setShowEditBuilder(true);}}>Edit Practice</button>}
+              {IS_NATIVE_APP&&session&&!nativeLiveOpen&&<button className="mm-item" onClick={()=>{setShowEllipsis(false);openNativeLive();}}>Open App View</button>}
               {session&&<button className="mm-item" onClick={()=>{setShowEllipsis(false);shareLive("helper_read");}}>Share Live Link</button>}
               {isController&&<button className="mm-item" onClick={endPractice} disabled={!!ending}>{ending==="completing"?"Ending...":"End Practice"}</button>}
               {isController&&<button className="mm-item mm-danger" onClick={abortPractice} disabled={!!ending}>{ending==="aborting"?"Aborting...":"Abort Practice"}</button>}

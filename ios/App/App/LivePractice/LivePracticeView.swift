@@ -1,0 +1,306 @@
+import SwiftUI
+
+// The native live practice screen: what's happening now, the clock, and big
+// Back / Next controls. Attendance, notes, groups, the overview list and live
+// editing stay on the web screen; "Full controls" closes this view and the
+// web live screen underneath takes over (it's the same session).
+struct LivePracticeView: View {
+    @ObservedObject var store: LiveStore
+    @State private var confirmEnd = false
+
+    var body: some View {
+        ZStack {
+            Palette.background.ignoresSafeArea()
+            if store.session == nil || store.current == nil {
+                ProgressView().tint(Palette.accent)
+            } else if store.session?.status != "active" {
+                ended
+            } else {
+                content
+            }
+        }
+        .preferredColorScheme(.dark)
+        .alert("End practice?", isPresented: $confirmEnd) {
+            Button("End Practice", role: .destructive) { store.endPractice() }
+            Button("Keep going", role: .cancel) {}
+        } message: {
+            Text("This finishes the practice for everyone.")
+        }
+        .alert("Something went wrong", isPresented: Binding(get: { store.errorMessage != nil }, set: { if !$0 { store.errorMessage = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(store.errorMessage ?? "")
+        }
+    }
+
+    private var content: some View {
+        VStack(spacing: 0) {
+            header
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    nowPlaying
+                    clock
+                    if store.isBlock { stationList }
+                    details
+                    upNext
+                }
+                .padding(.horizontal, 20)
+                .padding(.vertical, 16)
+            }
+            controls
+        }
+    }
+
+    // MARK: Header
+
+    private var header: some View {
+        HStack(spacing: 10) {
+            Button { store.close() } label: {
+                Label("Full controls", systemImage: "rectangle.grid.1x2")
+                    .font(.system(size: 14, weight: .semibold))
+            }
+            .buttonStyle(.bordered)
+            .tint(.white)
+            Spacer()
+            Circle()
+                .fill(store.syncHealthy ? Palette.accent : Palette.caution)
+                .frame(width: 8, height: 8)
+            Text("LIVE").font(.system(size: 13, weight: .heavy)).tracking(1.5).foregroundColor(Palette.accent)
+            Text(store.teamName).font(.system(size: 14, weight: .semibold)).foregroundColor(Palette.muted).lineLimit(1)
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 10)
+    }
+
+    // MARK: Now
+
+    private var nowPlaying: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(store.phaseLabel.uppercased())
+                .font(.system(size: 13, weight: .heavy)).tracking(1.5)
+                .foregroundColor(store.inTransition ? Palette.caution : Palette.accent)
+            Text(titleText)
+                .font(.system(size: 34, weight: .black))
+                .foregroundColor(.white)
+                .minimumScaleFactor(0.6)
+                .lineLimit(2)
+            if let sub = subtitle {
+                Text(sub).font(.system(size: 16, weight: .medium)).foregroundColor(Palette.muted)
+            }
+            if !store.isController {
+                controllerBanner.padding(.top, 8)
+            }
+        }
+    }
+
+    private var titleText: String {
+        guard let cur = store.current else { return "" }
+        if store.isBlock && store.inTransition, store.stations.indices.contains(store.rotation + 1) {
+            return "Rotate to \(store.stations[store.rotation + 1].name ?? "next station")"
+        }
+        return cur.name ?? "Untitled"
+    }
+
+    private var subtitle: String? {
+        guard let cur = store.current else { return nil }
+        let parts = [cur.leader.map { "Coach: \($0)" }, cur.sublocations?.name].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: "  ·  ")
+    }
+
+    private var controllerBanner: some View {
+        HStack {
+            Text("Another coach is running this practice.")
+                .font(.system(size: 14, weight: .medium)).foregroundColor(.white)
+            Spacer()
+            Button("Take control") { store.takeControl() }
+                .buttonStyle(.borderedProminent).tint(Palette.field)
+        }
+        .padding(12)
+        .background(Palette.card)
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+    }
+
+    // MARK: Clock
+
+    private var clock: some View {
+        VStack(spacing: 14) {
+            HStack(alignment: .center) {
+                Text(clockText)
+                    .font(.system(size: 84, weight: .bold, design: .rounded).monospacedDigit())
+                    .foregroundColor(store.remaining < 0 ? Palette.danger : .white)
+                    .minimumScaleFactor(0.5)
+                    .lineLimit(1)
+                Spacer()
+                if store.isController {
+                    Button { store.togglePause() } label: {
+                        Image(systemName: store.isPaused ? "play.fill" : "pause.fill")
+                            .font(.system(size: 26, weight: .bold))
+                            .frame(width: 68, height: 68)
+                            .background(Palette.card)
+                            .clipShape(Circle())
+                    }
+                    .foregroundColor(.white)
+                    .accessibilityLabel(store.isPaused ? "Resume" : "Pause")
+                }
+            }
+            ProgressView(value: store.progress)
+                .tint(store.remaining < 0 ? Palette.danger : Palette.accent)
+            if store.isController {
+                HStack(spacing: 12) {
+                    smallButton("+1 min") { store.addMinute() }
+                    smallButton("-1 min") { store.removeMinute() }
+                }
+            }
+            if store.isPaused {
+                Text("PAUSED").font(.system(size: 13, weight: .heavy)).tracking(1.5).foregroundColor(Palette.caution)
+            }
+        }
+        .padding(18)
+        .background(Palette.card)
+        .clipShape(RoundedRectangle(cornerRadius: 18))
+    }
+
+    private var clockText: String {
+        let r = store.remaining
+        let total = Int(abs(r).rounded(r >= 0 ? .up : .down))
+        return (r < 0 ? "+" : "") + String(format: "%02d:%02d", total / 60, total % 60)
+    }
+
+    private func smallButton(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title).font(.system(size: 15, weight: .bold)).frame(maxWidth: .infinity).frame(height: 44)
+        }
+        .buttonStyle(.bordered)
+        .tint(.white)
+    }
+
+    // MARK: Stations
+
+    private var stationList: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            sectionTitle("Stations")
+            ForEach(Array(store.stations.enumerated()), id: \.element.id) { i, station in
+                HStack(spacing: 12) {
+                    Text("\(i + 1)")
+                        .font(.system(size: 15, weight: .heavy))
+                        .frame(width: 30, height: 30)
+                        .background(isCurrentStation(i) ? Palette.field : Palette.background)
+                        .clipShape(Circle())
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(station.name ?? "Station \(i + 1)").font(.system(size: 17, weight: .semibold))
+                        let info = [station.leader, station.sublocations?.name, station.groupLabel].compactMap { $0 }
+                        if !info.isEmpty {
+                            Text(info.joined(separator: "  ·  ")).font(.system(size: 14)).foregroundColor(Palette.muted)
+                        }
+                    }
+                    Spacer()
+                }
+                .padding(12)
+                .background(Palette.card)
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(isCurrentStation(i) ? Palette.accent : .clear, lineWidth: 2))
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+            }
+        }
+    }
+
+    private func isCurrentStation(_ i: Int) -> Bool {
+        store.blockRotates && !store.inIntro && !store.inTransition && i == store.rotation
+    }
+
+    // MARK: Details
+
+    @ViewBuilder private var details: some View {
+        if let cur = store.current, !store.isBlock {
+            if let d = cur.description, !d.isEmpty {
+                textBlock("Description", d)
+            }
+            if let c = cur.coachingPoints, !c.isEmpty {
+                textBlock("Coaching focus", c)
+            }
+        }
+    }
+
+    private func textBlock(_ title: String, _ text: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            sectionTitle(title)
+            Text(text).font(.system(size: 17)).foregroundColor(.white)
+        }
+    }
+
+    @ViewBuilder private var upNext: some View {
+        if !store.upNext.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                sectionTitle("Up next")
+                ForEach(store.upNext) { act in
+                    HStack {
+                        Text(act.name ?? "Untitled").font(.system(size: 16, weight: .medium))
+                        Spacer()
+                        Text(minutesText(act)).font(.system(size: 14, weight: .semibold).monospacedDigit()).foregroundColor(Palette.muted)
+                    }
+                    .padding(.vertical, 10).padding(.horizontal, 12)
+                    .background(Palette.card)
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                }
+            }
+        }
+    }
+
+    // Same total as actSecs() on the web for a station block.
+    private func minutesText(_ act: PlanActivity) -> String {
+        if act.isBlock {
+            let n = act.liveStations.count
+            let secs = n * act.stationSeconds + max(0, n - 1) * (act.rotates ? act.transitionSeconds : 0)
+            return "\(secs / 60)m"
+        }
+        return "\(act.durationMinutes ?? 0)m"
+    }
+
+    private func sectionTitle(_ s: String) -> some View {
+        Text(s.uppercased()).font(.system(size: 12, weight: .heavy)).tracking(1.5).foregroundColor(Palette.muted)
+    }
+
+    // MARK: Controls
+
+    private var controls: some View {
+        HStack(spacing: 12) {
+            Button { store.back() } label: {
+                Image(systemName: "chevron.left").font(.system(size: 22, weight: .bold)).frame(width: 64, height: 64)
+            }
+            .buttonStyle(.bordered).tint(.white)
+            .disabled(!store.isController || !store.canGoBack || store.sending)
+            .accessibilityLabel("Back")
+
+            Button {
+                if store.isFinalStep { confirmEnd = true } else { store.next() }
+            } label: {
+                Text(store.nextLabel)
+                    .font(.system(size: 22, weight: .heavy))
+                    .frame(maxWidth: .infinity).frame(height: 64)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(store.isFinalStep ? Palette.danger : Palette.field)
+            .disabled(!store.isController || store.sending)
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 12)
+        .padding(.bottom, 8)
+        .background(Palette.background.shadow(radius: 8))
+    }
+
+    private var ended: some View {
+        VStack(spacing: 12) {
+            Image(systemName: "checkmark.circle.fill").font(.system(size: 56)).foregroundColor(Palette.accent)
+            Text("Practice complete").font(.system(size: 28, weight: .black)).foregroundColor(.white)
+        }
+    }
+}
+
+enum Palette {
+    static let background = Color(red: 0.03, green: 0.11, blue: 0.067)   // #081c11, the app's dark field
+    static let card = Color(red: 0.07, green: 0.16, blue: 0.11)
+    static let field = Color(red: 0.176, green: 0.416, blue: 0.31)        // --field #2d6a4f
+    static let accent = Color(red: 0.32, green: 0.72, blue: 0.53)
+    static let caution = Color(red: 0.96, green: 0.62, blue: 0.2)
+    static let danger = Color(red: 0.86, green: 0.3, blue: 0.24)
+    static let muted = Color(white: 0.68)
+}
