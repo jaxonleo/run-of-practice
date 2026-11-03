@@ -1,4 +1,5 @@
 import Foundation
+#if os(iOS)
 import ActivityKit
 
 // What the lock screen / Dynamic Island Live Activity shows. Compiled into
@@ -27,3 +28,4 @@ struct LivePracticeAttributes: ActivityAttributes {
     var teamName: String
     var practiceId: String
 }
+#endif

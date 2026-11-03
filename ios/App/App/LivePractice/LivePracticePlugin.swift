@@ -57,7 +57,7 @@ public class LivePracticePlugin: CAPPlugin, CAPBridgedPlugin {
 
     @objc func updateToken(_ call: CAPPluginCall) {
         if let token = call.getString("accessToken") {
-            Task { @MainActor in self.store?.api.accessToken = token }
+            Task { @MainActor in self.store?.updateAccessToken(token) }
         }
         call.resolve()
     }

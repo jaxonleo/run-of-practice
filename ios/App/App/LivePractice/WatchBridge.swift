@@ -1,0 +1,57 @@
+import Foundation
+import WatchConnectivity
+
+// Tells the Apple Watch app which practice is live and gives it what it needs
+// to talk to Supabase itself (URL, anon key, the current access token, ids).
+// The watch then reads the session and sends live_session_command directly,
+// so Next works over the watch's own Wi-Fi or cellular even when the phone is
+// across the field. The phone republishes whenever the web view refreshes
+// the access token, and answers the watch's "send me the latest" message
+// (sent when a request comes back unauthorized).
+final class WatchBridge: NSObject, WCSessionDelegate {
+    static let shared = WatchBridge()
+
+    private var context: [String: Any] = ["active": false]
+
+    func start() {
+        guard WCSession.isSupported() else { return }
+        let session = WCSession.default
+        if session.delegate == nil { session.delegate = self }
+        if session.activationState != .activated { session.activate() }
+    }
+
+    func publish(_ newContext: [String: Any]) {
+        context = newContext.merging(["active": true]) { $1 }
+        push()
+    }
+
+    func clear() {
+        context = ["active": false]
+        push()
+    }
+
+    private func push() {
+        let session = WCSession.default
+        guard WCSession.isSupported(), session.activationState == .activated, session.isPaired, session.isWatchAppInstalled else { return }
+        // updateApplicationContext drops a dictionary identical to the last
+        // one; the timestamp makes every publish count.
+        try? session.updateApplicationContext(context.merging(["sentAt": Date().timeIntervalSince1970]) { $1 })
+    }
+
+    // MARK: WCSessionDelegate
+
+    func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState, error: Error?) {
+        DispatchQueue.main.async { self.push() }
+    }
+
+    func sessionDidBecomeInactive(_ session: WCSession) {}
+
+    func sessionDidDeactivate(_ session: WCSession) {
+        // The user switched watches; activate for the new one.
+        session.activate()
+    }
+
+    func session(_ session: WCSession, didReceiveMessage message: [String: Any], replyHandler: @escaping ([String: Any]) -> Void) {
+        DispatchQueue.main.async { replyHandler(self.context) }
+    }
+}

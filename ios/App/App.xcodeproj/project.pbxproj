@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		7E1A00000000000000000022 /* LivePracticeWatch.app in Embed Watch Content */ = {isa = PBXBuildFile; fileRef = 7E1A00000000000000000021 /* LivePracticeWatch.app */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		7E1A00000000000000000013 /* LivePracticeWidget.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 7E1A00000000000000000012 /* LivePracticeWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		2FAD9763203C412B000D30F8 /* config.xml in Resources */ = {isa = PBXBuildFile; fileRef = 2FAD9762203C412B000D30F8 /* config.xml */; };
 		4D22ABE92AF431CB00220026 /* CapApp-SPM in Frameworks */ = {isa = PBXBuildFile; productRef = 4D22ABE82AF431CB00220026 /* CapApp-SPM */; };
@@ -20,6 +21,7 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		7E1A00000000000000000021 /* LivePracticeWatch.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = LivePracticeWatch.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		7E1A00000000000000000012 /* LivePracticeWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = LivePracticeWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		7E1A0000000000000000001E /* LivePracticeWidget-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "LivePracticeWidget-Info.plist"; sourceTree = "<group>"; };
 		2FAD9762203C412B000D30F8 /* config.xml */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = config.xml; sourceTree = "<group>"; };
@@ -39,6 +41,7 @@
 		7E1A00000000000000000001 /* LivePractice */ = {isa = PBXFileSystemSynchronizedRootGroup; path = LivePractice; sourceTree = "<group>"; };
 		7E1A00000000000000000010 /* LivePracticeWidget */ = {isa = PBXFileSystemSynchronizedRootGroup; path = LivePracticeWidget; sourceTree = "<group>"; };
 		7E1A00000000000000000011 /* Shared */ = {isa = PBXFileSystemSynchronizedRootGroup; path = Shared; sourceTree = "<group>"; };
+		7E1A00000000000000000020 /* LivePracticeWatch */ = {isa = PBXFileSystemSynchronizedRootGroup; path = LivePracticeWatch; sourceTree = "<group>"; };
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -57,6 +60,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		7E1A00000000000000000026 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXContainerItemProxy section */
@@ -66,6 +76,13 @@
 			proxyType = 1;
 			remoteGlobalIDString = 7E1A00000000000000000015;
 			remoteInfo = LivePracticeWidget;
+		};
+		7E1A0000000000000000002C /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 504EC2FC1FED79650016851F /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 7E1A00000000000000000024;
+			remoteInfo = LivePracticeWatch;
 		};
 /* End PBXContainerItemProxy section */
 
@@ -81,6 +98,17 @@
 			name = "Embed Foundation Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		7E1A00000000000000000023 /* Embed Watch Content */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "$(CONTENTS_FOLDER_PATH)/Watch";
+			dstSubfolderSpec = 16;
+			files = (
+				7E1A00000000000000000022 /* LivePracticeWatch.app in Embed Watch Content */,
+			);
+			name = "Embed Watch Content";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -92,6 +120,7 @@
 				7E1A00000000000000000011 /* Shared */,
 				7E1A00000000000000000010 /* LivePracticeWidget */,
 				7E1A0000000000000000001E /* LivePracticeWidget-Info.plist */,
+				7E1A00000000000000000020 /* LivePracticeWatch */,
 				504EC3051FED79650016851F /* Products */,
 			);
 			sourceTree = "<group>";
@@ -101,6 +130,7 @@
 			children = (
 				504EC3041FED79650016851F /* App.app */,
 				7E1A00000000000000000012 /* LivePracticeWidget.appex */,
+				7E1A00000000000000000021 /* LivePracticeWatch.app */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -133,11 +163,13 @@
 				504EC3011FED79650016851F /* Frameworks */,
 				504EC3021FED79650016851F /* Resources */,
 				7E1A00000000000000000014 /* Embed Foundation Extensions */,
+				7E1A00000000000000000023 /* Embed Watch Content */,
 			);
 			buildRules = (
 			);
 			dependencies = (
 				7E1A0000000000000000001C /* PBXTargetDependency */,
+				7E1A0000000000000000002B /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				7E1A00000000000000000001 /* LivePractice */,
@@ -172,6 +204,27 @@
 			productReference = 7E1A00000000000000000012 /* LivePracticeWidget.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
+		7E1A00000000000000000024 /* LivePracticeWatch */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 7E1A00000000000000000028 /* Build configuration list for PBXNativeTarget "LivePracticeWatch" */;
+			buildPhases = (
+				7E1A00000000000000000025 /* Sources */,
+				7E1A00000000000000000026 /* Frameworks */,
+				7E1A00000000000000000027 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				7E1A00000000000000000020 /* LivePracticeWatch */,
+				7E1A00000000000000000011 /* Shared */,
+			);
+			name = LivePracticeWatch;
+			productName = LivePracticeWatch;
+			productReference = 7E1A00000000000000000021 /* LivePracticeWatch.app */;
+			productType = "com.apple.product-type.application";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -187,6 +240,9 @@
 						ProvisioningStyle = Automatic;
 					};
 					7E1A00000000000000000015 = {
+						CreatedOnToolsVersion = 27.2;
+					};
+					7E1A00000000000000000024 = {
 						CreatedOnToolsVersion = 27.2;
 					};
 				};
@@ -209,6 +265,7 @@
 			targets = (
 				504EC3031FED79650016851F /* App */,
 				7E1A00000000000000000015 /* LivePracticeWidget */,
+				7E1A00000000000000000024 /* LivePracticeWatch */,
 			);
 		};
 /* End PBXProject section */
@@ -234,6 +291,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		7E1A00000000000000000027 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
@@ -253,6 +317,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		7E1A00000000000000000025 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -260,6 +331,11 @@
 			isa = PBXTargetDependency;
 			target = 7E1A00000000000000000015 /* LivePracticeWidget */;
 			targetProxy = 7E1A0000000000000000001D /* PBXContainerItemProxy */;
+		};
+		7E1A0000000000000000002B /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 7E1A00000000000000000024 /* LivePracticeWatch */;
+			targetProxy = 7E1A0000000000000000002C /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -482,6 +558,60 @@
 			};
 			name = Release;
 		};
+		7E1A00000000000000000029 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = "Run of Practice";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown";
+				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = com.runofpractice.app;
+				INFOPLIST_KEY_WKRunsIndependentlyOfCompanionApp = NO;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.runofpractice.app.watchkitapp;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "watchos watchsimulator";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 4;
+				WATCHOS_DEPLOYMENT_TARGET = 10.0;
+			};
+			name = Debug;
+		};
+		7E1A0000000000000000002A /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = "Run of Practice";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown";
+				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = com.runofpractice.app;
+				INFOPLIST_KEY_WKRunsIndependentlyOfCompanionApp = NO;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.runofpractice.app.watchkitapp;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "watchos watchsimulator";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 4;
+				WATCHOS_DEPLOYMENT_TARGET = 10.0;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -508,6 +638,15 @@
 			buildConfigurations = (
 				7E1A0000000000000000001A /* Debug */,
 				7E1A0000000000000000001B /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		7E1A00000000000000000028 /* Build configuration list for PBXNativeTarget "LivePracticeWatch" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				7E1A00000000000000000029 /* Debug */,
+				7E1A0000000000000000002A /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

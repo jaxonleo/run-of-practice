@@ -7,9 +7,8 @@ import SwiftUI
 // uses, so a tap here, a tap on the web and (later) a tap on the watch all
 // mean the same thing.
 //
-// Derived values (current activity, phase length, elapsed) mirror
-// CommandScreen.jsx: the timer is never stored per tick, it's computed from
-// current_phase_started_at, paused_at and total_paused_seconds.
+// Derived values (current activity, phase length, elapsed, labels) come from
+// LivePlan (Shared/), the same logic the Apple Watch uses.
 @MainActor
 final class LiveStore: ObservableObject {
     let api: LiveAPI
@@ -50,6 +49,8 @@ final class LiveStore: ObservableObject {
         cues.activate()
         LockedCues.requestPermission()
         if #available(iOS 16.2, *) { activityController = LiveActivityController() }
+        WatchBridge.shared.start()
+        publishToWatch()
         let center = NotificationCenter.default
         lifecycleObservers = [
             center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
@@ -86,6 +87,7 @@ final class LiveStore: ObservableObject {
         pollTask = nil
         cues.deactivate()
         LockedCues.clear()
+        WatchBridge.shared.clear()
         lifecycleObservers.forEach { NotificationCenter.default.removeObserver($0) }
         lifecycleObservers = []
         if #available(iOS 16.2, *) { (activityController as? LiveActivityController)?.end() }
@@ -97,6 +99,24 @@ final class LiveStore: ObservableObject {
         guard !closed else { return }
         closed = true
         onClose?(reason)
+    }
+
+    // The plugin calls this when the web view hands over a refreshed token.
+    func updateAccessToken(_ token: String) {
+        api.accessToken = token
+        publishToWatch()
+    }
+
+    private func publishToWatch() {
+        WatchBridge.shared.publish([
+            "supabaseUrl": api.baseURL.absoluteString,
+            "anonKey": api.anonKey,
+            "accessToken": api.accessToken,
+            "userId": userId,
+            "sessionId": sessionId,
+            "practiceId": practiceId,
+            "teamName": teamName,
+        ])
     }
 
     // MARK: Loading
@@ -115,6 +135,7 @@ final class LiveStore: ObservableObject {
             if teamName.isEmpty {
                 let header: [PracticeHeader] = try await api.select("practices", ["select": "name,teams(name)", "id": "eq.\(practiceId)"])
                 teamName = header.first?.teams?.name ?? header.first?.name ?? ""
+                publishToWatch()
             }
         } catch {
             errorMessage = error.localizedDescription
@@ -190,134 +211,64 @@ final class LiveStore: ObservableObject {
         }
     }
 
-    // MARK: Derived state (mirrors CommandScreen.jsx)
+    // MARK: Derived state (Shared/LivePlan.swift)
 
-    var liveActs: [PlanActivity] { activities }
-    var index: Int {
-        guard let id = session?.currentPracticeActivityId else { return 0 }
-        return liveActs.firstIndex { $0.id == id } ?? 0
-    }
-    var current: PlanActivity? { liveActs.indices.contains(index) ? liveActs[index] : nil }
-    var isBlock: Bool { current?.isBlock ?? false }
-    var isScrimmage: Bool { current?.isScrimmage ?? false }
-    var blockRotates: Bool { isBlock && (current?.rotates ?? true) }
-    var stations: [PlanStation] { current?.liveStations ?? [] }
-    var rotation: Int { session?.currentRotationNumber ?? 0 }
-    var inTransition: Bool { session?.inTransition ?? false }
-    var inIntro: Bool { session?.inBlockIntro ?? false }
-    var scrimmageRound: Int { session?.scrimmageRoundIdx ?? 0 }
-    var scrimmageRoundCount: Int { current?.scrimmageRoundCount ?? current?.scrimmageConfig?.rounds ?? 0 }
-    var isController: Bool { session?.controllerUserId.lowercased() == userId }
-    var isPaused: Bool { session?.pausedAt != nil }
-
-    var phaseSeconds: Int {
-        guard let cur = current else { return 0 }
-        if isScrimmage { return inIntro ? 45 : (cur.durationMinutes ?? 0) * 60 }
-        if isBlock {
-            if inIntro { return cur.transitionSeconds > 0 ? cur.transitionSeconds : 120 }
-            return blockRotates && inTransition ? cur.transitionSeconds : cur.stationSeconds
-        }
-        return (cur.durationMinutes ?? 0) * 60
-    }
-
-    var elapsed: Double {
-        guard let s = session, let started = Timestamp.parse(s.currentPhaseStartedAt) else { return 0 }
-        let end = Timestamp.parse(s.pausedAt) ?? now
-        return end.timeIntervalSince(started) - Double(s.totalPausedSeconds)
-    }
-    var remaining: Double { Double(phaseSeconds) - elapsed }
-    var progress: Double { phaseSeconds > 0 ? min(1, max(0, elapsed / Double(phaseSeconds))) : 0 }
-
-    // What Next will do, for its label.
-    var isFinalStep: Bool {
-        if isBlock && (inIntro || (blockRotates && rotation < stations.count - 1)) { return false }
-        if isScrimmage && (inIntro || scrimmageRound < scrimmageRoundCount - 1) { return false }
-        return index >= liveActs.count - 1
-    }
-    var canGoBack: Bool {
-        (isBlock && (inTransition || rotation > 0)) || (isScrimmage && !inIntro && scrimmageRound > 0) || index > 0
-    }
-
-    var phaseLabel: String {
-        if isBlock {
-            if inIntro { return "Introduce stations" }
-            if inTransition { return "Transition" }
-            return blockRotates ? "Rotation \(rotation + 1) of \(stations.count)" : "Stations"
-        }
-        if isScrimmage {
-            if inIntro { return "Scrimmage intro" }
-            let label = current?.scrimmageConfig?.roundLabel ?? "Round"
-            return scrimmageRoundCount > 0 ? "\(label) \(scrimmageRound + 1) of \(scrimmageRoundCount)" : "Scrimmage"
-        }
-        return "Activity \(index + 1) of \(liveActs.count)"
-    }
-
-    var nextLabel: String {
-        if isFinalStep { return "End Practice" }
-        if isBlock && inIntro { return "Start Rotation 1" }
-        if isBlock && blockRotates && !inTransition && rotation < stations.count - 1 { return "Rotate" }
-        return "Next"
-    }
-
-    var upNext: [PlanActivity] { Array(liveActs.dropFirst(index + 1).prefix(3)) }
+    var plan: LivePlan { LivePlan(session: session, activities: activities, userId: userId, now: now) }
+    var index: Int { plan.index }
+    var current: PlanActivity? { plan.current }
+    var isBlock: Bool { plan.isBlock }
+    var isScrimmage: Bool { plan.isScrimmage }
+    var blockRotates: Bool { plan.blockRotates }
+    var stations: [PlanStation] { plan.stations }
+    var rotation: Int { plan.rotation }
+    var inTransition: Bool { plan.inTransition }
+    var inIntro: Bool { plan.inIntro }
+    var isController: Bool { plan.isController }
+    var isPaused: Bool { plan.isPaused }
+    var remaining: Double { plan.remaining }
+    var progress: Double { plan.progress }
+    var isFinalStep: Bool { plan.isFinalStep }
+    var canGoBack: Bool { plan.canGoBack }
+    var phaseLabel: String { plan.phaseLabel }
+    var nextLabel: String { plan.nextLabel }
+    var upNext: [PlanActivity] { plan.upNext }
 
     var syncHealthy: Bool { lastSynced.map { now.timeIntervalSince($0) < 8 } ?? false }
 
     // MARK: Lock screen
 
-    // Display title shared by the screen and the Live Activity.
-    var displayTitle: String {
-        guard let cur = current else { return "" }
-        if isBlock && inTransition, stations.indices.contains(rotation + 1) {
-            return "Rotate to \(stations[rotation + 1].name ?? "next station")"
-        }
-        if isBlock && blockRotates && !inIntro, stations.indices.contains(rotation) {
-            return stations[rotation].name ?? cur.name ?? "Stations"
-        }
-        return cur.name ?? "Untitled"
-    }
-
     private func syncLiveActivity() {
+        let p = plan
         guard #available(iOS 16.2, *), let controller = activityController as? LiveActivityController,
-              let s = session, let started = Timestamp.parse(s.currentPhaseStartedAt) else { return }
-        // Independent of "now" while running, so it only changes when the
-        // phase, a pause or a +-1m does.
-        let end = started.addingTimeInterval(Double(s.totalPausedSeconds + phaseSeconds))
+              let end = p.phaseEnd else { return }
         let state = LivePracticeAttributes.ContentState(
-            title: displayTitle,
-            phaseLabel: phaseLabel,
+            title: p.displayTitle,
+            phaseLabel: p.phaseLabel,
             phaseEnd: end,
-            phaseStart: end.addingTimeInterval(-Double(phaseSeconds)),
-            pausedRemaining: isPaused ? Int(remaining.rounded()) : nil,
-            nextUp: upNext.first?.name,
-            inTransition: inTransition)
+            phaseStart: end.addingTimeInterval(-Double(p.phaseSeconds)),
+            pausedRemaining: p.isPaused ? Int(p.remaining.rounded()) : nil,
+            nextUp: p.upNext.first?.name,
+            inTransition: p.inTransition)
         controller.update(teamName: teamName, practiceId: practiceId, state: state)
     }
 
     private func scheduleLockedCues() {
-        guard let s = session, s.status == "active", !isPaused else { return }
-        LockedCues.schedule(title: displayTitle, remaining: remaining, phaseSeconds: phaseSeconds)
+        let p = plan
+        guard p.isActive, !p.isPaused else { return }
+        LockedCues.schedule(title: p.displayTitle, remaining: p.remaining, phaseSeconds: p.phaseSeconds)
     }
 
     // MARK: Ticking: timed auto-advance and cues
 
-    private var phaseKey: String {
-        guard let s = session else { return "" }
-        return [s.currentPracticeActivityId ?? "", "\(rotation)", "\(inTransition)", "\(inIntro)", "\(scrimmageRound)", s.currentPhaseStartedAt ?? ""].joined(separator: "|")
-    }
-
     private func tick() {
         now = Date()
-        guard let s = session, s.status == "active" else { return }
-        let key = phaseKey
-        cues.update(phaseKey: key, phaseSeconds: phaseSeconds, remaining: remaining, running: !isPaused)
+        let p = plan
+        guard p.isActive else { return }
+        let key = p.phaseKey
+        cues.update(phaseKey: key, phaseSeconds: p.phaseSeconds, remaining: p.remaining, running: !p.isPaused)
         syncLiveActivity()
-
-        // Same rule as the web: a station transition or a block/scrimmage
-        // intro moves itself on when its timer runs out. The server re-checks
-        // the timing, so asking early is harmless.
-        let timed = (isBlock && blockRotates && inTransition) || ((isBlock || isScrimmage) && inIntro)
-        if timed, !isPaused, phaseSeconds > 0, elapsed >= Double(phaseSeconds), autoAdvanceKey != key {
+        // Same rule as the web: a finished transition or intro moves itself on.
+        if p.autoAdvanceDue, autoAdvanceKey != key {
             autoAdvanceKey = key
             send("auto_advance")
         }
