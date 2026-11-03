@@ -5,7 +5,7 @@ import globals from 'globals'
 
 export default [
   {
-    ignores: ['dist/**', 'node_modules/**', 'supabase/functions/**', 'backups/**'],
+    ignores: ['dist/**', 'node_modules/**', 'supabase/functions/**', 'backups/**', 'ios/**'],
   },
   js.configs.recommended,
   {

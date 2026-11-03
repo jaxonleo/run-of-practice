@@ -1857,6 +1857,30 @@ export async function updateLiveSession(id, version, patch) {
   }
 }
 
+// Every live control action (advance, go_back, jump_to, start_block,
+// toggle_play, nudge, end, auto_advance) goes through this one RPC, shared
+// with the iOS app and Apple Watch -- see 20261102000000_live_session_command.sql.
+// The server applies the same rules for every client, keeps the activity log
+// in step, and treats a re-sent operationId as already done. Returns
+// { status, data, offline }: status is ok | stale | duplicate | noop |
+// not_due, and data is the current session row whatever the status, so a
+// conflict needs no separate refetch. data is null only when offline or on
+// an outright error (not allowed, unknown activity).
+export async function liveSessionCommand(id, version, operationId, command, args = {}) {
+  try {
+    const { data, error } = await supabase.rpc('live_session_command', {
+      p_session_id: id, p_expected_version: version, p_operation_id: operationId, p_command: command, p_args: args,
+    })
+    if (error) {
+      if (!isNetworkError(error)) console.error('liveSessionCommand:', error)
+      return { status: null, data: null, offline: isNetworkError(error) }
+    }
+    return { status: data.status, data: data.session, offline: false }
+  } catch (e) {
+    return { status: null, data: null, offline: true }
+  }
+}
+
 export async function takeControl(id, version, userId) {
   return updateLiveSession(id, version, { controller_user_id: userId })
 }

@@ -6,7 +6,7 @@ import { uid, fmt, fmt12, actSecs, sumMins, rebalanceKeep, rebalanceEven, reconc
 import AttendanceTimeline from "./AttendanceTimeline.jsx";
 import PlanItemDetails from "./PlanItemDetails.jsx";
 import { SessionHistoryDetail } from "./GoalsScreen.jsx";
-import { checkPracticeHistoryVisible, savePracticeTree, saveTemplateTree, fetchPracticesFull, findActiveLiveSession, startOrJoinLiveSession, updateLiveSession, takeControl, subscribeToLiveSession, submitOperation, submitAttendanceSnapshot, fetchLatestAttendance, saveSessionGroups, fetchLatestGroups, saveSessionScrimmageBoard, fetchLatestScrimmageBoard, openActivityLog, closeActivityLog, deleteActivityLog, findOpenActivityLogId, createHelperShareToken, getPreviewByToken, getLiveSessionByToken, linkPreviewToLiveSession, submitHelperAttendanceByToken, fetchPlannedAbsences, fetchNotesForPractice, fetchNotesForPlayer, fetchPracticeActualStart, fetchPracticeRunStatus, fetchTeamSessionHistory, createNote, updateStationLead, updateActivityLead, submitPracticeNoteByToken, archiveNote, subscribeToPracticePresence, teamLocalToScheduledAt, findOrCreatePreviewToken, updateDrill, findMissingEquipment, resolveDrillEquipmentForCoach, toggleSetupPresence } from "../supabase.js";
+import { checkPracticeHistoryVisible, savePracticeTree, saveTemplateTree, fetchPracticesFull, findActiveLiveSession, startOrJoinLiveSession, updateLiveSession, liveSessionCommand, takeControl, subscribeToLiveSession, submitOperation, submitAttendanceSnapshot, fetchLatestAttendance, saveSessionGroups, fetchLatestGroups, saveSessionScrimmageBoard, fetchLatestScrimmageBoard, openActivityLog, createHelperShareToken, getPreviewByToken, getLiveSessionByToken, linkPreviewToLiveSession, submitHelperAttendanceByToken, fetchPlannedAbsences, fetchNotesForPractice, fetchNotesForPlayer, fetchPracticeActualStart, fetchPracticeRunStatus, fetchTeamSessionHistory, createNote, updateStationLead, updateActivityLead, submitPracticeNoteByToken, archiveNote, subscribeToPracticePresence, teamLocalToScheduledAt, findOrCreatePreviewToken, updateDrill, findMissingEquipment, resolveDrillEquipmentForCoach, toggleSetupPresence } from "../supabase.js";
 import { ActConfig, ChecklistConfig, StationConfig, useActivityDnd, ActivityDndContext, SortableActivityRow } from "./ActivityConfigs.jsx";
 import { SkillTagPicker } from "./ModalLayer.jsx";
 import EquipmentMismatchDialog from "./EquipmentMismatchDialog.jsx";
@@ -2462,30 +2462,14 @@ export default function CommandScreen({data,liveId,setLiveId,coachId,goHome,refr
   const [showStationWarning,setShowStationWarning]=useState(false);
   const [showAudioPrompt,setShowAudioPrompt]=useState(false);
   const spoken=useRef({});
-  const activityLogIdRef=useRef(null);
-  // Rapidly tapping through the Overview jump list (browsing for the right
-  // activity before landing on one) used to leave a real, permanent
-  // zero-duration log row behind for every activity passed through --
-  // closeCurrentLog below discards a log instead of closing it when it was
-  // open for under MIN_LOG_MS, so only genuinely-worked-on activities show
-  // up in Planned vs. Actual.
-  const activityLogOpenedAtRef=useRef(null);
-  const MIN_LOG_MS=3000;
   // Real bug found live (audit: "History timing contradicts itself and can
   // overcount" -- overlapping/duplicate intervals for sequential components
-  // after rapid Next taps). transitionTo's close-old/write/open-new sequence
-  // reads and writes activityLogIdRef across several awaits; with no guard,
-  // a second transitionTo call fired before the first one's awaits settled
-  // could interleave with it -- e.g. call 2's closeCurrentLog reading the ref
-  // before call 1's openLogForActivityEntry had set it, so call 1's newly
-  // opened log never gets closed (a permanently open interval, "no actual
-  // time logged" for whatever ran next) while call 2 opens yet another log
-  // on top of it (two open intervals at once, i.e. the reported overlap).
-  // Chaining every transitionTo call onto this ref forces them to run one at
-  // a time in the order they were issued -- rapid repeat taps or the
-  // Overview jump list no longer race, they just queue -- while the
-  // synchronous local-state update at the top of transitionTo still applies
-  // immediately so the UI itself stays responsive.
+  // after rapid Next taps, when the client closed and opened log rows across
+  // several awaits). The server now does the log bookkeeping atomically
+  // inside live_session_command; chaining every transitionTo call onto this
+  // ref still keeps rapid repeat taps and the Overview jump list in the
+  // order they were issued, while the synchronous local-state update at the
+  // top of transitionTo applies immediately so the UI stays responsive.
   const transitionChainRef=useRef(Promise.resolve());
 
   // ── Background audio session: a real <audio> element (not a bare
@@ -2905,11 +2889,6 @@ export default function CommandScreen({data,liveId,setLiveId,coachId,goHome,refr
         const latest=await fetchLatestAttendance(sessionRow.id);
         if(cancelled)return;
         setPresentIds(new Set(Object.keys(latest).filter(pid=>latest[pid]==="present")));
-        activityLogIdRef.current=await findOpenActivityLogId(sessionRow.id);
-        // Reconstructed after a reload -- the real open time is unknown, so
-        // treat it as already past MIN_LOG_MS rather than risk deleting a
-        // genuine in-progress segment on the next transition.
-        activityLogOpenedAtRef.current=activityLogIdRef.current?0:null;
       }else{
         setStage("attend");
         if(created){
@@ -2960,8 +2939,6 @@ export default function CommandScreen({data,liveId,setLiveId,coachId,goHome,refr
       (async()=>{
         const latest=await fetchLatestAttendance(session.id);
         setPresentIds(new Set(Object.keys(latest).filter(pid=>latest[pid]==="present")));
-        activityLogIdRef.current=await findOpenActivityLogId(session.id);
-        activityLogOpenedAtRef.current=activityLogIdRef.current?0:null;
       })();
     }
   },[session,stage]);
@@ -3087,11 +3064,50 @@ export default function CommandScreen({data,liveId,setLiveId,coachId,goHome,refr
     return queued;
   },[writeSessionNow]);
 
+  // Live control actions (Next, Back, jump, pause, +-1m, auto-advance, end)
+  // go to the server as commands rather than raw row patches, so the web,
+  // the iOS app and the Apple Watch all follow one set of rules (see
+  // liveSessionCommand in supabase.js). Same write queue as writeSession, so
+  // a command and a patch never race each other. The server always answers
+  // with the current row: on a conflict ('stale') that row simply replaces
+  // whatever this tab had predicted. An offline command is retried with the
+  // same operation id, which the server treats as already done if the
+  // first attempt actually landed.
+  const sendCommandNow=useCallback(async(command,args,opId)=>{
+    const cur=sessionRef.current;
+    if(!cur)return null;
+    const {status,data,offline}=await liveSessionCommand(cur.id,cur.version,opId,command,args);
+    if(data){
+      lastSyncedAtRef.current=Date.now();
+      sessionRef.current=data;
+      setSession(data);setSyncOffline(false);pendingWriteRef.current=null;
+      clearTimeout(retryTimerRef.current);retryDelayRef.current=3000;
+      return {status,session:data};
+    }
+    if(offline){
+      pendingWriteRef.current={command,args,opId};
+      setSyncOffline(true);
+      return null;
+    }
+    const fresh=await findActiveLiveSession(practice.id);
+    if(fresh){lastSyncedAtRef.current=Date.now();sessionRef.current=fresh;}
+    setSession(fresh);setSyncOffline(false);
+    return null;
+  },[practice]);
+  const sendCommand=useCallback((command,args={})=>{
+    const opId=crypto.randomUUID();
+    const queued=writeQueueRef.current.then(()=>sendCommandNow(command,args,opId),()=>sendCommandNow(command,args,opId));
+    writeQueueRef.current=queued.catch(()=>null);
+    return queued;
+  },[sendCommandNow]);
+
   const attemptPendingRetry=useCallback(async()=>{
     const pending=pendingWriteRef.current;
     const cur=sessionRef.current;
     if(!pending||!cur)return;
-    const {data:updated,offline}=await updateLiveSession(cur.id,cur.version,pending.patch);
+    const {data:updated,offline}=pending.command
+      ?await liveSessionCommand(cur.id,cur.version,pending.opId,pending.command,pending.args)
+      :await updateLiveSession(cur.id,cur.version,pending.patch);
     if(updated){
       sessionRef.current=updated;
       setSession(updated);setSyncOffline(false);pendingWriteRef.current=null;
@@ -3120,38 +3136,20 @@ export default function CommandScreen({data,liveId,setLiveId,coachId,goHome,refr
     // eslint-disable-next-line
   },[syncOffline]);
 
-  const closeCurrentLog=useCallback(async()=>{
-    if(!activityLogIdRef.current)return;
-    const openedAt=activityLogOpenedAtRef.current;
-    const barelyOpen=openedAt!==null&&(Date.now()-openedAt)<MIN_LOG_MS;
-    if(barelyOpen)await deleteActivityLog(activityLogIdRef.current);
-    else await closeActivityLog(activityLogIdRef.current);
-    activityLogIdRef.current=null;activityLogOpenedAtRef.current=null;
-  },[]);
+  // Opens the first activity's log row when Practice Setup starts the run.
+  // Every later row is closed and opened by the server as part of each
+  // live_session_command, in the same transaction as the phase change.
   const openLogFor=useCallback(async(sessionId,target,presentPlayerIds)=>{
-    activityLogIdRef.current=await openActivityLog(sessionId,coachId,target,presentPlayerIds);
-    activityLogOpenedAtRef.current=Date.now();
+    await openActivityLog(sessionId,coachId,target,presentPlayerIds);
   },[coachId]);
-  const openLogForActivityEntry=useCallback(async(sessionRow,act,stationIdx,presentPlayerIds)=>{
-    if(!sessionRow||!act)return;
-    if(act.type==="station_block"){
-      if(act.rotate!==false)await openLogFor(sessionRow.id,{stationId:act.stations[stationIdx||0].id},presentPlayerIds);
-      else await openLogFor(sessionRow.id,{practiceActivityId:act.id},presentPlayerIds);
-    }else{
-      await openLogFor(sessionRow.id,{practiceActivityId:act.id},presentPlayerIds);
-    }
-  },[openLogFor]);
-  // Direct feedback: Next/Back/advance felt laggy -- closeCurrentLog and
-  // writeSession are both real network round trips, and nothing on screen
-  // changed until both had finished (openLogForActivityEntry too, when it
-  // applies). Applying the same patch to local state immediately makes the
-  // title/timer/phase flip the instant the button is tapped; the actual
-  // DB writes (closing the old activity log, persisting the session row,
-  // opening the new log) still happen in the same order right after, in
-  // the background -- if the write genuinely fails, writeSession's own
-  // existing fallback (re-fetching the real session) corrects local state
-  // back, same safety net optimistic pause/resume above already relies on.
-  const transitionTo=useCallback(async(patch,logAct,logStIdx)=>{
+  // Direct feedback: Next/Back/advance felt laggy -- nothing on screen
+  // changed until the network round trip finished. Applying the predicted
+  // patch to local state immediately makes the title/timer/phase flip the
+  // instant the button is tapped; the command itself (which also closes and
+  // opens the activity log server-side) runs right after, in the
+  // background, and the row the server answers with replaces the
+  // prediction -- including when another device got there first.
+  const transitionTo=useCallback(async(patch,command,args)=>{
     const fullPatch=Object.assign({current_phase_started_at:new Date().toISOString(),paused_at:null,total_paused_seconds:0},patch);
     setSession(s=>s?Object.assign({},s,fullPatch):s);
     spoken.current={};buzzedRef.current=false;warnedRef.current=false;transitionAdvancedRef.current=false;
@@ -3171,12 +3169,10 @@ export default function CommandScreen({data,liveId,setLiveId,coachId,goHome,refr
     // period, advancing/reversing rotation number) leaves it alone.
     if('current_practice_activity_id' in patch)setFocusSt(null);
     return chainOnto(transitionChainRef,async()=>{
-      await closeCurrentLog();
-      const updated=await writeSession(fullPatch);
-      if(updated&&logAct)await openLogForActivityEntry(updated,logAct,logStIdx,[...presentIds]);
-      return updated;
+      const result=await sendCommand(command,args);
+      return result?result.session:null;
     });
-  },[writeSession,closeCurrentLog,openLogForActivityEntry,presentIds]);
+  },[sendCommand]);
 
   // ── Live-group sync: current activity's session_groups, fetched or (for
   // regular sub-grouping) freshly reshuffled on every entry/attendance change.
@@ -3441,9 +3437,8 @@ export default function CommandScreen({data,liveId,setLiveId,coachId,goHome,refr
 
   const startBlock=useCallback(async()=>{
     if(!session||!cur||!isBlock)return;
-    submitOperation(session.id,coachId,"start_block");
-    await transitionTo({current_rotation_number:0,in_transition:false,in_block_intro:false},cur,0);
-  },[session,cur,isBlock,coachId,transitionTo]);
+    await transitionTo({current_rotation_number:0,in_transition:false,in_block_intro:false},"start_block");
+  },[session,cur,isBlock,transitionTo]);
 
   // A scrimmage round step is NOT a phase change -- the overall block timer
   // keeps counting the block's duration (section 3.8, "the block does not
@@ -3451,55 +3446,42 @@ export default function CommandScreen({data,liveId,setLiveId,coachId,goHome,refr
   // (optimistically, for a snappy flip) and never touches
   // current_phase_started_at the way transitionTo does. Only the per-round
   // soft-cue guard and the auto-advance guard are reset.
-  const stepScrimRound=useCallback(async(nextIdx)=>{
+  const stepScrimRound=useCallback(async(nextIdx,command)=>{
     if(!session)return;
     transitionAdvancedRef.current=false;scrimRoundCueRef.current=false;
     setSession(s=>s?Object.assign({},s,{scrimmage_round_idx:nextIdx}):s);
-    await writeSession({scrimmage_round_idx:nextIdx});
-  },[session,writeSession]);
+    await sendCommand(command);
+  },[session,sendCommand]);
 
   // A terminal write (complete / abort) MUST actually land before we show the
-  // end screen. writeSession silently reconciles on a version conflict and
-  // returns null without retrying -- so a poll tick or realtime bump landing
-  // during the two awaited round-trips above (submitOperation, closeCurrentLog)
-  // used to make this write a no-op while the coach still saw "Practice
-  // Complete"/"Aborted". The row stayed 'active', reappeared on the next visit,
-  // and only the stale-session cron ever cleaned it up (seen live as sessions
-  // abandoned in batch pairs with identical timestamps, never on the tap).
+  // end screen. A version conflict (a poll tick or realtime bump landing
+  // first) used to make this write a no-op while the coach still saw
+  // "Practice Complete"/"Aborted"; the row stayed 'active', reappeared on the
+  // next visit, and only the stale-session cron ever cleaned it up. A stale
+  // answer carries the current row, so one more 'end' at that version lands.
   const finalizeSession=useCallback(async(status)=>{
-    const patch={status,ended_at:new Date().toISOString(),paused_at:null};
-    const updated=await writeSession(patch);
-    if(updated&&updated.status===status)return true;
-    // Conflict or transient failure -- re-fetch the real row and try once more.
-    const fresh=await findActiveLiveSession(practice.id);
-    if(!fresh)return true; // nothing active anymore: the goal is already met
-    const {data}=await updateLiveSession(fresh.id,fresh.version,patch);
-    if(data&&data.status===status){
-      sessionRef.current=data;setSession(data);
-      return true;
+    let result=await sendCommand("end",{status});
+    if(result&&result.session.status!=="active")return true; // ended, by us or already
+    if(!result){
+      // Unreachable: don't let the background retry end it later, after
+      // we've told the coach it failed.
+      pendingWriteRef.current=null;
+      return false;
     }
-    return false;
-  },[writeSession,practice]);
+    result=await sendCommand("end",{status});
+    return !!(result&&result.session.status!=="active");
+  },[sendCommand]);
 
-  // Direct feedback ("End Practice took a while"): closeCurrentLog and
-  // finalizeSession are both real network round trips writing to two
-  // unrelated tables (session_activity_log, practice_live_sessions), and
-  // both used to be awaited sequentially with zero visible change on
-  // screen until both finished -- the same "felt laggy" shape transitionTo
-  // above already fixed for every other advance/back/jump action, just
-  // never applied here. Terminal writes deliberately don't get that fix's
-  // optimistic-UI half (see the comment on finalizeSession above -- an
-  // optimistic "Practice Complete" over a write that silently failed left
-  // sessions stuck 'active' before), so the actual fix is: run the two
-  // writes concurrently instead of sequentially (safe -- confirmed via
-  // 20260715050000_close_open_session_activity_rows.sql that a 'completed'
-  // transition already trigger-closes any still-open log row server-side
-  // regardless of client ordering, so parallelizing never orphans one),
-  // and give the button real in-flight state so a coach isn't left
-  // guessing whether the tap registered. One shared choke point for all
+  // Direct feedback ("End Practice took a while"). Ending is one server
+  // command now (it closes the open log row too). Terminal writes
+  // deliberately get no optimistic UI (see the comment on finalizeSession
+  // above -- an optimistic "Practice Complete" over a write that silently
+  // failed left sessions stuck 'active' before); instead the button gets
+  // real in-flight state so a coach isn't left guessing whether the tap
+  // registered. One shared choke point for all
   // three end-of-practice paths (advance's own terminal branch below,
   // endPractice, abortPractice) rather than three copies of the same
-  // Promise.all-plus-alert logic. Defined here, right before advance,
+  // alert logic. Defined here, right before advance,
   // specifically because advance's own useCallback dependency array below
   // needs endSession already initialized -- a plain const further down the
   // component (its original, more narratively-obvious spot right next to
@@ -3511,8 +3493,7 @@ export default function CommandScreen({data,liveId,setLiveId,coachId,goHome,refr
   if(!endingGuardRef.current)endingGuardRef.current=createSingleFlight(setEnding);
   const endSession=useCallback(async(status,kind)=>{
     const ok=await endingGuardRef.current(kind,async()=>{
-      const [,success]=await Promise.all([closeCurrentLog(),finalizeSession(status)]);
-      return success;
+      return finalizeSession(status);
     });
     if(ok===undefined)return false; // dropped: an end was already in flight
     if(!ok){
@@ -3524,33 +3505,39 @@ export default function CommandScreen({data,liveId,setLiveId,coachId,goHome,refr
     setEndReason(status==="completed"?"completed":"abandoned");
     setStage("end");
     return true;
-  },[closeCurrentLog,finalizeSession]);
+  },[finalizeSession]);
 
-  const advance=useCallback(async()=>{
+  // A tap sends "advance"; the timed moves below call advance("auto_advance"),
+  // which the server refuses until the timer has actually run out. (Buttons
+  // pass their click event here, hence the explicit string check.) Each
+  // branch's patch is only this tab's prediction for instant feedback; the
+  // server decides what really happens -- live_session_command mirrors these
+  // same branches.
+  const advance=useCallback(async(mode)=>{
     if(!session||!cur)return;
-    submitOperation(session.id,coachId,"advance");
+    const command=mode==="auto_advance"?"auto_advance":"advance";
     if(isBlock){
-      if(inBlockIntro){await transitionTo({current_rotation_number:0,in_transition:false,in_block_intro:false},cur,0);return;}
-      if(blockRotate&&!inTrans&&cur.transitionDuration>0&&stIdx<cur.stations.length-1){await transitionTo({in_transition:true},null);return;}
-      if(blockRotate&&stIdx<cur.stations.length-1){const ns=stIdx+1;await transitionTo({current_rotation_number:ns,in_transition:false},cur,ns);return;}
+      if(inBlockIntro){await transitionTo({current_rotation_number:0,in_transition:false,in_block_intro:false},command);return;}
+      if(blockRotate&&!inTrans&&cur.transitionDuration>0&&stIdx<cur.stations.length-1){await transitionTo({in_transition:true},command);return;}
+      if(blockRotate&&stIdx<cur.stations.length-1){const ns=stIdx+1;await transitionTo({current_rotation_number:ns,in_transition:false},command);return;}
     }
     if(isScrim){
       // The scrimmage intro screen and each round are steps within the one
-      // execution unit -- no per-round logging (section 5.3).
-      if(inBlockIntro){await transitionTo({in_block_intro:false},null);return;}
-      if(scrimRoundIdx<scrimRoundCount-1){await stepScrimRound(scrimRoundIdx+1);return;}
+      // execution unit -- one log row for the whole scrimmage (section 5.3).
+      if(inBlockIntro){await transitionTo({in_block_intro:false},command);return;}
+      if(scrimRoundIdx<scrimRoundCount-1){await stepScrimRound(scrimRoundIdx+1,command);return;}
     }
     if(idx<liveActs.length-1){
       const ni=idx+1;const nextAct=liveActs[ni];const nextIsBlock=nextAct.type==="station_block";
       const nextIsScrim=nextAct.type==="scrimmage";
-      // A scrimmage is one leaf execution unit (section 5.3), so it opens a
-      // single activity-log row the moment it is entered -- pass nextAct
-      // (not null) even though it also starts on the intro screen.
-      await transitionTo({current_practice_activity_id:nextAct.id,current_rotation_number:0,scrimmage_round_idx:0,in_transition:false,in_block_intro:nextIsBlock||nextIsScrim},nextIsBlock?null:nextAct,0);
+      // A scrimmage is one leaf execution unit (section 5.3): the server
+      // opens its single log row on entry, even though it starts on the
+      // intro screen.
+      await transitionTo({current_practice_activity_id:nextAct.id,current_rotation_number:0,scrimmage_round_idx:0,in_transition:false,in_block_intro:nextIsBlock||nextIsScrim},command);
     }else{
       await endSession("completed","completing");
     }
-  },[session,cur,isBlock,inBlockIntro,blockRotate,inTrans,stIdx,isScrim,scrimRoundIdx,scrimRoundCount,idx,liveActs,coachId,transitionTo,stepScrimRound,endSession]);
+  },[session,cur,isBlock,inBlockIntro,blockRotate,inTrans,stIdx,isScrim,scrimRoundIdx,scrimRoundCount,idx,liveActs,transitionTo,stepScrimRound,endSession]);
 
   // Direct feedback: a coach calling "rotate" shouldn't also have to tap
   // Next to actually start the next station's timer -- the transition
@@ -3569,14 +3556,19 @@ export default function CommandScreen({data,liveId,setLiveId,coachId,goHome,refr
   // (in_transition:true) only ever happens when stIdx<stations.length-1, so
   // its "move to the next rotation" branch is always the one that runs --
   // it can never fall through to "move to the next top-level activity."
+  //
+  // Now a server command ('auto_advance'): the server re-checks that the
+  // timer has really run out, so every coach's open tab asks, not just the
+  // controller's -- the move happens even if the controller's phone is
+  // locked. Several tabs asking at once is fine: the first one moves the
+  // session, the rest come back stale with the already-moved row.
   useEffect(()=>{
-    if(!isController)return;
     if(!(isBlock&&blockRotate&&inTrans))return;
     if(!(elapsed>=phaseSecs&&phaseSecs>0&&running))return;
     if(transitionAdvancedRef.current)return;
     transitionAdvancedRef.current=true;
-    advance();
-  },[isController,isBlock,blockRotate,inTrans,elapsed,phaseSecs,running,advance]);
+    advance("auto_advance");
+  },[isBlock,blockRotate,inTrans,elapsed,phaseSecs,running,advance]);
 
   // Same silent auto-advance as the transition screen above, for
   // block-intro ("Introduce Stations"): direct feedback that the coach
@@ -3588,31 +3580,28 @@ export default function CommandScreen({data,liveId,setLiveId,coachId,goHome,refr
   // are mutually exclusive phases -- transitionTo() resets it on every real
   // phase change either effect could fire from.
   useEffect(()=>{
-    if(!isController)return;
     if(!((isBlock||isScrim)&&inBlockIntro))return;
     if(!(elapsed>=phaseSecs&&phaseSecs>0&&running))return;
     if(transitionAdvancedRef.current)return;
     transitionAdvancedRef.current=true;
-    advance();
-  },[isController,isBlock,isScrim,inBlockIntro,elapsed,phaseSecs,running,advance]);
+    advance("auto_advance");
+  },[isBlock,isScrim,inBlockIntro,elapsed,phaseSecs,running,advance]);
 
   const goBack=useCallback(async()=>{
     if(!session||!cur)return;
-    submitOperation(session.id,coachId,"go_back");
-    if(isBlock&&inTrans){await transitionTo({in_transition:false},cur,stIdx);return;}
-    if(isBlock&&stIdx>0){const ns=stIdx-1;await transitionTo({current_rotation_number:ns,in_transition:false},cur,ns);return;}
-    if(isScrim&&!inBlockIntro&&scrimRoundIdx>0){await stepScrimRound(scrimRoundIdx-1);return;}
-    if(idx>0){const pi=idx-1;const prevAct=liveActs[pi];const pB=prevAct.type==="station_block",pS=prevAct.type==="scrimmage";await transitionTo({current_practice_activity_id:prevAct.id,current_rotation_number:0,scrimmage_round_idx:0,in_transition:false,in_block_intro:pB||pS},pB?null:prevAct,0);}
-  },[session,cur,isBlock,isScrim,inTrans,inBlockIntro,stIdx,scrimRoundIdx,idx,liveActs,coachId,transitionTo,stepScrimRound]);
+    if(isBlock&&inTrans){await transitionTo({in_transition:false},"go_back");return;}
+    if(isBlock&&stIdx>0){const ns=stIdx-1;await transitionTo({current_rotation_number:ns,in_transition:false},"go_back");return;}
+    if(isScrim&&!inBlockIntro&&scrimRoundIdx>0){await stepScrimRound(scrimRoundIdx-1,"go_back");return;}
+    if(idx>0){const pi=idx-1;const prevAct=liveActs[pi];const pB=prevAct.type==="station_block",pS=prevAct.type==="scrimmage";await transitionTo({current_practice_activity_id:prevAct.id,current_rotation_number:0,scrimmage_round_idx:0,in_transition:false,in_block_intro:pB||pS},"go_back");}
+  },[session,cur,isBlock,isScrim,inTrans,inBlockIntro,stIdx,scrimRoundIdx,idx,liveActs,transitionTo,stepScrimRound]);
 
   const jumpTo=useCallback(async(i)=>{
     if(!session)return;
     const target=liveActs[i];if(!target)return;
-    submitOperation(session.id,coachId,"jump_to");
     const tB=target.type==="station_block",tS=target.type==="scrimmage";
-    await transitionTo({current_practice_activity_id:target.id,current_rotation_number:0,scrimmage_round_idx:0,in_transition:false,in_block_intro:tB||tS},tB?null:target,0);
+    await transitionTo({current_practice_activity_id:target.id,current_rotation_number:0,scrimmage_round_idx:0,in_transition:false,in_block_intro:tB||tS},"jump_to",{activity_id:target.id});
     setShowROS(false);
-  },[session,liveActs,coachId,transitionTo]);
+  },[session,liveActs,transitionTo]);
 
   // Direct feedback, a real bug: resuming used to show the timer jump to a
   // different value before settling back near where it was. Root cause --
@@ -3628,7 +3617,6 @@ export default function CommandScreen({data,liveId,setLiveId,coachId,goHome,refr
   // values once the server responds, a no-op visually.
   const togglePlay=useCallback(async()=>{
     if(!session)return;
-    submitOperation(session.id,coachId,"toggle_play");
     let patch;
     if(session.paused_at){
       const pausedDelta=Math.floor((Date.now()-new Date(session.paused_at).getTime())/1000);
@@ -3637,8 +3625,8 @@ export default function CommandScreen({data,liveId,setLiveId,coachId,goHome,refr
       patch={paused_at:new Date().toISOString()};
     }
     setSession(s=>s?Object.assign({},s,patch):s);
-    await writeSession(patch);
-  },[session,coachId,writeSession]);
+    await sendCommand("toggle_play");
+  },[session,sendCommand]);
 
   // Direct feedback (2026-09-23, Coach Mike): +1m used to clamp elapsed at
   // 0, so on a drill that had barely started, +1m could only ever bring the
@@ -3655,15 +3643,14 @@ export default function CommandScreen({data,liveId,setLiveId,coachId,goHome,refr
     const patch={total_paused_seconds:(base.total_paused_seconds||0)-deltaSecs};
     sessionRef.current=Object.assign({},base,patch);
     setSession(s=>s?Object.assign({},s,patch):s);
-    await writeSession(patch);
-  },[session,writeSession]);
+    await sendCommand("nudge",{delta_seconds:deltaSecs});
+  },[session,sendCommand]);
 
   const endPractice=useCallback(async()=>{
     setShowEllipsis(false);
     if(!session)return;
-    submitOperation(session.id,coachId,"end_practice");
     await endSession("completed","completing");
-  },[session,coachId,endSession]);
+  },[session,endSession]);
 
   // Abort: for a mistaken/test run (e.g. testing new features on tonight's
   // real practice hours early) -- ends the session without it counting as a
@@ -3678,9 +3665,8 @@ export default function CommandScreen({data,liveId,setLiveId,coachId,goHome,refr
     setShowEllipsis(false);
     if(!session)return;
     if(!window.confirm("Abort this practice? It won't count as completed, and you can start a fresh run any time."))return;
-    submitOperation(session.id,coachId,"abort_practice");
     await endSession("abandoned","aborting");
-  },[session,coachId,endSession]);
+  },[session,endSession]);
 
   const takeControlNow=useCallback(async()=>{
     if(!session)return;
@@ -3874,9 +3860,14 @@ export default function CommandScreen({data,liveId,setLiveId,coachId,goHome,refr
         const firstIsBlock=firstAct&&firstAct.type==="station_block";
         const firstIsScrim=firstAct&&firstAct.type==="scrimmage";
         if(session){
-          await closeCurrentLog();
-          const updated=await writeSession({current_practice_activity_id:firstAct?firstAct.id:null,current_rotation_number:0,scrimmage_round_idx:0,in_transition:false,in_block_intro:!!(firstIsBlock||firstIsScrim),current_phase_started_at:new Date().toISOString(),paused_at:new Date().toISOString(),total_paused_seconds:0});
-          if(updated&&firstAct&&!firstIsBlock)await openLogFor(updated.id,{practiceActivityId:firstAct.id},[...presentIds]);
+          // Back to the top of the edited plan, paused until the coach
+          // resumes. The jump closes and opens the activity log server-side.
+          if(firstAct){
+            await sendCommand("jump_to",{activity_id:firstAct.id});
+            await sendCommand("toggle_play");
+          }else{
+            await writeSession({current_practice_activity_id:null,current_rotation_number:0,scrimmage_round_idx:0,in_transition:false,in_block_intro:false,current_phase_started_at:new Date().toISOString(),paused_at:new Date().toISOString(),total_paused_seconds:0});
+          }
         }
         spoken.current={};buzzedRef.current=false;warnedRef.current=false;transitionAdvancedRef.current=false;
         setShowEditBuilder(false);
