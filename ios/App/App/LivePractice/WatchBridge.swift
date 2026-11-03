@@ -1,13 +1,17 @@
 import Foundation
 import WatchConnectivity
 
+extension Notification.Name {
+    // AppDelegate posts the APNs device token (hex) under this name.
+    static let ropDeviceToken = Notification.Name("ropDeviceToken")
+}
+
 // Tells the Apple Watch app which practice is live and gives it what it needs
-// to talk to Supabase itself (URL, anon key, the current access token, ids).
-// The watch then reads the session and sends live_session_command directly,
+// to talk to Supabase itself (URL, anon key, the practice control token, ids).
+// The watch then reads the session and sends live_control_command directly,
 // so Next works over the watch's own Wi-Fi or cellular even when the phone is
-// across the field. The phone republishes whenever the web view refreshes
-// the access token, and answers the watch's "send me the latest" message
-// (sent when a request comes back unauthorized).
+// across the field. The phone answers the watch's "send me the latest"
+// message (sent when a request comes back refused).
 final class WatchBridge: NSObject, WCSessionDelegate {
     static let shared = WatchBridge()
 

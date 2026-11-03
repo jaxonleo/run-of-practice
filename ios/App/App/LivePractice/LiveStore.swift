@@ -40,6 +40,16 @@ final class LiveStore: ObservableObject {
     // access token has expired with the phone locked. Until then (or if the
     // server refuses one) the signed-in paths below are used.
     private var controlToken: String?
+    // True once the server has this device for push alerts; LockedCues stays
+    // off then, so a locked phone never gets both.
+    private var serverAlerts = false
+    private var pushEnvironment: String {
+        #if DEBUG
+        return "sandbox"
+        #else
+        return "production"
+        #endif
+    }
     private lazy var tokenAPI = LiveAPI(baseURL: api.baseURL, anonKey: api.anonKey, accessToken: api.anonKey)
 
     init(api: LiveAPI, userId: String, sessionId: String, practiceId: String, teamName: String) {
@@ -55,10 +65,18 @@ final class LiveStore: ObservableObject {
     func start() {
         cues.activate()
         LockedCues.requestPermission()
-        if #available(iOS 16.2, *) { activityController = LiveActivityController() }
+        if #available(iOS 16.2, *) {
+            let controller = LiveActivityController()
+            controller.onPushToken = { [weak self] token in self?.registerPush(kind: "live_activity", deviceToken: token) }
+            activityController = controller
+        }
         WatchBridge.shared.start()
         let center = NotificationCenter.default
         lifecycleObservers = [
+            center.addObserver(forName: .ropDeviceToken, object: nil, queue: .main) { [weak self] note in
+                guard let token = note.object as? String else { return }
+                Task { @MainActor in self?.registerPush(kind: "alert", deviceToken: token) }
+            },
             center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
                 Task { @MainActor in self?.scheduleLockedCues() }
             },
@@ -139,6 +157,25 @@ final class LiveStore: ObservableObject {
         if let token: String = try? await api.rpc("create_live_control_token", ["p_session_id": sessionId]) {
             controlToken = token
             publishToWatch()
+            UIApplication.shared.registerForRemoteNotifications()
+            let queued = pendingPush
+            pendingPush = []
+            queued.forEach { registerPush(kind: $0.kind, deviceToken: $0.token) }
+        }
+    }
+
+    private var pendingPush: [(kind: String, token: String)] = []
+
+    func registerPush(kind: String, deviceToken: String) {
+        guard let controlToken else { pendingPush.append((kind, deviceToken)); return }
+        Task {
+            let ok: Bool? = try? await tokenAPI.rpc("live_control_register_push", [
+                "p_token": controlToken, "p_kind": kind, "p_device_token": deviceToken, "p_environment": pushEnvironment,
+            ])
+            if ok == true, kind == "alert" {
+                serverAlerts = true
+                LockedCues.clear()
+            }
         }
     }
 
@@ -296,7 +333,7 @@ final class LiveStore: ObservableObject {
 
     private func scheduleLockedCues() {
         let p = plan
-        guard p.isActive, !p.isPaused else { return }
+        guard p.isActive, !p.isPaused, !serverAlerts else { return }
         LockedCues.schedule(title: p.displayTitle, remaining: p.remaining, phaseSeconds: p.phaseSeconds,
                             following: p.followingTimedPhase)
     }

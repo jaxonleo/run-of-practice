@@ -13,14 +13,19 @@ import UserNotifications
 // while suspended, but the system can deliver a scheduled notification, with
 // sound and vibration, at the exact second.
 //
-// Timed moves (transitions, intros) now happen on the server even with every
-// screen closed, and LockedCues schedules the next phase's cues ahead of such
-// a move. Not covered yet: the Live Activity itself only changes once the app
-// runs again (push updates need an APNs key from the Apple Developer account).
+// With push registered (a signed build, and APNs configured on the server),
+// the server also updates the activity and sends the cues itself, from the
+// live session as it is at that moment (20261104000000); LockedCues is then
+// skipped. Without push, LockedCues is the fallback: it's computed when the
+// phone locks, so a change another coach makes after that isn't reflected.
 @available(iOS 16.2, *)
 final class LiveActivityController {
     private var activity: Activity<LivePracticeAttributes>?
     private var lastState: LivePracticeAttributes.ContentState?
+    private var tokenTask: Task<Void, Never>?
+    // Called with the activity's push token (hex) so the server can update the
+    // lock screen itself (live_control_register_push, kind live_activity).
+    var onPushToken: ((String) -> Void)?
 
     func update(teamName: String, practiceId: String, state: LivePracticeAttributes.ContentState) {
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
@@ -29,6 +34,7 @@ final class LiveActivityController {
             for existing in Activity<LivePracticeAttributes>.activities {
                 if existing.attributes.practiceId == practiceId, activity == nil {
                     activity = existing
+                    watchPushToken(existing)
                 } else {
                     Task { await existing.end(nil, dismissalPolicy: .immediate) }
                 }
@@ -36,7 +42,15 @@ final class LiveActivityController {
         }
         if activity == nil {
             let attributes = LivePracticeAttributes(teamName: teamName, practiceId: practiceId)
-            activity = try? Activity.request(attributes: attributes, content: ActivityContent(state: state, staleDate: nil), pushType: nil)
+            let content = ActivityContent(state: state, staleDate: nil)
+            // Push updates need the push entitlement (a signed build); without
+            // it the request throws, so fall back to app-driven updates only.
+            if let pushed = try? Activity.request(attributes: attributes, content: content, pushType: .token) {
+                activity = pushed
+                watchPushToken(pushed)
+            } else {
+                activity = try? Activity.request(attributes: attributes, content: content, pushType: nil)
+            }
             lastState = state
             return
         }
@@ -45,7 +59,19 @@ final class LiveActivityController {
         Task { await activity.update(ActivityContent(state: state, staleDate: nil)) }
     }
 
+    private func watchPushToken(_ activity: Activity<LivePracticeAttributes>) {
+        tokenTask?.cancel()
+        tokenTask = Task { [weak self] in
+            for await data in activity.pushTokenUpdates {
+                let hex = data.map { String(format: "%02x", $0) }.joined()
+                await MainActor.run { self?.onPushToken?(hex) }
+            }
+        }
+    }
+
     func end() {
+        tokenTask?.cancel()
+        tokenTask = nil
         let ending = activity
         activity = nil
         lastState = nil

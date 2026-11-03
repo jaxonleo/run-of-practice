@@ -41,4 +41,15 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         config.delegateClass = SceneDelegate.self
         return config
     }
+
+    // APNs device token for server-sent live practice alerts; LiveStore
+    // registers it for the session it's showing (LivePushRegistration).
+    func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+        NotificationCenter.default.post(name: .ropDeviceToken, object: deviceToken.map { String(format: "%02x", $0) }.joined())
+    }
+
+    func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
+        // No push entitlement (unsigned build) or no network: the iPhone keeps
+        // scheduling its own alerts.
+    }
 }
