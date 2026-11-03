@@ -111,6 +111,26 @@ struct LivePlan {
         return [s.currentPracticeActivityId ?? "", "\(rotation)", "\(inTransition)", "\(inIntro)", "\(scrimmageRound)", s.currentPhaseStartedAt ?? ""].joined(separator: "|")
     }
 
+    // When this phase is a timed one (a transition or an intro), the server
+    // starts the next phase on its own the moment it runs out, so that
+    // phase's start time and length are already known: lets a locked phone
+    // schedule cues past the move. Nil for phases that wait for a tap.
+    var followingTimedPhase: (startsIn: Double, seconds: Int, title: String)? {
+        guard let cur = current, isActive, !isPaused else { return nil }
+        let startsIn = max(0, remaining)
+        if isBlock && inIntro {
+            let title = blockRotates ? (stations.first?.name ?? cur.name ?? "Stations") : (cur.name ?? "Stations")
+            return (startsIn, cur.stationSeconds, title)
+        }
+        if isBlock && blockRotates && inTransition, stations.indices.contains(rotation + 1) {
+            return (startsIn, cur.stationSeconds, stations[rotation + 1].name ?? "Next station")
+        }
+        if isScrimmage && inIntro {
+            return (startsIn, (cur.durationMinutes ?? 0) * 60, cur.name ?? "Scrimmage")
+        }
+        return nil
+    }
+
     // A station transition or a block/scrimmage intro that has run out moves
     // itself on (the server re-checks the timing, so asking early is harmless).
     var autoAdvanceDue: Bool {

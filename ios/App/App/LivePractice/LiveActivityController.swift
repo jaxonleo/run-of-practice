@@ -13,10 +13,10 @@ import UserNotifications
 // while suspended, but the system can deliver a scheduled notification, with
 // sound and vibration, at the exact second.
 //
-// Not covered yet: a phase change made elsewhere (another coach, the server)
-// while this phone is locked reaches the lock screen only once the app runs
-// again. Push updates for the activity need an APNs key (Apple Developer
-// account).
+// Timed moves (transitions, intros) now happen on the server even with every
+// screen closed, and LockedCues schedules the next phase's cues ahead of such
+// a move. Not covered yet: the Live Activity itself only changes once the app
+// runs again (push updates need an APNs key from the Apple Developer account).
 @available(iOS 16.2, *)
 final class LiveActivityController {
     private var activity: Activity<LivePracticeAttributes>?
@@ -55,20 +55,31 @@ final class LiveActivityController {
 
 // Locked-phone cues as local notifications for the current phase.
 enum LockedCues {
-    private static let ids = ["rop.cue.warning", "rop.cue.time"]
+    private static let ids = ["rop.cue.warning", "rop.cue.time", "rop.cue.next.warning", "rop.cue.next.time"]
 
     static func requestPermission() {
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
     }
 
-    // remaining: seconds left in the phase now; phaseSeconds: its planned length.
-    static func schedule(title: String, remaining: Double, phaseSeconds: Int) {
+    // remaining: seconds left in the phase now; phaseSeconds: its planned
+    // length. following: the phase the server will start by itself when this
+    // one runs out (LivePlan.followingTimedPhase), so its cues are covered
+    // too with the phone still locked.
+    static func schedule(title: String, remaining: Double, phaseSeconds: Int,
+                         following: (startsIn: Double, seconds: Int, title: String)?) {
         clear()
+        addCues(ids: (ids[0], ids[1]), title: title, remaining: remaining, phaseSeconds: phaseSeconds, offset: 0)
+        if let next = following {
+            addCues(ids: (ids[2], ids[3]), title: next.title, remaining: Double(next.seconds), phaseSeconds: next.seconds, offset: next.startsIn)
+        }
+    }
+
+    private static func addCues(ids: (String, String), title: String, remaining: Double, phaseSeconds: Int, offset: Double) {
         if phaseSeconds > 150, remaining > 121 {
-            add(id: ids[0], after: remaining - 120, title: "Two minutes left", body: title, sound: "beep.wav")
+            add(id: ids.0, after: offset + remaining - 120, title: "Two minutes left", body: title, sound: "beep.wav")
         }
         if remaining > 1 {
-            add(id: ids[1], after: remaining, title: "Time", body: title, sound: "whistle.wav")
+            add(id: ids.1, after: offset + remaining, title: "Time", body: title, sound: "whistle.wav")
         }
     }
 

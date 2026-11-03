@@ -34,6 +34,13 @@ final class LiveStore: ObservableObject {
     // builds for the app's iOS 15 deployment target.
     private var activityController: Any?
     private var lifecycleObservers: [NSObjectProtocol] = []
+    // Practice-scoped control token (create_live_control_token). Once we have
+    // it, reads and commands go through live_control_state/live_control_command
+    // with only the anon key, so they keep working after the coach's hourly
+    // access token has expired with the phone locked. Until then (or if the
+    // server refuses one) the signed-in paths below are used.
+    private var controlToken: String?
+    private lazy var tokenAPI = LiveAPI(baseURL: api.baseURL, anonKey: api.anonKey, accessToken: api.anonKey)
 
     init(api: LiveAPI, userId: String, sessionId: String, practiceId: String, teamName: String) {
         self.api = api
@@ -50,7 +57,6 @@ final class LiveStore: ObservableObject {
         LockedCues.requestPermission()
         if #available(iOS 16.2, *) { activityController = LiveActivityController() }
         WatchBridge.shared.start()
-        publishToWatch()
         let center = NotificationCenter.default
         lifecycleObservers = [
             center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
@@ -58,22 +64,28 @@ final class LiveStore: ObservableObject {
             },
             center.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
                 LockedCues.clear()
-                Task { @MainActor in await self?.loadSession() }
+                Task { @MainActor in await self?.loadState() }
             },
         ]
         UIApplication.shared.isIdleTimerDisabled = true
         ticker = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.tick() }
         }
-        // Poll the session row every 2 seconds and the plan every 30 (a live
-        // edit on the web changes the plan). Realtime can replace the fast
-        // poll later; polling alone already keeps two devices within ~2s.
+        // Poll every 2 seconds (with a control token, one call returns the
+        // session and the plan, so live edits on the web show up too).
+        // Realtime can replace the poll later; polling already keeps devices
+        // within ~2s.
         pollTask = Task { [weak self] in
             var round = 0
             while !Task.isCancelled {
                 guard let self else { return }
-                if round % 15 == 0 { await self.loadPlan() }
-                await self.loadSession()
+                if self.controlToken == nil { await self.obtainControlToken() }
+                if self.controlToken != nil {
+                    await self.loadState()
+                } else {
+                    if round % 15 == 0 { await self.loadPlan() }
+                    await self.loadSession()
+                }
                 round += 1
                 try? await Task.sleep(nanoseconds: 2_000_000_000)
             }
@@ -101,17 +113,19 @@ final class LiveStore: ObservableObject {
         onClose?(reason)
     }
 
-    // The plugin calls this when the web view hands over a refreshed token.
+    // The plugin calls this when the web view hands over a refreshed token
+    // (used for getting the control token and for Take control).
     func updateAccessToken(_ token: String) {
         api.accessToken = token
-        publishToWatch()
     }
 
+    // The watch only ever gets the control token (never the coach's sign-in).
     private func publishToWatch() {
+        guard let controlToken else { return }
         WatchBridge.shared.publish([
             "supabaseUrl": api.baseURL.absoluteString,
             "anonKey": api.anonKey,
-            "accessToken": api.accessToken,
+            "controlToken": controlToken,
             "userId": userId,
             "sessionId": sessionId,
             "practiceId": practiceId,
@@ -120,6 +134,27 @@ final class LiveStore: ObservableObject {
     }
 
     // MARK: Loading
+
+    private func obtainControlToken() async {
+        if let token: String = try? await api.rpc("create_live_control_token", ["p_session_id": sessionId]) {
+            controlToken = token
+            publishToWatch()
+        }
+    }
+
+    func loadState() async {
+        guard let controlToken else { return await loadSession() }
+        do {
+            let state: ControlState = try await tokenAPI.rpc("live_control_state", ["p_token": controlToken])
+            if state.activities != activities { activities = state.activities }
+            if let name = state.teamName, name != teamName { teamName = name; publishToWatch() }
+            apply(state.session)
+            lastSynced = Date()
+        } catch {
+            // Offline for a moment: keep showing the last known state; the
+            // sync dot in the header turns amber after a few missed polls.
+        }
+    }
 
     private func loadPlan() async {
         do {
@@ -174,13 +209,20 @@ final class LiveStore: ObservableObject {
         Task {
             defer { if command != "auto_advance" { sending = false } }
             do {
-                let result: CommandResult = try await api.rpc("live_session_command", [
-                    "p_session_id": sessionId,
+                var params: [String: Any] = [
                     "p_expected_version": current.version,
                     "p_operation_id": UUID().uuidString.lowercased(),
                     "p_command": command,
                     "p_args": args,
-                ])
+                ]
+                let result: CommandResult
+                if let controlToken {
+                    params["p_token"] = controlToken
+                    result = try await tokenAPI.rpc("live_control_command", params)
+                } else {
+                    params["p_session_id"] = sessionId
+                    result = try await api.rpc("live_session_command", params)
+                }
                 apply(result.session)
                 lastSynced = Date()
                 if command != "auto_advance" { cues.tap() }
@@ -255,7 +297,8 @@ final class LiveStore: ObservableObject {
     private func scheduleLockedCues() {
         let p = plan
         guard p.isActive, !p.isPaused else { return }
-        LockedCues.schedule(title: p.displayTitle, remaining: p.remaining, phaseSeconds: p.phaseSeconds)
+        LockedCues.schedule(title: p.displayTitle, remaining: p.remaining, phaseSeconds: p.phaseSeconds,
+                            following: p.followingTimedPhase)
     }
 
     // MARK: Ticking: timed auto-advance and cues

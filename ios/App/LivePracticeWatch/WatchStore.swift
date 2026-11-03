@@ -3,15 +3,18 @@ import WatchConnectivity
 import WatchKit
 
 // The watch side of a live practice. The iPhone (WatchBridge) says which
-// practice is live and hands over a Supabase access token; from there the
-// watch reads the plan and session row and sends live_session_command itself,
-// the same command the iPhone and web screens send, so a tap here is exactly
-// a tap there. Derived state comes from LivePlan (Shared/).
+// practice is live and hands over a practice-scoped control token; from there
+// the watch reads the session and plan (live_control_state) and sends
+// commands (live_control_command) itself with only the anon key, the same
+// rules the iPhone and web screens use, so a tap here is exactly a tap there.
+// The token lasts the whole practice, so it keeps working with the phone
+// locked. Derived state comes from LivePlan (Shared/).
 @MainActor
 final class WatchStore: NSObject, ObservableObject {
     static let shared = WatchStore()
 
     @Published private(set) var api: LiveAPI?
+    private var controlToken = ""
     @Published private(set) var userId = ""
     @Published private(set) var sessionId = ""
     @Published private(set) var practiceId = ""
@@ -48,10 +51,7 @@ final class WatchStore: NSObject, ObservableObject {
             var round = 0
             while !Task.isCancelled {
                 guard let self else { return }
-                if self.hasPractice {
-                    if round % 15 == 0 || self.activities.isEmpty { await self.loadPlan() }
-                    await self.loadSession()
-                }
+                if self.hasPractice { await self.loadState() }
                 round += 1
                 try? await Task.sleep(nanoseconds: 2_000_000_000)
             }
@@ -71,19 +71,18 @@ final class WatchStore: NSObject, ObservableObject {
         guard (context["active"] as? Bool) == true,
               let urlString = context["supabaseUrl"] as? String, let url = URL(string: urlString),
               let anonKey = context["anonKey"] as? String,
-              let token = context["accessToken"] as? String,
+              let token = context["controlToken"] as? String,
               let sid = context["sessionId"] as? String else {
             // Practice over (or nothing live): back to the waiting screen.
             if session?.status == "active" || api == nil { clearPractice() }
             return
         }
         if sid != sessionId || api == nil {
-            api = LiveAPI(baseURL: url, anonKey: anonKey, accessToken: token)
+            api = LiveAPI(baseURL: url, anonKey: anonKey, accessToken: anonKey)
             session = nil
             activities = []
-        } else {
-            api?.accessToken = token
         }
+        controlToken = token
         sessionId = sid
         userId = ((context["userId"] as? String) ?? "").lowercased()
         practiceId = (context["practiceId"] as? String) ?? ""
@@ -97,8 +96,8 @@ final class WatchStore: NSObject, ObservableObject {
         activities = []
     }
 
-    // Ask the phone for its latest context (fresh token) when a request is
-    // refused. Only works while the phone is reachable.
+    // Ask the phone for its latest context when a request is refused (say,
+    // the phone started a new run). Only works while the phone is reachable.
     private func refreshFromPhone() async -> Bool {
         guard WCSession.default.isReachable else { return false }
         return await withCheckedContinuation { continuation in
@@ -113,22 +112,13 @@ final class WatchStore: NSObject, ObservableObject {
 
     // MARK: Loading
 
-    private func loadPlan() async {
-        guard let api else { return }
-        let select = "id,position,type,name,duration_minutes,description,coaching_points,helper_name,scrimmage_config,scrimmage_rounds,"
-            + "station_blocks(rotate,station_duration_seconds,transition_duration_seconds,stations(id,position,name,archived_at))"
-        if let acts: [PlanActivity] = try? await api.select("practice_activities", [
-            "select": select, "practice_id": "eq.\(practiceId)", "archived_at": "is.null", "order": "position",
-        ]), acts != activities {
-            activities = acts
-        }
-    }
-
-    private func loadSession() async {
+    private func loadState() async {
         guard let api else { return }
         do {
-            let rows: [LiveSessionRow] = try await api.select("practice_live_sessions", ["select": "*", "id": "eq.\(sessionId)"])
-            if let row = rows.first { applyRow(row) }
+            let state: ControlState = try await api.rpc("live_control_state", ["p_token": controlToken])
+            if state.activities != activities { activities = state.activities }
+            if let name = state.teamName { teamName = name }
+            applyRow(state.session)
         } catch {
             _ = await refreshFromPhone()
         }
@@ -146,8 +136,8 @@ final class WatchStore: NSObject, ObservableObject {
         if command != "auto_advance" { sending = true }
         Task {
             do {
-                let result: CommandResult = try await api.rpc("live_session_command", [
-                    "p_session_id": sessionId,
+                let result: CommandResult = try await api.rpc("live_control_command", [
+                    "p_token": controlToken,
                     "p_expected_version": current.version,
                     "p_operation_id": UUID().uuidString.lowercased(),
                     "p_command": command,

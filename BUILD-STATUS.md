@@ -1,6 +1,8 @@
 # Run of Practice — Build Status
 
-**Last updated:** 2026-11-03 (continued again, **branch `ios-app`, staging only**) -- the Apple Watch app: a coach can run a live practice from the wrist (Next/Rotate/End, Back, pause, countdown, wrist taps at two minutes and time), talking to Supabase directly with a token handed over by the iPhone, so it works away from the phone. Verified end to end in paired iPhone + Watch simulators. See the 2026-11-03 (continued again) Session Log entry.
+**Last updated:** 2026-11-03 (continued, fourth, **branch `ios-app`, staging only; pg_cron now enabled on staging**) -- locked-phone gaps: the server now advances finished transitions/intros itself every 5 seconds (pg_cron), the watch and native live screen use a practice-scoped control token instead of the coach's hourly sign-in, and locked-phone cues cover the phase after a timed move. Migration `20261103000000`, pgTAP `17`. See the Session Log.
+
+**Previous:** 2026-11-03 (continued again, **branch `ios-app`, staging only**) -- the Apple Watch app: a coach can run a live practice from the wrist (Next/Rotate/End, Back, pause, countdown, wrist taps at two minutes and time), talking to Supabase directly with a token handed over by the iPhone, so it works away from the phone. Verified end to end in paired iPhone + Watch simulators. See the 2026-11-03 (continued again) Session Log entry.
 
 **Previous:** 2026-11-03 (continued, **branch `ios-app`, staging only**) -- Live Activity: the running practice now shows on the lock screen and in the Dynamic Island (phase, drill/station, a system-drawn countdown, progress, up next), and the two-minute warning and time cues arrive as notifications with the phone locked. New `LivePracticeWidget` extension target. Verified in the iPhone simulator. See the 2026-11-03 (continued) Session Log entry.
 
@@ -676,6 +678,20 @@ Every session's work gets one dated, numbered entry below, **newest first**. Whe
 4. If the session changed a known gap, a working convention, added a real gotcha, or changed the feature inventory, edit that section directly — don't rely on someone reading the whole log to find out the app now works differently.
 
 Sessions are grouped by theme rather than strictly re-sorted when a later session revisits an earlier decision — check the inline dates in each entry if exact ordering matters. Numbering is sequential per work session (a same-day follow-up is "Nth session continued," not a new number).
+
+### 2026-11-03 (continued, fourth; branch `ios-app`, staging only): locked-phone gaps
+
+Jax: "Fix locked-phone gaps."
+
+**1. Timed moves on the server.** Migration `20261103000000` enables **pg_cron** (staging now; production will get it with this migration) and schedules `live_session_run_timed_advances()` every 5 seconds: it runs `auto_advance` for every active, unpaused session in a transition or intro, through the same rules as every client. A second job purges `cron.job_run_details` older than a day (the 5-second job writes ~17k rows/day). To share the rules, `live_session_command`'s body moved into `live_session_command_core(..., p_actor, p_require_controller)` (not callable by clients); `live_session_command` is now a thin signed-in wrapper with the same checks and behavior (pgTAP 16 unchanged and passing).
+
+**2. Practice-scoped control tokens.** New table `live_control_tokens` (RLS on, no policies, no grants: only the security definer functions touch it). `create_live_control_token(session)` (signed-in coach on the team, active session) returns a token good for that session and coach for 12 hours. With only the anon key: `live_control_state(token)` returns the session row, the team name and the live plan in the shape the iOS code decodes; `live_control_command(token, ...)` acts as the token's coach with the usual controller rule. `live_control_token_owner` refuses unknown/expired/revoked tokens and tokens whose coach no longer coaches the team (`can_coach_team_as`). The iPhone's native live screen now gets a token on opening and reads/commands with it (falling back to the signed-in path if it can't get one); the watch only ever receives the token, never the coach's sign-in. So neither stops working when the hourly access token expires with the phone locked.
+
+**3. Cues past a timed move.** `LivePlan.followingTimedPhase` gives the start and length of the phase the server will start by itself (the first station after an intro, the next station after a transition, a scrimmage after its intro); `LockedCues` schedules that phase's two-minute/time notifications too when the phone locks.
+
+**Verified.** pgTAP 17 (20 assertions: token creation and refusal, anon-key reads and commands, controller rule, revocation, unlistable tokens, the sweep skipping paused and untimed sessions and advancing intros and transitions); full DB suite 264/264. On staging with the iPhone + Watch simulators: the phone obtained a token and the watch ran the practice through it; then with **both apps force-quit**, the server advanced a block intro at 14:06:50 (intro ran out 14:06:49) and a transition at 14:09:51, and the locked phone delivered both the transition's "Time" and the chained "Time · Shooting" notification. (First attempt at the notification check failed only because I force-quit the app a second after Home, before it reached the background; confirmed from the system log.)
+
+**Still open.** The Live Activity doesn't change after a server-side move until the app runs again (it showed "Transition 0:00" after the server had started the next station); push updates need the APNs key. The cues are scheduled when the phone locks, so a manual change made from another device after that (Back, +1m) isn't reflected in them.
 
 ### 2026-11-03 (continued again, branch `ios-app`, staging only): Apple Watch app
 

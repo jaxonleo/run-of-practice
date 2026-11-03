@@ -1,9 +1,9 @@
 import Foundation
 
-// A deliberately small Supabase client for the native live screen: PostgREST
-// reads, one row update (take control) and the live_session_command RPC. The
-// same calls will serve the Apple Watch, which is why this avoids a third
-// party SDK.
+// A deliberately small Supabase client for the native live screens (iPhone
+// and Apple Watch): PostgREST reads, one row update (take control) and the
+// live-control RPCs. No third party SDK, so the watch can share it. For the
+// practice-scoped control token calls, accessToken is just the anon key.
 final class LiveAPI {
     let baseURL: URL
     let anonKey: String
@@ -81,6 +81,13 @@ struct LiveSessionRow: Decodable, Equatable {
     let pausedAt: String?
     let totalPausedSeconds: Int
     let scrimmageRoundIdx: Int?
+}
+
+// live_control_state: everything a native live screen needs in one call.
+struct ControlState: Decodable {
+    let session: LiveSessionRow
+    let activities: [PlanActivity]
+    let teamName: String?
 }
 
 struct CommandResult: Decodable {
