@@ -31,6 +31,7 @@ import EquipmentMismatchDialog from "./components/EquipmentMismatchDialog.jsx";
 import PrivateDrillWarningDialog from "./components/PrivateDrillWarningDialog.jsx";
 import BuilderGoalGuidance from "./components/BuilderGoalGuidance.jsx";
 import LandingPage from "./components/LandingPage.jsx";
+import { IS_NATIVE_APP } from "./native.js";
 import { TermsPage, PrivacyPage, FAQPage } from "./components/LegalPages.jsx";
 import PricingPage from "./components/PricingPage.jsx";
 import PartnersPage from "./components/PartnersPage.jsx";
@@ -943,6 +944,9 @@ function AuthedShell(){
   // marketing pitch instead of a dead-end sign-in form. Both CTAs on the
   // landing page lead to the same AuthScreen (wantsAuth), just weighted
   // differently.
+  // The iOS app skips the marketing page: someone who installed it is
+  // already sold, so a signed-out launch goes straight to sign-in.
+  if(!session&&IS_NATIVE_APP)return <AuthScreen/>;
   if(!session)return wantsAuth?(<AuthScreen onBack={()=>setWantsAuth(false)}/>):(<LandingPage onGetStarted={()=>setWantsAuth(true)}/>);
   // Deactivated-account prompt: checkDeactivated hasn't resolved yet
   // (null) reads the same as the initial session-loading gate above; a

@@ -1,0 +1,9 @@
+{
+  "appId": "com.runofpractice.app",
+  "appName": "Run of Practice",
+  "webDir": "dist",
+  "ios": {
+    "contentInset": "automatic",
+    "backgroundColor": "#081c11"
+  }
+}
