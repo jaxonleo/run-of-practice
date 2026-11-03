@@ -5,10 +5,10 @@ import UIKit
 // that lowers (ducks) whatever else is playing, plus a haptic. No silent
 // looping track and no Wake Lock tricks, which the web needs only because a
 // browser tab can't hold an audio session of its own. The sound files are
-// the web app's own (bundled under public/audio by `cap sync`).
+// copies of the web app's public/audio files, kept at the bundle root so
+// locked-phone notifications (LockedCues) can use them as their sound too.
 //
-// This covers the screen being open. Cues with the phone locked will come
-// from the Live Activity / scheduled notifications work.
+// This covers the screen being open; LockedCues covers the phone locked.
 final class LiveCues {
     private var players: [String: AVAudioPlayer] = [:]
     private var warnedKey: String?
@@ -18,7 +18,7 @@ final class LiveCues {
         let session = AVAudioSession.sharedInstance()
         try? session.setCategory(.playback, mode: .default, options: [.duckOthers])
         for name in ["beep", "whistle"] {
-            if let url = Bundle.main.url(forResource: name, withExtension: "wav", subdirectory: "public/audio"),
+            if let url = Bundle.main.url(forResource: name, withExtension: "wav"),
                let player = try? AVAudioPlayer(contentsOf: url) {
                 player.prepareToPlay()
                 players[name] = player

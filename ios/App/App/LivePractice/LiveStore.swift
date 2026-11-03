@@ -31,6 +31,10 @@ final class LiveStore: ObservableObject {
     private var pollTask: Task<Void, Never>?
     private var autoAdvanceKey: String?
     private let cues = LiveCues()
+    // LiveActivityController (iOS 16.2+), kept untyped so this class still
+    // builds for the app's iOS 15 deployment target.
+    private var activityController: Any?
+    private var lifecycleObservers: [NSObjectProtocol] = []
 
     init(api: LiveAPI, userId: String, sessionId: String, practiceId: String, teamName: String) {
         self.api = api
@@ -44,6 +48,18 @@ final class LiveStore: ObservableObject {
 
     func start() {
         cues.activate()
+        LockedCues.requestPermission()
+        if #available(iOS 16.2, *) { activityController = LiveActivityController() }
+        let center = NotificationCenter.default
+        lifecycleObservers = [
+            center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in self?.scheduleLockedCues() }
+            },
+            center.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
+                LockedCues.clear()
+                Task { @MainActor in await self?.loadSession() }
+            },
+        ]
         UIApplication.shared.isIdleTimerDisabled = true
         ticker = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.tick() }
@@ -69,6 +85,10 @@ final class LiveStore: ObservableObject {
         pollTask?.cancel()
         pollTask = nil
         cues.deactivate()
+        LockedCues.clear()
+        lifecycleObservers.forEach { NotificationCenter.default.removeObserver($0) }
+        lifecycleObservers = []
+        if #available(iOS 16.2, *) { (activityController as? LiveActivityController)?.end() }
         UIApplication.shared.isIdleTimerDisabled = false
     }
 
@@ -101,7 +121,7 @@ final class LiveStore: ObservableObject {
         }
     }
 
-    private func loadSession() async {
+    func loadSession() async {
         do {
             let rows: [LiveSessionRow] = try await api.select("practice_live_sessions", ["select": "*", "id": "eq.\(sessionId)"])
             if let row = rows.first { apply(row) }
@@ -119,6 +139,8 @@ final class LiveStore: ObservableObject {
         if row != session { session = row }
         if row.status != "active" {
             cues.stopAll()
+            LockedCues.clear()
+            if #available(iOS 16.2, *) { (activityController as? LiveActivityController)?.end() }
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.close(reason: "ended") }
         }
     }
@@ -241,6 +263,42 @@ final class LiveStore: ObservableObject {
 
     var syncHealthy: Bool { lastSynced.map { now.timeIntervalSince($0) < 8 } ?? false }
 
+    // MARK: Lock screen
+
+    // Display title shared by the screen and the Live Activity.
+    var displayTitle: String {
+        guard let cur = current else { return "" }
+        if isBlock && inTransition, stations.indices.contains(rotation + 1) {
+            return "Rotate to \(stations[rotation + 1].name ?? "next station")"
+        }
+        if isBlock && blockRotates && !inIntro, stations.indices.contains(rotation) {
+            return stations[rotation].name ?? cur.name ?? "Stations"
+        }
+        return cur.name ?? "Untitled"
+    }
+
+    private func syncLiveActivity() {
+        guard #available(iOS 16.2, *), let controller = activityController as? LiveActivityController,
+              let s = session, let started = Timestamp.parse(s.currentPhaseStartedAt) else { return }
+        // Independent of "now" while running, so it only changes when the
+        // phase, a pause or a +-1m does.
+        let end = started.addingTimeInterval(Double(s.totalPausedSeconds + phaseSeconds))
+        let state = LivePracticeAttributes.ContentState(
+            title: displayTitle,
+            phaseLabel: phaseLabel,
+            phaseEnd: end,
+            phaseStart: end.addingTimeInterval(-Double(phaseSeconds)),
+            pausedRemaining: isPaused ? Int(remaining.rounded()) : nil,
+            nextUp: upNext.first?.name,
+            inTransition: inTransition)
+        controller.update(teamName: teamName, practiceId: practiceId, state: state)
+    }
+
+    private func scheduleLockedCues() {
+        guard let s = session, s.status == "active", !isPaused else { return }
+        LockedCues.schedule(title: displayTitle, remaining: remaining, phaseSeconds: phaseSeconds)
+    }
+
     // MARK: Ticking: timed auto-advance and cues
 
     private var phaseKey: String {
@@ -253,6 +311,7 @@ final class LiveStore: ObservableObject {
         guard let s = session, s.status == "active" else { return }
         let key = phaseKey
         cues.update(phaseKey: key, phaseSeconds: phaseSeconds, remaining: remaining, running: !isPaused)
+        syncLiveActivity()
 
         // Same rule as the web: a station transition or a block/scrimmage
         // intro moves itself on when its timer runs out. The server re-checks
