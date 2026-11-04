@@ -101,11 +101,11 @@ private struct Clock: View {
             if let paused = state.pausedRemaining {
                 Text(Self.format(paused)).foregroundColor(paused < 0 ? Palette.danger : .white)
             } else if state.overtime == true {
-                HStack(spacing: 0) {
-                    Text("+")
-                    Text(timerInterval: state.phaseEnd...state.phaseEnd.addingTimeInterval(24 * 3600), countsDown: false)
-                }
-                .foregroundColor(Palette.danger)
+                // One concatenated Text, so the "+" sits right against the
+                // digits (a timer Text on its own reserves its widest width,
+                // which left a gap in an HStack).
+                (Text("+") + Text(timerInterval: state.phaseEnd...state.phaseEnd.addingTimeInterval(24 * 3600), countsDown: false))
+                    .foregroundColor(Palette.danger)
             } else {
                 Text(timerInterval: state.phaseStart...max(state.phaseEnd, state.phaseStart), countsDown: true)
                     .foregroundColor(.white)
