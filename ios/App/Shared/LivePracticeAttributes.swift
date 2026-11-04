@@ -23,6 +23,10 @@ struct LivePracticeAttributes: ActivityAttributes {
         var pausedRemaining: Int?
         var nextUp: String?
         var inTransition: Bool
+        // Past phaseEnd and still running: the clock counts up in red. The
+        // server sets it with the "Time" update; optional so older payloads
+        // still decode.
+        var overtime: Bool?
     }
 
     var teamName: String

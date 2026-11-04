@@ -327,7 +327,8 @@ final class LiveStore: ObservableObject {
             phaseStart: end.addingTimeInterval(-Double(p.phaseSeconds)),
             pausedRemaining: p.isPaused ? Int(p.remaining.rounded()) : nil,
             nextUp: p.upNext.first?.name,
-            inTransition: p.inTransition)
+            inTransition: p.inTransition,
+            overtime: !p.isPaused && p.remaining < 0)
         controller.update(teamName: teamName, practiceId: practiceId, state: state)
     }
 

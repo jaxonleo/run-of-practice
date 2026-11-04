@@ -87,11 +87,11 @@ private struct LockScreenView: View {
     }
 }
 
-// Counts down to phaseEnd, drawn by the system so it ticks with the app
-// suspended. A date-styled timer (Text(date, style: .timer)) would also count
-// up past the end, but the lock screen renders it as rounded text ("2
-// minutes"), so this uses the interval form, which stops at 0:00; the "Time"
-// notification covers the end. Frozen while paused.
+// Counts down to phaseEnd, then (once the server or the app marks the phase
+// overtime) counts up past it in red, like the live screen. Both are drawn by
+// the system, so they tick with the app suspended. The interval form is used
+// because a date-styled timer renders as rounded text ("2 minutes") on the
+// lock screen. Frozen while paused.
 private struct Clock: View {
     let state: LivePracticeAttributes.ContentState
     let size: CGFloat
@@ -99,13 +99,19 @@ private struct Clock: View {
     var body: some View {
         Group {
             if let paused = state.pausedRemaining {
-                Text(Self.format(paused))
+                Text(Self.format(paused)).foregroundColor(paused < 0 ? Palette.danger : .white)
+            } else if state.overtime == true {
+                HStack(spacing: 0) {
+                    Text("+")
+                    Text(timerInterval: state.phaseEnd...state.phaseEnd.addingTimeInterval(24 * 3600), countsDown: false)
+                }
+                .foregroundColor(Palette.danger)
             } else {
                 Text(timerInterval: state.phaseStart...max(state.phaseEnd, state.phaseStart), countsDown: true)
+                    .foregroundColor(.white)
             }
         }
         .font(.system(size: size, weight: .bold, design: .rounded).monospacedDigit())
-        .foregroundColor(.white)
         .multilineTextAlignment(.trailing)
     }
 
@@ -119,7 +125,9 @@ private struct PhaseProgress: View {
     let state: LivePracticeAttributes.ContentState
 
     var body: some View {
-        if state.pausedRemaining == nil, state.phaseEnd > state.phaseStart {
+        if state.overtime == true {
+            ProgressView(value: 1).tint(Palette.danger)
+        } else if state.pausedRemaining == nil, state.phaseEnd > state.phaseStart {
             ProgressView(timerInterval: state.phaseStart...state.phaseEnd, countsDown: false) { EmptyView() } currentValueLabel: { EmptyView() }
                 .tint(state.inTransition ? Palette.caution : Palette.accent)
         }
@@ -132,4 +140,5 @@ private enum Palette {
     static let accent = Color(red: 0.32, green: 0.72, blue: 0.53)
     static let caution = Color(red: 0.96, green: 0.62, blue: 0.2)
     static let muted = Color(white: 0.68)
+    static let danger = Color(red: 0.86, green: 0.3, blue: 0.24)
 }
