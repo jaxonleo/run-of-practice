@@ -156,6 +156,7 @@ final class LivePresenter: ObservableObject {
         let api = LiveAPI(baseURL: AppConfig.supabaseURL, anonKey: AppConfig.anonKey, accessToken: token)
         let s = LiveStore(api: api, userId: userId, sessionId: sessionId, practiceId: practice.id, teamName: teamName)
         s.onClose = { [weak self] _ in self?.close() }
+        s.showsEndScreen = true
         if case .setup(let old) = flow?.screen { old.stop() }
         flow = Flow(id: practice.id, screen: .live(s))
         s.start()

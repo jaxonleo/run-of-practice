@@ -1,7 +1,8 @@
 import SwiftUI
 
-// The live screen's three sheets: the whole plan (jump to any activity),
-// attendance during practice, and a quick note with @player tags.
+// The live screen's sheets: the whole plan (jump to any activity),
+// attendance during practice, a quick note with @player tags, and the
+// end-of-practice screen.
 
 // MARK: - Overview
 
@@ -137,16 +138,14 @@ struct AttendanceSheet: View {
 
 // MARK: - Note
 
-struct NoteSheet: View {
+/// A note's text with @player tagging: type @ and a name, pick from the
+/// suggestions, and the player is tagged (note_player_tags) as well as named.
+struct TaggedNoteField: View {
     @ObservedObject var store: LiveStore
-    @Environment(\.dismiss) private var dismiss
-    @State private var text = ""
-    @State private var tagged: [String] = []
-    @State private var stationId: String?
-    @State private var saving = false
-    @State private var error: String?
-    @State private var notes: [NoteRow] = []
-    @FocusState private var focused: Bool
+    @Binding var text: String
+    @Binding var tagged: [String]
+    var placeholder = "What did you see? Type @ to tag a player."
+    var focused: FocusState<Bool>.Binding
 
     /// The @word being typed at the end of the note, if any.
     private var mentionQuery: String? {
@@ -162,49 +161,77 @@ struct NoteSheet: View {
     }
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            TextField(placeholder, text: $text, axis: .vertical)
+                .lineLimit(3...8)
+                .font(.system(size: 17))
+                .padding(12)
+                .background(Palette.card)
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .focused(focused)
+            if !matches.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(matches, id: \.self) { id in
+                            Button { pick(id) } label: {
+                                Text("@\(store.playerName(id))").font(.system(size: 15, weight: .semibold))
+                                    .padding(.horizontal, 12).padding(.vertical, 8)
+                                    .background(Palette.field).clipShape(Capsule())
+                            }
+                            .foregroundColor(.white)
+                        }
+                    }
+                }
+            }
+            if !tagged.isEmpty {
+                HStack(spacing: 6) {
+                    Text("Tagged:").font(.system(size: 13)).foregroundColor(Palette.muted)
+                    ForEach(tagged, id: \.self) { id in
+                        Button { tagged.removeAll { $0 == id } } label: {
+                            Label(store.playerName(id), systemImage: "xmark").font(.system(size: 13, weight: .semibold))
+                                .labelStyle(TrailingIcon())
+                                .padding(.horizontal, 10).padding(.vertical, 5)
+                                .background(Palette.card).clipShape(Capsule())
+                        }
+                        .foregroundColor(.white)
+                        .accessibilityLabel("Remove tag \(store.playerName(id))")
+                    }
+                }
+            }
+        }
+    }
+
+    private func pick(_ id: String) {
+        guard let at = text.lastIndex(of: "@") else { return }
+        text = String(text[..<at]) + "@" + store.playerName(id) + " "
+        if !tagged.contains(id) { tagged.append(id) }
+    }
+}
+
+struct NoteSheet: View {
+    @ObservedObject var store: LiveStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var text = ""
+    @State private var tagged: [String] = []
+    @State private var stationId: String?
+    @State private var general = false
+    @State private var saving = false
+    @State private var error: String?
+    @State private var notes: [NoteRow] = []
+    @FocusState private var focused: Bool
+
+    var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    if let cur = store.current {
-                        Text("On \(cur.name ?? "this activity")").font(.system(size: 13, weight: .semibold)).foregroundColor(Palette.muted)
+                    // On this activity, or General (End of Practice Notes on the website).
+                    Picker("Note is about", selection: $general) {
+                        Text(store.current?.name ?? "This activity").tag(false)
+                        Text("General").tag(true)
                     }
-                    TextField("What did you see? Type @ to tag a player.", text: $text, axis: .vertical)
-                        .lineLimit(3...8)
-                        .font(.system(size: 17))
-                        .padding(12)
-                        .background(Palette.card)
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
-                        .focused($focused)
-                    if !matches.isEmpty {
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 8) {
-                                ForEach(matches, id: \.self) { id in
-                                    Button { pick(id) } label: {
-                                        Text("@\(store.playerName(id))").font(.system(size: 15, weight: .semibold))
-                                            .padding(.horizontal, 12).padding(.vertical, 8)
-                                            .background(Palette.field).clipShape(Capsule())
-                                    }
-                                    .foregroundColor(.white)
-                                }
-                            }
-                        }
-                    }
-                    if !tagged.isEmpty {
-                        HStack(spacing: 6) {
-                            Text("Tagged:").font(.system(size: 13)).foregroundColor(Palette.muted)
-                            ForEach(tagged, id: \.self) { id in
-                                Button { tagged.removeAll { $0 == id } } label: {
-                                    Label(store.playerName(id), systemImage: "xmark").font(.system(size: 13, weight: .semibold))
-                                        .labelStyle(TrailingIcon())
-                                        .padding(.horizontal, 10).padding(.vertical, 5)
-                                        .background(Palette.card).clipShape(Capsule())
-                                }
-                                .foregroundColor(.white)
-                                .accessibilityLabel("Remove tag \(store.playerName(id))")
-                            }
-                        }
-                    }
-                    if store.isBlock, !store.stations.isEmpty {
+                    .pickerStyle(.segmented)
+                    TaggedNoteField(store: store, text: $text, tagged: $tagged, focused: $focused)
+                    if store.isBlock, !store.stations.isEmpty, !general {
                         VStack(alignment: .leading, spacing: 6) {
                             Text("STATION (OPTIONAL)").font(.system(size: 11, weight: .heavy)).tracking(1.3).foregroundColor(Palette.muted)
                             ScrollView(.horizontal, showsIndicators: false) {
@@ -231,23 +258,7 @@ struct NoteSheet: View {
                     .buttonStyle(.borderedProminent).tint(Palette.field)
                     .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || saving)
 
-                    if !notes.isEmpty {
-                        Text("THIS PRACTICE").font(.system(size: 12, weight: .heavy)).tracking(1.5).foregroundColor(Palette.muted)
-                            .padding(.top, 8)
-                        ForEach(notes) { n in
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(n.text).font(.system(size: 15)).foregroundColor(.white)
-                                let when = Timestamp.parse(n.createdAt).map { $0.formatted(date: .omitted, time: .shortened) } ?? ""
-                                let act = store.activities.first { $0.id == n.practiceActivityId }?.name
-                                Text([when, act].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "  ·  "))
-                                    .font(.system(size: 12)).foregroundColor(Palette.muted)
-                            }
-                            .padding(12)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(Palette.card)
-                            .clipShape(RoundedRectangle(cornerRadius: 10))
-                        }
-                    }
+                    NotesList(notes: notes, store: store).padding(.top, 8)
                 }
                 .padding(20)
             }
@@ -261,21 +272,126 @@ struct NoteSheet: View {
         .preferredColorScheme(.dark)
     }
 
-    private func pick(_ id: String) {
-        guard let at = text.lastIndex(of: "@") else { return }
-        text = String(text[..<at]) + "@" + store.playerName(id) + " "
-        if !tagged.contains(id) { tagged.append(id) }
-    }
-
     private func save() {
         let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !body.isEmpty, !saving else { return }
         saving = true; error = nil
         Task {
             do {
-                try await store.addNote(body, playerIds: tagged, stationId: stationId)
+                try await store.addNote(body, playerIds: tagged, stationId: stationId, general: general)
                 // Kept until it's saved: a lost note at practice is easy to miss.
                 text = ""; tagged = []; stationId = nil
+                notes = await store.loadNotes()
+            } catch {
+                self.error = "Couldn't save the note. Try again."
+            }
+            saving = false
+        }
+    }
+}
+
+/// This practice's notes, newest first, each with when and what it was on.
+struct NotesList: View {
+    let notes: [NoteRow]
+    @ObservedObject var store: LiveStore
+    var title = "THIS PRACTICE"
+
+    var body: some View {
+        if !notes.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                Text(title).font(.system(size: 12, weight: .heavy)).tracking(1.5).foregroundColor(Palette.muted)
+                ForEach(notes) { n in
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(n.text).font(.system(size: 15)).foregroundColor(.white)
+                        let when = Timestamp.parse(n.createdAt).map { $0.formatted(date: .omitted, time: .shortened) } ?? ""
+                        let act = n.practiceActivityId == nil ? "General" : store.activities.first { $0.id == n.practiceActivityId }?.name
+                        Text([when, act].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "  ·  "))
+                            .font(.system(size: 12)).foregroundColor(Palette.muted)
+                    }
+                    .padding(12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Palette.card)
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                }
+            }
+        }
+    }
+}
+
+// MARK: - End of practice
+
+/// Shown when the practice ends (here or on another device): the outcome,
+/// and End of Practice Notes, general notes for next time with @tags, the
+/// same as the website's end screen. Done is kept apart from Save, and an
+/// unsaved note asks before it is thrown away.
+struct EndOfPracticeView: View {
+    @ObservedObject var store: LiveStore
+    @State private var text = ""
+    @State private var tagged: [String] = []
+    @State private var saving = false
+    @State private var error: String?
+    @State private var notes: [NoteRow] = []
+    @State private var confirmLeave = false
+    @FocusState private var focused: Bool
+
+    private var aborted: Bool { store.session?.status == "abandoned" }
+    private var unsaved: Bool { !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Image(systemName: aborted ? "xmark.octagon.fill" : "checkmark.circle.fill")
+                        .font(.system(size: 44)).foregroundColor(aborted ? Palette.caution : Palette.accent)
+                    Text(aborted ? "Practice aborted" : "Practice complete")
+                        .font(.system(size: 32, weight: .black)).foregroundColor(.white)
+                    Text(aborted ? "It won't count as completed. Start a fresh run any time." : store.teamName)
+                        .font(.system(size: 16)).foregroundColor(Palette.muted)
+                }
+                .padding(.top, 24)
+
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("END OF PRACTICE NOTES").font(.system(size: 12, weight: .heavy)).tracking(1.5).foregroundColor(Palette.muted)
+                    TaggedNoteField(store: store, text: $text, tagged: $tagged,
+                                    placeholder: "Observations for next time… (type @ to tag a player)", focused: $focused)
+                    if let error { Text(error).font(.system(size: 14)).foregroundColor(Palette.danger) }
+                    Button { save() } label: {
+                        Text(saving ? "Saving…" : "Save note").font(.system(size: 18, weight: .heavy))
+                            .frame(maxWidth: .infinity).frame(height: 52)
+                    }
+                    .buttonStyle(.borderedProminent).tint(Palette.field)
+                    .disabled(!unsaved || saving)
+                }
+
+                NotesList(notes: notes, store: store, title: "NOTES FROM THIS PRACTICE")
+
+                Button {
+                    if unsaved { confirmLeave = true } else { store.close() }
+                } label: {
+                    Text("Done").font(.system(size: 18, weight: .semibold)).frame(maxWidth: .infinity).frame(height: 52)
+                }
+                .buttonStyle(.bordered).tint(.white)
+                .padding(.top, 16)
+            }
+            .padding(20)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .task { notes = await store.loadNotes() }
+        .confirmationDialog("You have an unsaved note.", isPresented: $confirmLeave, titleVisibility: .visible) {
+            Button("Save and close") { save(thenClose: true) }
+            Button("Discard note", role: .destructive) { store.close() }
+        }
+    }
+
+    private func save(thenClose: Bool = false) {
+        let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !body.isEmpty, !saving else { return }
+        saving = true; error = nil
+        Task {
+            do {
+                try await store.addNote(body, playerIds: tagged, stationId: nil, general: true)
+                text = ""; tagged = []
+                if thenClose { store.close(); return }
                 notes = await store.loadNotes()
             } catch {
                 self.error = "Couldn't save the note. Try again."

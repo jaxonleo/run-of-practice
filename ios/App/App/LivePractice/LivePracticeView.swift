@@ -30,7 +30,7 @@ struct LivePracticeView: View {
             if store.session == nil || store.current == nil {
                 ProgressView().tint(Palette.accent)
             } else if store.session?.status != "active" {
-                ended
+                if store.showsEndScreen { EndOfPracticeView(store: store) } else { ended }
             } else {
                 content
             }

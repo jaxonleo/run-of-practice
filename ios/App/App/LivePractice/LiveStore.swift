@@ -28,6 +28,10 @@ final class LiveStore: ObservableObject {
     @Published var errorMessage: String?
 
     var onClose: (@MainActor (String) -> Void)?
+    /// The native app shows its own end-of-practice screen (title and a
+    /// general note) when the practice ends, here or on another device; the
+    /// web-shell path closes and lets the website show its end screen.
+    var showsEndScreen = false
 
     private var ticker: Timer?
     private var pollTask: Task<Void, Never>?
@@ -296,10 +300,13 @@ final class LiveStore: ObservableObject {
 
     // MARK: Notes
 
-    func addNote(_ text: String, playerIds: [String], stationId: String?) async throws {
+    /// A note on the current activity (and optionally a station), or a
+    /// general one for the whole practice (general: true; what the end
+    /// screen saves, shown as End of Practice Notes on the website).
+    func addNote(_ text: String, playerIds: [String], stationId: String?, general: Bool = false) async throws {
         var row: [String: Any] = ["practice_id": practiceId, "text": text, "created_by": userId]
-        if let id = current?.id { row["practice_activity_id"] = id }
-        if let stationId { row["station_id"] = stationId }
+        if !general, let id = current?.id { row["practice_activity_id"] = id }
+        if !general, let stationId { row["station_id"] = stationId }
         let notes: [NoteRow] = try await api.insert("notes", row, select: "id,text,created_at,practice_activity_id,station_id")
         guard let note = notes.first else { return }
         if !playerIds.isEmpty {
@@ -374,7 +381,10 @@ final class LiveStore: ObservableObject {
             cues.stopAll()
             LockedCues.clear()
             if #available(iOS 16.2, *) { (activityController as? LiveActivityController)?.end() }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.close(reason: "ended") }
+            UIApplication.shared.isIdleTimerDisabled = false
+            if !showsEndScreen {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.close(reason: "ended") }
+            }
         }
     }
 
