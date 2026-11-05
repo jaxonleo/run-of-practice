@@ -197,11 +197,7 @@ final class LiveStore: ObservableObject {
 
     private func loadPlan() async {
         do {
-            let select = "id,position,type,name,duration_minutes,description,coaching_points,helper_name,scrimmage_config,scrimmage_rounds,"
-                + "sublocations(name),coach:team_staff!practice_activities_team_staff_id_fkey(first_name,last_name),"
-                + "station_blocks(rotate,station_duration_seconds,transition_duration_seconds,"
-                + "stations(id,position,name,description,coaching_points,helper_name,group_label,archived_at,"
-                + "coach:team_staff!stations_team_staff_id_fkey(first_name,last_name),sublocations(name)))"
+            let select = PlanActivity.selectColumns
             let acts: [PlanActivity] = try await api.select("practice_activities", [
                 "select": select, "practice_id": "eq.\(practiceId)", "archived_at": "is.null", "order": "position",
             ])

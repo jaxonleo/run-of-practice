@@ -1,0 +1,96 @@
+import Foundation
+import Supabase
+
+// The app's own sign-in, independent of the website: email code (the same
+// Supabase email OTP the website uses), with the session kept in the
+// Keychain by supabase-swift and refreshed by it. Native screens ask for a
+// current access token before each request.
+@MainActor
+final class AuthModel: ObservableObject {
+    static let shared = AuthModel()
+
+    enum State: Equatable {
+        case loading
+        case signedOut
+        case signedIn(userId: String, email: String?)
+    }
+
+    @Published private(set) var state: State = .loading
+
+    let client = SupabaseClient(
+        supabaseURL: AppConfig.supabaseURL,
+        supabaseKey: AppConfig.anonKey,
+        options: SupabaseClientOptions(auth: .init(emitLocalSessionAsInitialSession: true))
+    )
+
+    /// Called with each new access token (live screen keeps its requests signed).
+    var onTokenRefresh: ((String) -> Void)?
+
+    private var listener: Task<Void, Never>?
+
+    func start() {
+        guard listener == nil else { return }
+        #if DEBUG
+        // Simulator QA only: `simctl launch` with SIMCTL_CHILD_ROP_QA_REFRESH_TOKEN
+        // (minted by scripts/qa_login.mjs against staging) signs in as that
+        // QA account. Compiled out of Release builds.
+        if let token = ProcessInfo.processInfo.environment["ROP_QA_REFRESH_TOKEN"], !token.isEmpty {
+            Task { _ = try? await client.auth.refreshSession(refreshToken: token) }
+        }
+        #endif
+        listener = Task { [weak self] in
+            guard let self else { return }
+            for await (event, session) in self.client.auth.authStateChanges {
+                self.apply(event: event, session: session)
+            }
+        }
+    }
+
+    private func apply(event: AuthChangeEvent, session: Session?) {
+        switch event {
+        case .signedOut, .userDeleted:
+            state = .signedOut
+        default:
+            guard let session else {
+                if event == .initialSession { state = .signedOut }
+                return
+            }
+            // A stored session can be expired at launch; it's still ours (the
+            // refresh happens on the first request, or later when the signal
+            // comes back), so show the app from cache rather than sign-in.
+            state = .signedIn(userId: session.user.id.uuidString.lowercased(), email: session.user.email)
+            if event == .tokenRefreshed || event == .signedIn { onTokenRefresh?(session.accessToken) }
+        }
+    }
+
+    func sendCode(to email: String) async throws {
+        try await client.auth.signInWithOTP(email: email, shouldCreateUser: true)
+    }
+
+    func verify(email: String, code: String) async throws {
+        do {
+            try await client.auth.verifyOTP(email: email, token: code, type: .email)
+        } catch {
+            // Same as the website: the first verify of a correct code
+            // occasionally fails transiently; one quiet retry, and if the
+            // first actually worked (lost response), we're signed in anyway.
+            try? await Task.sleep(nanoseconds: 800_000_000)
+            do {
+                try await client.auth.verifyOTP(email: email, token: code, type: .email)
+            } catch {
+                if client.auth.currentSession != nil { return }
+                throw error
+            }
+        }
+    }
+
+    /// A current access token, refreshed if it has expired.
+    func accessToken() async throws -> String {
+        try await client.auth.session.accessToken
+    }
+
+    func signOut() async {
+        try? await client.auth.signOut()
+        state = .signedOut
+    }
+}

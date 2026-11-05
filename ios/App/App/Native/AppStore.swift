@@ -1,0 +1,185 @@
+import Foundation
+import SwiftUI
+
+// What the tabs show, loaded from Supabase (row-level security decides what
+// this coach can see, exactly as for the website) and cached on disk per
+// user, so the app opens with the last good data on a field with no signal
+// and refreshes when it can.
+@MainActor
+final class AppStore: ObservableObject {
+    @Published private(set) var data = Snapshot()
+    @Published private(set) var isLoading = false
+    /// Set when the last refresh failed; the screens keep showing `data`.
+    @Published private(set) var offline = false
+    @Published var errorMessage: String?
+
+    let userId: String
+    private let auth: AuthModel
+
+    init(userId: String, auth: AuthModel = .shared) {
+        self.userId = userId
+        self.auth = auth
+        if let cached = Self.readCache(userId: userId) { data = cached }
+    }
+
+    // MARK: Lookups
+
+    func team(_ id: String) -> Team? { data.teams.first { $0.id == id } }
+    func players(of teamId: String) -> [Player] {
+        data.players.filter { $0.teamId == teamId }
+            .sorted { ($0.lastName ?? "", $0.firstName ?? "") < ($1.lastName ?? "", $1.firstName ?? "") }
+    }
+    func staff(of teamId: String) -> [StaffMember] { data.staff.filter { $0.teamId == teamId } }
+    func activityCount(_ practiceId: String) -> Int { data.activities.filter { $0.practiceId == practiceId }.count }
+    func liveSession(for practiceId: String) -> LiveSessionSummary? { data.liveSessions.first { $0.practiceId == practiceId } }
+
+    /// Scheduled, not completed, from earlier today onward; soonest first.
+    var upcoming: [Practice] {
+        let startOfToday = Calendar.current.startOfDay(for: Date())
+        return data.practices
+            .filter { !$0.isCompleted && ($0.date ?? .distantPast) >= startOfToday }
+            .sorted { ($0.date ?? .distantFuture) < ($1.date ?? .distantFuture) }
+    }
+
+    var past: [Practice] {
+        let startOfToday = Calendar.current.startOfDay(for: Date())
+        return data.practices
+            .filter { $0.isCompleted || ($0.date ?? .distantFuture) < startOfToday }
+            .sorted { ($0.date ?? .distantPast) > ($1.date ?? .distantPast) }
+    }
+
+    /// Live practices on any of my teams (a session older than six hours is
+    /// an abandoned tab, as on the website's Home join bar).
+    var liveNow: [(session: LiveSessionSummary, practice: Practice)] {
+        let cutoff = Date().addingTimeInterval(-6 * 3600)
+        return data.liveSessions.compactMap { s in
+            guard (Timestamp.parse(s.createdAt) ?? .distantPast) > cutoff,
+                  let p = data.practices.first(where: { $0.id == s.practiceId }) else { return nil }
+            return (s, p)
+        }
+    }
+
+    // MARK: Loading
+
+    func api() async throws -> LiveAPI {
+        LiveAPI(baseURL: AppConfig.supabaseURL, anonKey: AppConfig.anonKey, accessToken: try await auth.accessToken())
+    }
+
+    func refresh() async {
+        guard !isLoading else { return }
+        isLoading = true
+        defer { isLoading = false }
+        do {
+            let api = try await api()
+            let notArchived = ["archived_at": "is.null"]
+            async let profile: [Profile] = api.select("profiles", ["select": "id,email,first_name,last_name", "id": "eq.\(userId)"])
+            async let teams: [Team] = api.select("teams", notArchived.merging([
+                "select": "id,name,sport,timezone,color_primary,organization_id,owner_user_id", "order": "name"]) { $1 })
+            async let players: [Player] = api.select("players", notArchived.merging([
+                "select": "id,team_id,first_name,last_name,jersey_number,positions"]) { $1 })
+            async let staff: [StaffMember] = api.select("team_staff", notArchived.merging([
+                "select": "id,team_id,user_id,first_name,last_name,role"]) { $1 })
+            async let practices: [Practice] = api.select("practices", notArchived.merging([
+                "select": "id,team_id,name,status,scheduled_at,scheduled_duration_minutes,location_name_snapshot"]) { $1 })
+            async let live: [LiveSessionSummary] = api.select("practice_live_sessions", [
+                "select": "id,practice_id,status,controller_user_id,created_at", "status": "eq.active"])
+            async let drills: [Drill] = api.select("activity_library", notArchived.merging([
+                "select": "id,name,sport,duration_minutes,description,coaching_points,grouping,organization_id,owner_user_id",
+                "order": "name"]) { $1 })
+
+            var next = Snapshot()
+            next.profile = try await profile.first
+            let teamRows = try await teams
+            let teamIds = Set(teamRows.map(\.id))
+            next.teams = teamRows
+            next.players = try await players.filter { teamIds.contains($0.teamId) }
+            next.staff = try await staff.filter { teamIds.contains($0.teamId) }
+            next.practices = try await practices.filter { teamIds.contains($0.teamId) }
+            next.liveSessions = (try? await live) ?? []
+            next.drills = (try? await drills) ?? []
+
+            // Activity counts for upcoming practices only ("planned" or not).
+            let startOfToday = Calendar.current.startOfDay(for: Date())
+            let upcomingIds = next.practices.filter { ($0.date ?? .distantPast) >= startOfToday }.map(\.id)
+            if !upcomingIds.isEmpty {
+                next.activities = (try? await api.select("practice_activities", [
+                    "select": "practice_id,type,duration_minutes", "archived_at": "is.null",
+                    "practice_id": "in.(\(upcomingIds.joined(separator: ",")))",
+                ])) ?? []
+            }
+            next.loadedAt = Date()
+            data = next
+            offline = false
+            Self.writeCache(next, userId: userId)
+        } catch {
+            offline = true
+            if data.loadedAt == nil { errorMessage = "Couldn't load your teams. Check your connection and pull to refresh." }
+        }
+    }
+
+    func saveName(first: String, last: String) async throws {
+        let api = try await api()
+        let rows: [Profile] = try await api.update("profiles", filter: ["id": "eq.\(userId)", "select": "id,email,first_name,last_name"],
+                                                   values: ["first_name": first, "last_name": last])
+        if let p = rows.first { data.profile = p; Self.writeCache(data, userId: userId) }
+    }
+
+    // MARK: Cache
+
+    private static func cacheURL(userId: String) -> URL? {
+        guard let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else { return nil }
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir.appendingPathComponent("rop-snapshot-\(userId).json")
+    }
+
+    private static func readCache(userId: String) -> Snapshot? {
+        guard let url = cacheURL(userId: userId), let bytes = try? Data(contentsOf: url) else { return nil }
+        return try? JSONDecoder().decode(Snapshot.self, from: bytes)
+    }
+
+    private static func writeCache(_ snapshot: Snapshot, userId: String) {
+        guard let url = cacheURL(userId: userId), let bytes = try? JSONEncoder().encode(snapshot) else { return }
+        try? bytes.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    }
+
+    static func clearCache(userId: String) {
+        if let url = cacheURL(userId: userId) { try? FileManager.default.removeItem(at: url) }
+    }
+}
+
+// MARK: - Formatting helpers shared by the tabs
+
+enum PracticeFormat {
+    static func day(_ date: Date, in tz: TimeZone) -> String {
+        let cal = calendar(tz)
+        if cal.isDateInToday(date) { return "Today" }
+        if cal.isDateInTomorrow(date) { return "Tomorrow" }
+        let f = DateFormatter()
+        f.timeZone = tz
+        f.setLocalizedDateFormatFromTemplate(cal.isDate(date, equalTo: Date(), toGranularity: .year) ? "EEEEMMMd" : "EEEMMMdyyyy")
+        return f.string(from: date)
+    }
+
+    static func time(_ date: Date, in tz: TimeZone) -> String {
+        let f = DateFormatter()
+        f.timeZone = tz
+        f.timeStyle = .short
+        f.dateStyle = .none
+        return f.string(from: date)
+    }
+
+    static func title(_ p: Practice) -> String {
+        if let n = p.name?.trimmingCharacters(in: .whitespaces), !n.isEmpty { return n }
+        return "Practice"
+    }
+
+    static func minutes(_ m: Int) -> String {
+        m >= 60 ? (m % 60 == 0 ? "\(m / 60) hr" : "\(m / 60) hr \(m % 60) min") : "\(m) min"
+    }
+
+    private static func calendar(_ tz: TimeZone) -> Calendar {
+        var c = Calendar.current
+        c.timeZone = tz
+        return c
+    }
+}

@@ -176,6 +176,13 @@ struct PlanActivity: Decodable, Equatable, Identifiable {
         stationBlocks = try c.decodeIfPresent(PlanStationBlock.self, forKey: .stationBlocks)
     }
 
+    /// PostgREST select for a practice's plan with its stations and leaders.
+    static let selectColumns = "id,position,type,name,duration_minutes,description,coaching_points,helper_name,scrimmage_config,scrimmage_rounds,"
+        + "sublocations(name),coach:team_staff!practice_activities_team_staff_id_fkey(first_name,last_name),"
+        + "station_blocks(rotate,station_duration_seconds,transition_duration_seconds,"
+        + "stations(id,position,name,description,coaching_points,helper_name,group_label,archived_at,"
+        + "coach:team_staff!stations_team_staff_id_fkey(first_name,last_name),sublocations(name)))"
+
     var isBlock: Bool { type == "station_block" }
     var isScrimmage: Bool { type == "scrimmage" }
     var leader: String? {

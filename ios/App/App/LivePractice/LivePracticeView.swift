@@ -1,9 +1,9 @@
 import SwiftUI
 
 // The native live practice screen: what's happening now, the clock, and big
-// Back / Next controls. Attendance, notes, groups, the overview list and live
-// editing stay on the web screen; "Full controls" closes this view and the
-// web live screen underneath takes over (it's the same session).
+// Back / Next controls. Closing it (the chevron) goes back to the app's tabs
+// and leaves the practice running; Home shows it as live to reopen. The rest
+// of practice day (attendance, notes, groups, overview) comes in phase 2.
 struct LivePracticeView: View {
     @ObservedObject var store: LiveStore
     @State private var confirmEnd = false
@@ -56,11 +56,13 @@ struct LivePracticeView: View {
     private var header: some View {
         HStack(spacing: 10) {
             Button { store.close() } label: {
-                Label("Full controls", systemImage: "rectangle.grid.1x2")
-                    .font(.system(size: 14, weight: .semibold))
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 16, weight: .bold))
+                    .frame(width: 22, height: 22)
             }
             .buttonStyle(.bordered)
             .tint(.white)
+            .accessibilityLabel("Close live screen")
             Spacer()
             Circle()
                 .fill(store.syncHealthy ? Palette.accent : Palette.caution)
