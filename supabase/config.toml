@@ -145,7 +145,9 @@ max_catalogs = 2
 
 # Store vector embeddings in S3 for large and durable datasets
 [storage.vector]
-enabled = true
+# Off on the live projects (config push 2026-11-05 flipped staging on from
+# this file's old true). Vector buckets aren't used by this app.
+enabled = false
 max_buckets = 10
 max_indexes = 5
 
@@ -283,7 +285,9 @@ content_path = "./supabase/templates/confirmation.html"
 # Allow/disallow new user signups via SMS to your project.
 enable_signup = false
 # If enabled, users need to confirm their phone number before signing in.
-enable_confirmations = false
+# Matches the live project (true); config push 2026-11-05 showed this file
+# had false and flipped staging. SMS sign-in isn't used, so no effect.
+enable_confirmations = true
 # Template for sending OTP to users
 template = "Your code is {{ .Code }}"
 # Controls the minimum amount of time that must pass before sending another sms otp.
