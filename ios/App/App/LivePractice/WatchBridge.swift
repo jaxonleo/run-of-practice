@@ -1,5 +1,6 @@
 import Foundation
 import WatchConnectivity
+import HealthKit
 
 extension Notification.Name {
     // AppDelegate posts the APNs device token (hex) under this name.
@@ -16,6 +17,7 @@ final class WatchBridge: NSObject, WCSessionDelegate {
     static let shared = WatchBridge()
 
     private var context: [String: Any] = ["active": false]
+    private var launchedFor: String?
 
     func start() {
         guard WCSession.isSupported() else { return }
@@ -27,6 +29,20 @@ final class WatchBridge: NSObject, WCSessionDelegate {
     func publish(_ newContext: [String: Any]) {
         context = newContext.merging(["active": true]) { $1 }
         push()
+        launchWatchApp(for: newContext["sessionId"] as? String)
+    }
+
+    /// Opens the watch app straight into practice mode (a workout session)
+    /// once per practice, so the coach doesn't have to find it on the watch.
+    private func launchWatchApp(for sessionId: String?) {
+        guard let sessionId, launchedFor != sessionId, HKHealthStore.isHealthDataAvailable(),
+              WCSession.isSupported(), WCSession.default.activationState == .activated,
+              WCSession.default.isPaired, WCSession.default.isWatchAppInstalled else { return }
+        launchedFor = sessionId
+        let config = HKWorkoutConfiguration()
+        config.activityType = .other
+        config.locationType = .outdoor
+        HKHealthStore().startWatchApp(with: config) { _, _ in }
     }
 
     func clear() {

@@ -24,6 +24,10 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSHealthShareUsageDescription</key>
+	<string>Practice mode on Apple Watch runs as a workout so the watch keeps time and taps your wrist all practice. Nothing is read from Health.</string>
+	<key>NSHealthUpdateUsageDescription</key>
+	<string>Practice mode on Apple Watch runs as a workout so the watch keeps time and taps your wrist all practice. No workout is saved to Health.</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
 	<key>UIAppFonts</key>

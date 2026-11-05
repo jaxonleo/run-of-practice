@@ -1,8 +1,19 @@
 import SwiftUI
+import HealthKit
+import WatchKit
+
+// The phone opens the app into practice mode (HKHealthStore.startWatchApp)
+// when a practice goes live; that arrives here, possibly in the background.
+final class WatchAppDelegate: NSObject, WKApplicationDelegate {
+    func handle(_ workoutConfiguration: HKWorkoutConfiguration) {
+        Task { @MainActor in WatchStore.shared.launchedForPractice() }
+    }
+}
 
 @main
 struct RunOfPracticeWatchApp: App {
     @Environment(\.scenePhase) private var scenePhase
+    @WKApplicationDelegateAdaptor(WatchAppDelegate.self) private var delegate
     @StateObject private var store = WatchStore.shared
 
     init() {
@@ -14,7 +25,7 @@ struct RunOfPracticeWatchApp: App {
             WatchLiveView(store: store)
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { store.resume() } else { store.pause() }
+            if phase == .active { store.becameActive() } else { store.resignedActive() }
         }
     }
 }
@@ -23,7 +34,10 @@ struct RunOfPracticeWatchApp: App {
 // pause alongside. Everything else lives on the phone.
 struct WatchLiveView: View {
     @ObservedObject var store: WatchStore
+    @ObservedObject private var workout = WatchStore.shared.workout
     @State private var confirmEnd = false
+    // Wrist down in practice mode (always-on): a calm, glanceable version.
+    @Environment(\.isLuminanceReduced) private var dimmed
 
     var body: some View {
         Group {
@@ -36,11 +50,13 @@ struct WatchLiveView: View {
                     Image(systemName: "checkmark.circle.fill").font(.title).foregroundStyle(Palette.accent)
                     Text("Practice complete").font(.headline)
                 }
+            } else if dimmed {
+                glance
             } else {
                 live
             }
         }
-        .onAppear { store.resume() }
+        .onAppear { store.becameActive() }
         .alert("End practice?", isPresented: $confirmEnd) {
             Button("End", role: .destructive) { store.send("end", ["status": "completed"]) }
             Button("Keep going", role: .cancel) {}
@@ -56,15 +72,39 @@ struct WatchLiveView: View {
         .padding()
     }
 
+    // Always-on (wrist down): what's on and the minutes left, no buttons.
+    private var glance: some View {
+        let p = store.plan
+        let mins = Int((max(0, p.remaining) / 60).rounded(.up))
+        return VStack(alignment: .leading, spacing: 4) {
+            Text(p.phaseLabel.uppercased())
+                .font(.system(size: 11, weight: .heavy)).foregroundStyle(.secondary).lineLimit(1)
+            Text(p.displayTitle).font(.system(size: 16, weight: .bold)).lineLimit(2)
+            Text(p.isPaused ? "Paused" : (p.remaining < 0 ? "Over time" : "\(mins) min left"))
+                .font(.system(size: 26, weight: .bold, design: .rounded))
+                .foregroundStyle(p.remaining < 0 ? Palette.danger : (p.isPaused ? Palette.caution : Palette.accent))
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
     // Fits one screen without scrolling: label, title, clock with pause,
     // progress, then Back beside a wide Next.
     private var live: some View {
         let p = store.plan
         return VStack(alignment: .leading, spacing: 4) {
-            Text(p.phaseLabel.uppercased())
-                .font(.system(size: 11, weight: .heavy))
-                .foregroundStyle(p.inTransition ? Palette.caution : Palette.accent)
-                .lineLimit(1)
+            HStack(spacing: 4) {
+                Text(p.phaseLabel.uppercased())
+                    .font(.system(size: 11, weight: .heavy))
+                    .foregroundStyle(p.inTransition ? Palette.caution : Palette.accent)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+                if workout.running {
+                    // Practice mode is on (keeps running with the wrist down).
+                    Image(systemName: "figure.run").font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(Palette.accent)
+                        .accessibilityLabel("Practice mode on")
+                }
+            }
             Text(p.displayTitle)
                 .font(.system(size: 16, weight: .bold))
                 .lineLimit(1)

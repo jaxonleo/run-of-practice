@@ -31,6 +31,10 @@ final class WatchStore: NSObject, ObservableObject {
     private var warnedKey: String?
     private var timeKey: String?
 
+    /// Practice mode (PracticeWorkout): keeps this loop running with the wrist down.
+    let workout = PracticeWorkout()
+    private var foreground = false
+
     var plan: LivePlan { LivePlan(session: session, activities: activities, userId: userId, now: now) }
     var hasPractice: Bool { api != nil && !sessionId.isEmpty }
 
@@ -40,7 +44,46 @@ final class WatchStore: NSObject, ObservableObject {
         WCSession.default.activate()
     }
 
-    // MARK: Foreground loop (only while the app is on screen)
+    // MARK: The loop: on screen, or all practice once practice mode is on
+
+    func becameActive() {
+        foreground = true
+        resume()
+        syncWorkout()
+    }
+
+    /// Opened by the phone for a practice: start practice mode right away
+    /// (we may be in the background) and the loop with it. If no live
+    /// practice shows up within a minute, stop again.
+    func launchedForPractice() {
+        resume()
+        Task {
+            await workout.start()
+            try? await Task.sleep(nanoseconds: 60_000_000_000)
+            if !(plan.isActive && hasPractice) {
+                workout.stop()
+                if !foreground { pause() }
+            }
+        }
+    }
+
+    func resignedActive() {
+        foreground = false
+        // In practice mode the app keeps running in the background; without
+        // it, watchOS suspends us anyway, so stop cleanly.
+        if !workout.running { pause() }
+    }
+
+    /// Start practice mode when a live practice reaches the open app (a
+    /// workout can only start in the foreground), end it with the practice.
+    private func syncWorkout() {
+        if plan.isActive && hasPractice {
+            if !workout.running && foreground { Task { await workout.start() } }
+        } else if workout.running {
+            workout.stop()
+            if !foreground { pause() }
+        }
+    }
 
     func resume() {
         guard ticker == nil else { return }
@@ -78,6 +121,7 @@ final class WatchStore: NSObject, ObservableObject {
             return
         }
         if sid != sessionId || api == nil {
+            workout.reset()
             api = LiveAPI(baseURL: url, anonKey: anonKey, accessToken: anonKey)
             session = nil
             activities = []
@@ -94,6 +138,7 @@ final class WatchStore: NSObject, ObservableObject {
         sessionId = ""
         session = nil
         activities = []
+        syncWorkout()
     }
 
     // Ask the phone for its latest context when a request is refused (say,
@@ -127,6 +172,7 @@ final class WatchStore: NSObject, ObservableObject {
     private func applyRow(_ row: LiveSessionRow) {
         if let current = session, current.id == row.id, row.version < current.version { return }
         if row != session { session = row }
+        syncWorkout()
     }
 
     // MARK: Commands
