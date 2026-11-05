@@ -10,9 +10,18 @@ struct LivePracticeView: View {
     @State private var confirmEnd = false
     @State private var sheet: LiveSheet?
 
-    enum LiveSheet: String, Identifiable {
-        case overview, note, attendance
-        var id: String { rawValue }
+    enum LiveSheet: Identifiable {
+        case overview, note, attendance, scrimmage
+        case benchmark(BenchmarkTarget)
+        var id: String {
+            switch self {
+            case .overview: return "overview"
+            case .note: return "note"
+            case .attendance: return "attendance"
+            case .scrimmage: return "scrimmage"
+            case .benchmark(let t): return "benchmark-\(t.id)"
+            }
+        }
     }
 
     var body: some View {
@@ -38,6 +47,8 @@ struct LivePracticeView: View {
             case .overview: OverviewSheet(store: store)
             case .note: NoteSheet(store: store)
             case .attendance: AttendanceSheet(store: store)
+            case .scrimmage: ScrimmageBoardSheet(store: store)
+            case .benchmark(let t): BenchmarkSheet(store: store, target: t, teamId: store.detail?.teamId ?? "")
             }
         }
         .alert("Something went wrong", isPresented: Binding(get: { store.errorMessage != nil }, set: { if !$0 { store.errorMessage = nil } })) {
@@ -238,7 +249,8 @@ struct LivePracticeView: View {
             ForEach(Array(store.stations.enumerated()), id: \.element.id) { i, station in
                 StationCard(number: i + 1, station: station, store: store,
                             players: store.playersAt(station: i),
-                            focus: store.focus(for: station.id))
+                            focus: store.focus(for: station.id),
+                            record: store.benchmark(for: station.id).map { b in { sheet = .benchmark(b) } })
             }
         }
     }
@@ -256,6 +268,12 @@ struct LivePracticeView: View {
 
     @ViewBuilder private var details: some View {
         if let cur = store.current, !store.isBlock {
+            if let b = store.benchmark(for: cur.id) {
+                recordButton(b.title ?? "benchmark") { sheet = .benchmark(b) }
+            }
+            if let board = store.scrimmageBoard, !board.rounds.isEmpty {
+                ScrimmageNowSection(store: store, board: board) { sheet = .scrimmage }
+            }
             if let d = cur.description, !d.isEmpty {
                 textBlock("Description", d)
             }
@@ -288,6 +306,25 @@ struct LivePracticeView: View {
             }
             FocusList(notes: store.focus(for: cur.id), store: store)
         }
+    }
+
+    private func recordButton(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                Image(systemName: "stopwatch").font(.system(size: 22, weight: .semibold))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Record results").font(.system(size: 17, weight: .bold))
+                    Text(title).font(.system(size: 14)).foregroundColor(Color(white: 0.85)).lineLimit(1)
+                }
+                Spacer()
+                Image(systemName: "chevron.right").font(.system(size: 14, weight: .bold))
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity)
+            .background(Palette.field)
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+        }
+        .foregroundColor(.white)
     }
 
     private func textBlock(_ title: String, _ text: String) -> some View {
@@ -383,6 +420,8 @@ private struct StationCard: View {
     @ObservedObject var store: LiveStore
     let players: [String]
     let focus: [String: String]
+    /// Opens the recorder when this station is a benchmark.
+    var record: (() -> Void)?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -413,6 +452,14 @@ private struct StationCard: View {
                     Text("COACHING FOCUS").font(.system(size: 11, weight: .heavy)).tracking(1.3).foregroundColor(Palette.accent)
                     Text(c).font(.system(size: 15)).foregroundColor(Color(white: 0.9))
                 }
+            }
+            if let record {
+                Button(action: record) {
+                    Label("Record results", systemImage: "stopwatch")
+                        .font(.system(size: 15, weight: .bold))
+                        .frame(maxWidth: .infinity).frame(height: 42)
+                }
+                .buttonStyle(.borderedProminent).tint(Palette.field)
             }
             let notes = players.compactMap { id in focus[id].map { (id, $0) } }
             if !notes.isEmpty {

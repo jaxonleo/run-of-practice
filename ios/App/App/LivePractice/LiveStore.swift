@@ -316,6 +316,23 @@ final class LiveStore: ObservableObject {
         ])) ?? []
     }
 
+    // MARK: Scrimmage and benchmarks
+
+    /// The current scrimmage's board, once detail has caught up with it.
+    var scrimmageBoard: ScrimmageBoard? {
+        guard let d = detail, d.activityId == current?.id, isScrimmage else { return nil }
+        return d.scrimmage
+    }
+
+    /// Set when the team's plan has no benchmarks: the activity then runs as
+    /// a plain timed drill and the record buttons go away (never an upsell).
+    @Published var benchmarksLocked = false
+
+    func benchmark(for targetId: String) -> BenchmarkTarget? {
+        guard !benchmarksLocked, let d = detail, d.activityId == current?.id else { return nil }
+        return d.benchmarks?.first { $0.targetId == targetId }
+    }
+
     // MARK: Overview
 
     func jump(to activityId: String) { send("jump_to", ["activity_id": activityId]) }
@@ -496,12 +513,64 @@ struct LiveDetail: Decodable, Equatable {
         }
     }
     let activityId: String?
+    let teamId: String?
     let presentIds: [String]
     /// Latest attendance per player (present / absent / left_early).
     let statuses: [String: String]?
     let players: [String: Person]
     let groups: [Group]
     let focus: [String: [String: String]]
+    /// The current scrimmage's board (names already resolved), if it is one.
+    let scrimmage: ScrimmageBoard?
+    /// Benchmarks to record in the current activity (the drill or its stations).
+    let benchmarks: [BenchmarkTarget]?
+}
+
+struct ScrimmageBoard: Decodable, Equatable {
+    struct Role: Decodable, Equatable { let id: String; let label: String }
+    struct Config: Decodable, Equatable {
+        var roundLabel: String?
+        var slots: [String]?
+        var absPerHitter: Int?
+        var coachRoles: [Role]?
+        enum CodingKeys: String, CodingKey { case roundLabel, slots, absPerHitter, coachRoles }
+        // The builder's config is loose JSON; a field that doesn't fit is skipped.
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            roundLabel = try? c.decodeIfPresent(String.self, forKey: .roundLabel)
+            slots = try? c.decodeIfPresent([String].self, forKey: .slots)
+            absPerHitter = (try? c.decodeIfPresent(Int.self, forKey: .absPerHitter))
+                ?? (try? c.decodeIfPresent(String.self, forKey: .absPerHitter)).flatMap { $0.flatMap { Int($0) } }
+            coachRoles = try? c.decodeIfPresent([Role].self, forKey: .coachRoles)
+        }
+    }
+    struct Round: Decodable, Equatable {
+        /// Slot (P, C, 1B, ..., H1, H2, ...) -> who; nil is an open slot.
+        let slots: [String: String?]
+        let coachRoles: [String: String?]
+        func name(_ slot: String) -> String? { slots[slot] ?? nil }
+        var hitters: [String] {
+            slots.keys.filter { $0.hasPrefix("H") && Int($0.dropFirst()) != nil }
+                .sorted { Int($0.dropFirst())! < Int($1.dropFirst())! }
+        }
+    }
+    let config: Config
+    let source: String?
+    let rounds: [Round]
+
+    static let fieldSlots = ["P", "C", "1B", "2B", "SS", "3B", "LF", "CF", "RF"]
+    var label: String { config.roundLabel ?? "Round" }
+    var slots: [String] { config.slots ?? Self.fieldSlots }
+}
+
+struct BenchmarkTarget: Decodable, Equatable, Identifiable {
+    let targetId: String
+    let stationId: String?
+    let benchmarkId: String
+    let versionId: String?
+    let occurrenceKey: String
+    let title: String?
+    var id: String { targetId }
 }
 
 struct NoteRow: Decodable, Identifiable, Equatable {
