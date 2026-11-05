@@ -83,36 +83,108 @@ struct MainTabs: View {
                 .tag(AppTab.settings)
         }
         .tint(ROP.field)
-        .fullScreenCover(item: $live.store) { liveStore in
-            LivePracticeView(store: liveStore)
+        .fullScreenCover(item: $live.flow) { _ in
+            LiveFlowView(presenter: live)
                 .preferredColorScheme(.dark)
         }
         .onAppear {
             live.onClosed = { Task { await store.refresh() } }
-            auth.onTokenRefresh = { [weak live] token in live?.store?.updateAccessToken(token) }
+            auth.onTokenRefresh = { [weak live] token in live?.liveStore?.updateAccessToken(token) }
         }
     }
 }
 
-// Opens the native live screen from the app's own session.
+// Practice day, full screen: Practice Setup (attendance, then Run Practice)
+// and the live screen, in one cover so starting the practice swaps the
+// content instead of dismissing and presenting again.
 @MainActor
 final class LivePresenter: ObservableObject {
-    @Published var store: LiveStore?
+    struct Flow: Identifiable {
+        let id: String // the practice
+        var screen: Screen
+    }
+    enum Screen {
+        case setup(SetupStore)
+        case live(LiveStore)
+    }
+
+    @Published var flow: Flow?
     var onClosed: (() -> Void)?
 
-    func open(session: LiveSessionSummary, practice: Practice, teamName: String, userId: String) async {
-        guard store == nil, let token = try? await AuthModel.shared.accessToken() else { return }
+    var liveStore: LiveStore? {
+        if case .live(let s) = flow?.screen { return s }
+        return nil
+    }
+
+    /// An existing session: Setup while it's still being set up, else live.
+    func open(session: LiveSessionSummary, practice: Practice, store: AppStore) async {
+        if session.inSetup {
+            openSetup(sessionId: session.id, practice: practice, store: store)
+        } else {
+            await openLive(sessionId: session.id, practice: practice, teamName: store.team(practice.teamId)?.name ?? "", userId: store.userId)
+        }
+    }
+
+    /// Start (or join) today's run of a practice: start_or_join_live_session,
+    /// the same call the website makes when a coach taps Run Practice.
+    func start(practice: Practice, store: AppStore) async throws {
+        let api = try await store.api()
+        let result: StartOrJoinResult = try await api.rpc("start_or_join_live_session", ["p_practice_id": practice.id])
+        if result.session.setupConfirmedAt == nil {
+            openSetup(sessionId: result.session.id, practice: practice, store: store)
+        } else {
+            await openLive(sessionId: result.session.id, practice: practice, teamName: store.team(practice.teamId)?.name ?? "", userId: store.userId)
+        }
+        await store.refresh()
+    }
+
+    private func openSetup(sessionId: String, practice: Practice, store: AppStore) {
+        guard flow == nil else { return }
+        let setup = SetupStore(sessionId: sessionId, practice: practice, team: store.team(practice.teamId),
+                               players: store.players(of: practice.teamId), staff: store.staff(of: practice.teamId), userId: store.userId)
+        setup.onStarted = { [weak self, weak store] in
+            guard let self, let store else { return }
+            Task { await self.openLive(sessionId: sessionId, practice: practice, teamName: store.team(practice.teamId)?.name ?? "", userId: store.userId, replacing: true) }
+        }
+        setup.onClose = { [weak self] in self?.close() }
+        flow = Flow(id: practice.id, screen: .setup(setup))
+        setup.start()
+    }
+
+    private func openLive(sessionId: String, practice: Practice, teamName: String, userId: String, replacing: Bool = false) async {
+        guard flow == nil || replacing, let token = try? await AuthModel.shared.accessToken() else { return }
         let api = LiveAPI(baseURL: AppConfig.supabaseURL, anonKey: AppConfig.anonKey, accessToken: token)
-        let s = LiveStore(api: api, userId: userId, sessionId: session.id, practiceId: practice.id, teamName: teamName)
+        let s = LiveStore(api: api, userId: userId, sessionId: sessionId, practiceId: practice.id, teamName: teamName)
         s.onClose = { [weak self] _ in self?.close() }
-        store = s
+        if case .setup(let old) = flow?.screen { old.stop() }
+        flow = Flow(id: practice.id, screen: .live(s))
         s.start()
     }
 
     func close() {
-        store?.stop()
-        store = nil
+        switch flow?.screen {
+        case .setup(let s): s.stop()
+        case .live(let s): s.stop()
+        case nil: break
+        }
+        flow = nil
         onClosed?()
+    }
+}
+
+struct StartOrJoinResult: Decodable {
+    let session: SetupSessionRow
+}
+
+private struct LiveFlowView: View {
+    @ObservedObject var presenter: LivePresenter
+
+    var body: some View {
+        switch presenter.flow?.screen {
+        case .setup(let s): PracticeSetupView(store: s)
+        case .live(let s): LivePracticeView(store: s).transition(.opacity)
+        case nil: Color.black.ignoresSafeArea()
+        }
     }
 }
 

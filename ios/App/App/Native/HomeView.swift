@@ -92,8 +92,8 @@ private struct LiveNowCard: View {
         let team = store.team(practice.teamId)
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                Circle().fill(Color(hex: 0x74C69D)).frame(width: 9, height: 9)
-                Text("LIVE NOW").font(.condensed(14, .black)).tracking(1.6)
+                Circle().fill(session.inSetup ? Color(hex: 0xF59E3A) : Color(hex: 0x74C69D)).frame(width: 9, height: 9)
+                Text(session.inSetup ? "SETTING UP" : "LIVE NOW").font(.condensed(14, .black)).tracking(1.6)
                 Spacer()
                 Text(team?.name ?? "").font(.barlow(14, .medium)).opacity(0.85).lineLimit(1)
             }
@@ -101,11 +101,12 @@ private struct LiveNowCard: View {
             Button {
                 opening = true
                 Task {
-                    await live.open(session: session, practice: practice, teamName: team?.name ?? "", userId: store.userId)
+                    await live.open(session: session, practice: practice, store: store)
                     opening = false
                 }
             } label: {
-                Text(opening ? "Opening…" : (session.controllerUserId.lowercased() == store.userId ? "Open live screen" : "Follow along"))
+                Text(opening ? "Opening…" : (session.inSetup ? "Continue setup"
+                      : (session.controllerUserId.lowercased() == store.userId ? "Open live screen" : "Follow along")))
                     .font(.condensed(17, .bold)).tracking(0.9).textCase(.uppercase)
                     .frame(maxWidth: .infinity, minHeight: 46)
                     .foregroundStyle(Color(hex: 0x0A1D15))

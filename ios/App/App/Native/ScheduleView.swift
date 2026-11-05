@@ -84,7 +84,7 @@ struct ScheduleView: View {
 }
 
 // One practice: when and where, then the plan, read-only for now (editing
-// arrives with planning, phase 4; running it with practice day, phase 2).
+// arrives with planning, phase 4). Start Practice opens Practice Setup.
 struct PracticeDetailView: View {
     @ObservedObject var store: AppStore
     @ObservedObject var live: LivePresenter
@@ -92,6 +92,7 @@ struct PracticeDetailView: View {
     @State private var plan: [PlanActivity]?
     @State private var loadFailed = false
     @State private var opening = false
+    @State private var startError: String?
 
     var body: some View {
         let team = store.team(practice.teamId)
@@ -119,10 +120,21 @@ struct PracticeDetailView: View {
                     }
                 }
                 if let session = store.liveSession(for: practice.id) {
-                    Button(opening ? "Opening…" : "Open live screen") {
+                    Button(opening ? "Opening…" : (session.inSetup ? "Continue Practice Setup" : "Open live screen")) {
                         opening = true
                         Task {
-                            await live.open(session: session, practice: practice, teamName: team?.name ?? "", userId: store.userId)
+                            await live.open(session: session, practice: practice, store: store)
+                            opening = false
+                        }
+                    }
+                    .buttonStyle(.ropPrimary)
+                    .disabled(opening)
+                } else if !practice.isCompleted, store.canRun(teamId: practice.teamId) {
+                    Button(opening ? "Starting…" : "Start Practice") {
+                        opening = true
+                        Task {
+                            do { try await live.start(practice: practice, store: store) }
+                            catch { startError = error.localizedDescription }
                             opening = false
                         }
                     }
@@ -150,6 +162,9 @@ struct PracticeDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .task { await loadPlan() }
         .refreshable { await loadPlan() }
+        .alert("Couldn't start the practice", isPresented: Binding(get: { startError != nil }, set: { if !$0 { startError = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: { Text(startError ?? "") }
         // Live sync reloaded the store (someone edited something): reload the plan too.
         .onChange(of: store.data.loadedAt) { _, _ in Task { await loadPlan() } }
     }

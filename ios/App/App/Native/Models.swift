@@ -87,6 +87,11 @@ struct LiveSessionSummary: Codable, Identifiable, Hashable {
     let status: String
     let controllerUserId: String
     let createdAt: String
+    /// Nil while the practice is still in Practice Setup (attendance taken,
+    /// nothing running yet).
+    let setupConfirmedAt: String?
+
+    var inSetup: Bool { setupConfirmedAt == nil }
 }
 
 struct Drill: Codable, Identifiable, Hashable {

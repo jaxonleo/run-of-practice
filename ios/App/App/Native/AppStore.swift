@@ -35,6 +35,15 @@ final class AppStore: ObservableObject {
     func activityCount(_ practiceId: String) -> Int { data.activities.filter { $0.practiceId == practiceId }.count }
     func liveSession(for practiceId: String) -> LiveSessionSummary? { data.liveSessions.first { $0.practiceId == practiceId } }
 
+    /// Head coaches, assistants and the team's owner can run a practice
+    /// (can_coach_team; org admins too, which the server still allows).
+    func canRun(teamId: String) -> Bool {
+        if team(teamId)?.ownerUserId?.lowercased() == userId { return true }
+        return staff(of: teamId).contains {
+            $0.userId?.lowercased() == userId && ["head_coach", "assistant_coach"].contains($0.role ?? "")
+        }
+    }
+
     /// Scheduled, not completed, from earlier today onward; soonest first.
     var upcoming: [Practice] {
         let startOfToday = Calendar.current.startOfDay(for: Date())
@@ -97,7 +106,7 @@ final class AppStore: ObservableObject {
             async let practices: [Practice] = api.select("practices", notArchived.merging([
                 "select": "id,team_id,name,status,scheduled_at,scheduled_duration_minutes,location_name_snapshot"]) { $1 })
             async let live: [LiveSessionSummary] = api.select("practice_live_sessions", [
-                "select": "id,practice_id,status,controller_user_id,created_at", "status": "eq.active"])
+                "select": "id,practice_id,status,controller_user_id,created_at,setup_confirmed_at", "status": "eq.active"])
             async let drills: [Drill] = api.select("activity_library", notArchived.merging([
                 "select": "id,name,sport,duration_minutes,description,coaching_points,grouping,organization_id,owner_user_id",
                 "order": "name"]) { $1 })
@@ -127,6 +136,9 @@ final class AppStore: ObservableObject {
             offline = false
             Self.writeCache(next, userId: userId)
         } catch {
+            #if DEBUG
+            print("AppStore.refresh failed:", error)
+            #endif
             offline = true
             if data.loadedAt == nil { errorMessage = "Couldn't load your teams. Check your connection and pull to refresh." }
         }
