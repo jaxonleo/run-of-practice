@@ -222,8 +222,7 @@ final class LiveStore: ObservableObject {
     /// A drill's groups (partners/groups), present players only.
     var drillGroups: [[String]] {
         guard let d = detail, d.activityId == current?.id, !isBlock else { return [] }
-        let here = Set(d.presentIds)
-        return d.groups.map { $0.playerIds.filter(here.contains) }.filter { !$0.isEmpty }
+        return d.groups.map { $0.playerIds.filter { status(of: $0) == "present" } }.filter { !$0.isEmpty }
     }
 
     /// Station block: the round whose placement to show (during a rotation,
@@ -238,8 +237,7 @@ final class LiveStore: ObservableObject {
         guard n > 0 else { return [] }
         let r = blockRotates ? placementRound : 0
         let groupNumber = ((i - r % n) % n + n) % n + 1
-        let here = Set(d.presentIds)
-        return (d.groups.first { $0.groupNumber == groupNumber }?.playerIds ?? []).filter(here.contains)
+        return (d.groups.first { $0.groupNumber == groupNumber }?.playerIds ?? []).filter { status(of: $0) == "present" }
     }
 
     /// Focus notes (player id -> note) for the current drill or a station.
@@ -248,7 +246,79 @@ final class LiveStore: ObservableObject {
         return detail?.focus[targetId] ?? [:]
     }
 
-    var presentCount: Int? { detail?.presentIds.count }
+    var presentCount: Int? {
+        guard let d = detail else { return nil }
+        return d.players.keys.filter { status(of: $0) == "present" }.count
+    }
+
+    // MARK: Roster and attendance (mid-practice)
+
+    @Published private var pendingStatus: [String: String] = [:]
+
+    /// The team's players, by first name.
+    var roster: [String] {
+        (detail?.players ?? [:]).sorted { ($0.value.firstName ?? "", $0.value.lastInitial ?? "") < ($1.value.firstName ?? "", $1.value.lastInitial ?? "") }
+            .map(\.key)
+    }
+    var rosterCount: Int { detail?.players.count ?? 0 }
+
+    func status(of id: String) -> String {
+        if let s = pendingStatus[id] { return s }
+        if let s = detail?.statuses?[id] { return s }
+        return detail?.presentIds.contains(id) == true ? "present" : "absent"
+    }
+
+    /// Present players in no group of the current activity (late arrivals).
+    var unplaced: [String] {
+        guard let d = detail, d.activityId == current?.id, !d.groups.isEmpty else { return [] }
+        let grouped = Set(d.groups.flatMap(\.playerIds))
+        return roster.filter { status(of: $0) == "present" && !grouped.contains($0) }
+    }
+
+    /// One attendance change: a new session_attendance row (the latest row
+    /// per player wins, as on the website and the helper screen). Uses the
+    /// coach's own sign-in: rows record who marked them.
+    func mark(_ playerId: String, _ newStatus: String) {
+        guard status(of: playerId) != newStatus else { return }
+        pendingStatus[playerId] = newStatus
+        Task {
+            do {
+                let _: [IgnoredValue] = try await api.insert("session_attendance", [
+                    "session_id": sessionId, "player_id": playerId, "status": newStatus, "marked_by": userId,
+                ], select: "id")
+                await loadDetail()
+            } catch {
+                errorMessage = "Couldn't save attendance. Check your connection."
+            }
+            pendingStatus[playerId] = nil
+        }
+    }
+
+    // MARK: Notes
+
+    func addNote(_ text: String, playerIds: [String], stationId: String?) async throws {
+        var row: [String: Any] = ["practice_id": practiceId, "text": text, "created_by": userId]
+        if let id = current?.id { row["practice_activity_id"] = id }
+        if let stationId { row["station_id"] = stationId }
+        let notes: [NoteRow] = try await api.insert("notes", row, select: "id,text,created_at,practice_activity_id,station_id")
+        guard let note = notes.first else { return }
+        if !playerIds.isEmpty {
+            // A failed tag shouldn't lose the note (same as createNote on the web).
+            let _: [IgnoredValue]? = try? await api.insert("note_player_tags",
+                playerIds.map { ["note_id": note.id, "player_id": $0] }, select: "note_id")
+        }
+    }
+
+    func loadNotes() async -> [NoteRow] {
+        (try? await api.select("notes", [
+            "select": "id,text,created_at,practice_activity_id,station_id,note_player_tags(player_id)",
+            "practice_id": "eq.\(practiceId)", "archived_at": "is.null", "order": "created_at.desc",
+        ])) ?? []
+    }
+
+    // MARK: Overview
+
+    func jump(to activityId: String) { send("jump_to", ["activity_id": activityId]) }
 
     private func loadPlan() async {
         do {
@@ -427,7 +497,19 @@ struct LiveDetail: Decodable, Equatable {
     }
     let activityId: String?
     let presentIds: [String]
+    /// Latest attendance per player (present / absent / left_early).
+    let statuses: [String: String]?
     let players: [String: Person]
     let groups: [Group]
     let focus: [String: [String: String]]
+}
+
+struct NoteRow: Decodable, Identifiable, Equatable {
+    struct Tag: Decodable, Equatable { let playerId: String }
+    let id: String
+    let text: String
+    let createdAt: String
+    let practiceActivityId: String?
+    let stationId: String?
+    let notePlayerTags: [Tag]?
 }

@@ -39,6 +39,17 @@ final class LiveAPI {
         return try await send(request)
     }
 
+    // POST one row or several, returning what was inserted.
+    func insert<T: Decodable>(_ table: String, _ rows: Any, select: String = "*") async throws -> T {
+        var components = URLComponents(url: baseURL.appendingPathComponent("rest/v1/\(table)"), resolvingAgainstBaseURL: false)!
+        components.queryItems = [URLQueryItem(name: "select", value: select)]
+        var request = URLRequest(url: components.url!)
+        request.httpMethod = "POST"
+        request.setValue("return=representation", forHTTPHeaderField: "Prefer")
+        request.httpBody = try JSONSerialization.data(withJSONObject: rows)
+        return try await send(request)
+    }
+
     // PATCH ... returning the updated rows (empty when the filter matched none).
     func update<T: Decodable>(_ table: String, filter: [String: String], values: [String: Any]) async throws -> T {
         var components = URLComponents(url: baseURL.appendingPathComponent("rest/v1/\(table)"), resolvingAgainstBaseURL: false)!

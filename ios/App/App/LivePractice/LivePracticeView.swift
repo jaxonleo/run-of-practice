@@ -4,10 +4,16 @@ import SwiftUI
 // Back / Next controls. Closing it (the chevron) goes back to the app's tabs
 // and leaves the practice running; Home shows it as live to reopen. Groups,
 // who's at each station and players' focus notes come from
-// live_session_detail; overview, notes and mid-practice attendance next.
+// live_session_detail; Plan / Note / Attendance open LiveSheets.
 struct LivePracticeView: View {
     @ObservedObject var store: LiveStore
     @State private var confirmEnd = false
+    @State private var sheet: LiveSheet?
+
+    enum LiveSheet: String, Identifiable {
+        case overview, note, attendance
+        var id: String { rawValue }
+    }
 
     var body: some View {
         ZStack {
@@ -27,6 +33,13 @@ struct LivePracticeView: View {
         } message: {
             Text("This finishes the practice for everyone.")
         }
+        .sheet(item: $sheet) { which in
+            switch which {
+            case .overview: OverviewSheet(store: store)
+            case .note: NoteSheet(store: store)
+            case .attendance: AttendanceSheet(store: store)
+            }
+        }
         .alert("Something went wrong", isPresented: Binding(get: { store.errorMessage != nil }, set: { if !$0 { store.errorMessage = nil } })) {
             Button("OK", role: .cancel) {}
         } message: {
@@ -37,6 +50,7 @@ struct LivePracticeView: View {
     private var content: some View {
         VStack(spacing: 0) {
             header
+            actionBar
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     nowPlaying
@@ -73,6 +87,40 @@ struct LivePracticeView: View {
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 10)
+    }
+
+    // MARK: Actions
+
+    private var actionBar: some View {
+        HStack(spacing: 8) {
+            actionButton("Plan", "list.bullet") { sheet = .overview }
+            actionButton("Note", "square.and.pencil") { sheet = .note }
+            actionButton(store.presentCount.map { "\($0)/\(store.rosterCount)" } ?? "Attendance", "person.2") { sheet = .attendance }
+                .accessibilityLabel("Attendance")
+        }
+        .padding(.horizontal, 20)
+        .padding(.bottom, 6)
+    }
+
+    private func actionButton(_ title: String, _ icon: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: icon)
+                .font(.system(size: 15, weight: .semibold))
+                .frame(maxWidth: .infinity).frame(height: 40)
+        }
+        .buttonStyle(.bordered)
+        .tint(.white)
+    }
+
+    @ViewBuilder private var unplacedNote: some View {
+        let ids = store.unplaced
+        if !ids.isEmpty {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Image(systemName: "person.badge.plus").foregroundColor(Palette.caution)
+                Text("Not in a group: ").font(.system(size: 14, weight: .semibold)).foregroundColor(Palette.caution)
+                    + Text(ids.map(store.playerName).joined(separator: ", ")).font(.system(size: 14)).foregroundColor(.white)
+            }
+        }
     }
 
     // MARK: Now
@@ -186,6 +234,7 @@ struct LivePracticeView: View {
                 Spacer()
                 presentBadge
             }
+            unplacedNote
             ForEach(Array(store.stations.enumerated()), id: \.element.id) { i, station in
                 StationCard(number: i + 1, station: station, store: store,
                             players: store.playersAt(station: i),
@@ -221,6 +270,7 @@ struct LivePracticeView: View {
                         Spacer()
                         presentBadge
                     }
+                    unplacedNote
                     ForEach(Array(groups.enumerated()), id: \.offset) { i, ids in
                         HStack(alignment: .firstTextBaseline, spacing: 10) {
                             Text("\(i + 1)").font(.system(size: 14, weight: .heavy).monospacedDigit())
