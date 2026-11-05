@@ -1,7 +1,7 @@
 -- 20261107000100: live_session_detail (groups, who's here, focus notes for
 -- the current drill) and live_session_start seeding a drill's groups.
 begin;
-select plan(10);
+select plan(11);
 
 insert into public.players (id, team_id, first_name, last_name) values
   ('c0000000-0000-0000-0000-0000000000a2', 'b0000000-0000-0000-0000-000000000001', 'Player', 'A2'),
@@ -43,6 +43,8 @@ select is((select j -> 'focus' -> 'f6000000-0000-0000-0000-000000000001' ->> 'c0
           'Stay through the ball', 'a present player''s focus note for this drill''s skill');
 select is((select j -> 'focus' -> 'f6000000-0000-0000-0000-000000000001' ? 'c0000000-0000-0000-0000-0000000000a4' from d), false,
           'an absent player''s note is left out');
+select is((select j -> 'statuses' ->> 'c0000000-0000-0000-0000-0000000000a4' from d), 'absent',
+          'each player''s latest attendance status');
 select is((select count(*)::int from d, jsonb_each(j -> 'focus' -> 'f6000000-0000-0000-0000-000000000001')), 1,
           'notes for other skills are left out');
 
