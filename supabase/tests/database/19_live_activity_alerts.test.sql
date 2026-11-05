@@ -6,9 +6,9 @@ select plan(9);
 
 insert into public.practice_activities (id, practice_id, position, type, name, duration_minutes) values
   ('ee000000-0000-0000-0000-000000000001', 'e0000000-0000-0000-0000-000000000001', 0, 'activity', 'Warmup', 10);
-insert into public.practice_live_sessions (id, practice_id, controller_user_id, current_practice_activity_id, current_phase_started_at)
+insert into public.practice_live_sessions (id, practice_id, controller_user_id, current_practice_activity_id, current_phase_started_at, setup_confirmed_at)
 values ('ef000000-0000-0000-0000-000000000001', 'e0000000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-000000000001',
-        'ee000000-0000-0000-0000-000000000001', now() - interval '8 minutes 5 seconds');
+        'ee000000-0000-0000-0000-000000000001', now() - interval '8 minutes 5 seconds', now() - interval '10 minutes');
 -- Coach A has both a Live Activity and alerts; the assistant has alerts only.
 insert into public.live_push_targets (live_session_id, user_id, kind, device_token, environment) values
   ('ef000000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-000000000001', 'alert', repeat('a1', 32), 'sandbox'),

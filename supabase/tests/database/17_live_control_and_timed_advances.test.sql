@@ -13,9 +13,9 @@ insert into public.stations (station_block_id, position, name) values
   ('e7000000-0000-0000-0000-000000000001', 0, 'Station 1'),
   ('e7000000-0000-0000-0000-000000000001', 1, 'Station 2');
 -- Live, on the block's intro, which ran out minutes ago.
-insert into public.practice_live_sessions (id, practice_id, controller_user_id, current_practice_activity_id, in_block_intro, current_phase_started_at)
+insert into public.practice_live_sessions (id, practice_id, controller_user_id, current_practice_activity_id, in_block_intro, current_phase_started_at, setup_confirmed_at)
 values ('e8000000-0000-0000-0000-000000000001', 'e0000000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-000000000001',
-        'e6000000-0000-0000-0000-000000000002', true, now() - interval '5 minutes');
+        'e6000000-0000-0000-0000-000000000002', true, now() - interval '5 minutes', now() - interval '10 minutes');
 
 create temporary table tokens (who text primary key, token uuid);
 grant all on tokens to anon, authenticated;

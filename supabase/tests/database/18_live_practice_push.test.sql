@@ -15,9 +15,9 @@ values ('ea000000-0000-0000-0000-000000000001', 'e9000000-0000-0000-0000-0000000
 insert into public.stations (station_block_id, position, name) values
   ('ea000000-0000-0000-0000-000000000001', 0, 'Ball Handling'),
   ('ea000000-0000-0000-0000-000000000001', 1, 'Shooting');
-insert into public.practice_live_sessions (id, practice_id, controller_user_id, current_practice_activity_id, current_phase_started_at)
+insert into public.practice_live_sessions (id, practice_id, controller_user_id, current_practice_activity_id, current_phase_started_at, setup_confirmed_at)
 values ('eb000000-0000-0000-0000-000000000001', 'e0000000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-000000000001',
-        'e9000000-0000-0000-0000-000000000001', now() - interval '7 minutes');
+        'e9000000-0000-0000-0000-000000000001', now() - interval '7 minutes', now() - interval '10 minutes');
 
 create temporary table tok (t uuid);
 grant all on tok to anon, authenticated;
