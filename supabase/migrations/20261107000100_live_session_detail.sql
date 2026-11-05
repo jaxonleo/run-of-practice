@@ -2,7 +2,8 @@
 --
 -- live_session_detail / live_control_detail: what the coach's live screen
 -- shows beyond the clock, for the current activity only (it changes every
--- few minutes, the plan doesn't): who's here, the current groups (a
+-- few minutes, the plan doesn't): who's here (and the roster's names, for
+-- the token path, which can't read players), the current groups (a
 -- drill's partners/groups, or a station block's "who started where"), and
 -- each present player's focus-area notes that match the drill's skill
 -- categories (the same rule as get_live_session_view's player_focus and
@@ -58,6 +59,11 @@ as $$
   select jsonb_build_object(
     'activity_id', (select current_practice_activity_id from ls),
     'present_ids', coalesce((select jsonb_agg(id) from present), '[]'::jsonb),
+    'players', coalesce((
+      select jsonb_object_agg(pl.id::text, jsonb_build_object(
+        'first_name', pl.first_name, 'last_initial', left(pl.last_name, 1), 'jersey_number', pl.jersey_number))
+      from public.players pl, ls where pl.team_id = ls.team_id and pl.archived_at is null
+    ), '{}'::jsonb),
     'groups', coalesce((
       select jsonb_agg(jsonb_build_object(
         'group_number', g.group_number,
