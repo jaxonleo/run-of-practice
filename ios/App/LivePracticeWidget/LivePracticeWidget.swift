@@ -11,10 +11,15 @@ struct LivePracticeWidgetBundle: WidgetBundle {
     }
 }
 
+// The .small layout is what the Apple Watch shows for the mirrored activity
+// (Smart Stack, and the card it raises at an alert). Without it, watchOS falls
+// back to the Dynamic Island's compact pill. It needs iOS 18, so this
+// extension targets iOS 18 (the app itself still runs on 17; on 17 there is
+// no Live Activity, and the live screen and alerts work as before).
 struct LivePracticeActivityWidget: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: LivePracticeAttributes.self) { context in
-            LockScreenView(context: context)
+            ActivityContentView(context: context)
                 .activityBackgroundTint(Palette.background)
                 .activitySystemActionForegroundColor(.white)
         } dynamicIsland: { context in
@@ -55,6 +60,61 @@ struct LivePracticeActivityWidget: Widget {
                 Image(systemName: "stopwatch").foregroundColor(Palette.accent)
             }
         }
+        .supplementalActivityFamilies([.small])
+    }
+}
+
+// Lock screen (.medium) or the Apple Watch card (.small).
+private struct ActivityContentView: View {
+    let context: ActivityViewContext<LivePracticeAttributes>
+    @Environment(\.activityFamily) private var family
+
+    var body: some View {
+        if family == .small {
+            WatchCard(state: context.state)
+        } else {
+            LockScreenView(context: context)
+        }
+    }
+}
+
+// The watch card. Laid out like the top of the watch app's screen (status,
+// drill, big clock, progress) so the two read as the same thing. It appears
+// over the watch face or another app at the two-minute and Time alerts, so
+// the status line says which alert it is; tapping it opens the watch app.
+// (A Live Activity view is drawn when it is updated, so the time check here
+// is right as of the alert that drew it.)
+private struct WatchCard: View {
+    let state: LivePracticeAttributes.ContentState
+
+    private var status: (text: String, color: Color) {
+        if state.pausedRemaining != nil { return ("PAUSED", Palette.caution) }
+        if state.overtime == true { return ("TIME", Palette.danger) }
+        let left = state.phaseEnd.timeIntervalSinceNow
+        if left <= 125, left > 0, state.phaseEnd.timeIntervalSince(state.phaseStart) > 150 {
+            return ("2 MIN LEFT", Palette.caution)
+        }
+        return (state.phaseLabel.uppercased(), state.inTransition ? Palette.caution : Palette.accent)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(status.text)
+                .font(.system(size: 11, weight: .heavy))
+                .foregroundColor(status.color)
+                .lineLimit(1)
+            Text(state.title)
+                .font(.system(size: 15, weight: .bold))
+                .foregroundColor(.white)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+            Clock(state: state, size: 30, alignment: .leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            PhaseProgress(state: state)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
     }
 }
 
@@ -95,6 +155,7 @@ private struct LockScreenView: View {
 private struct Clock: View {
     let state: LivePracticeAttributes.ContentState
     let size: CGFloat
+    var alignment: TextAlignment = .trailing
 
     var body: some View {
         Group {
@@ -112,7 +173,7 @@ private struct Clock: View {
             }
         }
         .font(.system(size: size, weight: .bold, design: .rounded).monospacedDigit())
-        .multilineTextAlignment(.trailing)
+        .multilineTextAlignment(alignment)
     }
 
     static func format(_ seconds: Int) -> String {

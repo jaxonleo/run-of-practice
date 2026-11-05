@@ -65,7 +65,9 @@ final class LiveStore: ObservableObject {
     func start() {
         cues.activate()
         LockedCues.requestPermission()
-        if #available(iOS 16.2, *) {
+        // The Live Activity extension targets iOS 18 (its watch layout needs
+        // it), so on iOS 17 there is no activity: alerts come as notifications.
+        if #available(iOS 18.0, *) {
             let controller = LiveActivityController()
             controller.onPushToken = { [weak self] token in self?.registerPush(kind: "live_activity", deviceToken: token) }
             activityController = controller
