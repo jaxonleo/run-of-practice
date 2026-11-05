@@ -38,9 +38,20 @@ private struct SignedInRoot: View {
                 MainTabs(store: store, auth: auth)
             }
         }
-        .task { await store.refresh() }
+        .task {
+            store.startSync()
+            await store.refresh()
+        }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { Task { await store.refresh() } }
+            switch phase {
+            case .active:
+                store.startSync()
+                Task { await store.refresh() }
+            case .background:
+                store.stopSync()
+            default:
+                break
+            }
         }
     }
 }

@@ -15,6 +15,8 @@ final class AppStore: ObservableObject {
 
     let userId: String
     private let auth: AuthModel
+    private var sync: LiveSync?
+    private var refreshQueued = false
 
     init(userId: String, auth: AuthModel = .shared) {
         self.userId = userId
@@ -65,10 +67,23 @@ final class AppStore: ObservableObject {
         LiveAPI(baseURL: AppConfig.supabaseURL, anonKey: AppConfig.anonKey, accessToken: try await auth.accessToken())
     }
 
+    /// Live updates while the app is open (LiveSync).
+    func startSync() {
+        if sync == nil { sync = LiveSync { [weak self] in Task { await self?.refresh() } } }
+        sync?.start()
+    }
+
+    func stopSync() { sync?.stop() }
+
     func refresh() async {
-        guard !isLoading else { return }
+        // A change that lands mid-load gets one more pass afterwards, so it
+        // isn't lost to the in-flight request.
+        guard !isLoading else { refreshQueued = true; return }
         isLoading = true
-        defer { isLoading = false }
+        defer {
+            isLoading = false
+            if refreshQueued { refreshQueued = false; Task { await refresh() } }
+        }
         do {
             let api = try await api()
             let notArchived = ["archived_at": "is.null"]

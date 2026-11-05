@@ -17,6 +17,19 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         window.rootViewController = root
         window.makeKeyAndVisible()
         self.window = window
+
+        // Launched by tapping the email's sign-in link.
+        for activity in connectionOptions.userActivities { handle(activity) }
+    }
+
+    // Tapped the email's sign-in link with the app already running.
+    func scene(_ scene: UIScene, continue userActivity: NSUserActivity) {
+        handle(userActivity)
+    }
+
+    private func handle(_ activity: NSUserActivity) {
+        guard activity.activityType == NSUserActivityTypeBrowsingWeb, let url = activity.webpageURL else { return }
+        Task { @MainActor in AuthModel.shared.handle(url: url) }
     }
 
     // Titles in Barlow Condensed, like the website's screen titles.

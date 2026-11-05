@@ -65,7 +65,8 @@ struct SignInView: View {
                 legal
             } else {
                 Text("Enter your code").font(.condensed(26, .black)).foregroundStyle(ROP.ink)
-                (Text("We sent a code to ") + Text(trimmedEmail).bold() + Text(". Enter it exactly as it appears in the email."))
+                (Text("We emailed ") + Text(trimmedEmail).bold() + Text(". Tap ") + Text("Sign in to Run of Practice").bold()
+                    + Text(" in that email on this iPhone, or enter the code from it here."))
                     .font(.barlow(15)).foregroundStyle(ROP.textMuted)
                 TextField("Code", text: $code)
                     .textFieldStyle(ROPTextFieldStyle())
@@ -103,8 +104,10 @@ struct SignInView: View {
     }
 
     @ViewBuilder private var errorText: some View {
-        if let error {
-            Text(error).font(.barlow(14)).foregroundStyle(ROP.danger)
+        if auth.signingInFromLink {
+            HStack(spacing: 8) { ProgressView(); Text("Signing in…").font(.barlow(14)).foregroundStyle(ROP.textMuted) }
+        } else if let message = error ?? auth.linkError {
+            Text(message).font(.barlow(14)).foregroundStyle(ROP.danger)
         }
     }
 

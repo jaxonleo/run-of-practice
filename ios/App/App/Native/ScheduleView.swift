@@ -150,6 +150,8 @@ struct PracticeDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .task { await loadPlan() }
         .refreshable { await loadPlan() }
+        // Live sync reloaded the store (someone edited something): reload the plan too.
+        .onChange(of: store.data.loadedAt) { _, _ in Task { await loadPlan() } }
     }
 
     private func loadPlan() async {

@@ -16,6 +16,9 @@ final class AuthModel: ObservableObject {
     }
 
     @Published private(set) var state: State = .loading
+    /// Shown on the sign-in screen when an email link couldn't sign in.
+    @Published var linkError: String?
+    @Published private(set) var signingInFromLink = false
 
     let client = SupabaseClient(
         supabaseURL: AppConfig.supabaseURL,
@@ -64,7 +67,9 @@ final class AuthModel: ObservableObject {
     }
 
     func sendCode(to email: String) async throws {
-        try await client.auth.signInWithOTP(email: email, shouldCreateUser: true)
+        // redirectTo marks the request as the app's: its email gets the
+        // one-tap sign-in button as well as the code.
+        try await client.auth.signInWithOTP(email: email, redirectTo: AppConfig.signInLinkURL, shouldCreateUser: true)
     }
 
     func verify(email: String, code: String) async throws {
@@ -82,6 +87,30 @@ final class AuthModel: ObservableObject {
                 throw error
             }
         }
+    }
+
+    /// The email's sign-in button (a Universal Link to /app/signin with a
+    /// token_hash). Returns false for any other link.
+    @discardableResult
+    func handle(url: URL) -> Bool {
+        guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              parts.path == AppConfig.signInLinkURL.path,
+              let hash = parts.queryItems?.first(where: { $0.name == "token_hash" })?.value, !hash.isEmpty
+        else { return false }
+        linkError = nil
+        signingInFromLink = true
+        Task {
+            do {
+                try await client.auth.verifyOTP(tokenHash: hash, type: .email)
+            } catch {
+                // Already signed in from this same link (opened twice): fine.
+                if client.auth.currentSession == nil {
+                    linkError = "That sign-in link has expired or was already used. Enter the code from the email instead."
+                }
+            }
+            signingInFromLink = false
+        }
+        return true
     }
 
     /// A current access token, refreshed if it has expired.
