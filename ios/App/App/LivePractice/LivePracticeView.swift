@@ -2,8 +2,9 @@ import SwiftUI
 
 // The native live practice screen: what's happening now, the clock, and big
 // Back / Next controls. Closing it (the chevron) goes back to the app's tabs
-// and leaves the practice running; Home shows it as live to reopen. The rest
-// of practice day (attendance, notes, groups, overview) comes in phase 2.
+// and leaves the practice running; Home shows it as live to reopen. Groups,
+// who's at each station and players' focus notes come from
+// live_session_detail; overview, notes and mid-practice attendance next.
 struct LivePracticeView: View {
     @ObservedObject var store: LiveStore
     @State private var confirmEnd = false
@@ -180,33 +181,26 @@ struct LivePracticeView: View {
 
     private var stationList: some View {
         VStack(alignment: .leading, spacing: 10) {
-            sectionTitle("Stations")
+            HStack {
+                sectionTitle(store.inTransition ? "Heading to" : "Stations")
+                Spacer()
+                presentBadge
+            }
             ForEach(Array(store.stations.enumerated()), id: \.element.id) { i, station in
-                HStack(spacing: 12) {
-                    Text("\(i + 1)")
-                        .font(.system(size: 15, weight: .heavy))
-                        .frame(width: 30, height: 30)
-                        .background(isCurrentStation(i) ? Palette.field : Palette.background)
-                        .clipShape(Circle())
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(station.name ?? "Station \(i + 1)").font(.system(size: 17, weight: .semibold))
-                        let info = [station.leader, station.sublocations?.name, station.groupLabel].compactMap { $0 }
-                        if !info.isEmpty {
-                            Text(info.joined(separator: "  ·  ")).font(.system(size: 14)).foregroundColor(Palette.muted)
-                        }
-                    }
-                    Spacer()
-                }
-                .padding(12)
-                .background(Palette.card)
-                .overlay(RoundedRectangle(cornerRadius: 12).stroke(isCurrentStation(i) ? Palette.accent : .clear, lineWidth: 2))
-                .clipShape(RoundedRectangle(cornerRadius: 12))
+                StationCard(number: i + 1, station: station, store: store,
+                            players: store.playersAt(station: i),
+                            focus: store.focus(for: station.id))
             }
         }
     }
 
-    private func isCurrentStation(_ i: Int) -> Bool {
-        store.blockRotates && !store.inIntro && !store.inTransition && i == store.rotation
+    @ViewBuilder private var presentBadge: some View {
+        if let n = store.presentCount {
+            Label("\(n) here", systemImage: "person.2.fill")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundColor(Palette.muted)
+                .accessibilityLabel("\(n) players here")
+        }
     }
 
     // MARK: Details
@@ -219,6 +213,30 @@ struct LivePracticeView: View {
             if let c = cur.coachingPoints, !c.isEmpty {
                 textBlock("Coaching focus", c)
             }
+            let groups = store.drillGroups
+            if !groups.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        sectionTitle(groups.allSatisfy { $0.count <= 2 } ? "Partners" : "Groups")
+                        Spacer()
+                        presentBadge
+                    }
+                    ForEach(Array(groups.enumerated()), id: \.offset) { i, ids in
+                        HStack(alignment: .firstTextBaseline, spacing: 10) {
+                            Text("\(i + 1)").font(.system(size: 14, weight: .heavy).monospacedDigit())
+                                .foregroundColor(Palette.accent).frame(width: 20, alignment: .leading)
+                            Text(ids.map(store.playerName).joined(separator: ", "))
+                                .font(.system(size: 16, weight: .medium)).foregroundColor(.white)
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.vertical, 10).padding(.horizontal, 12)
+                        .background(Palette.card)
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                        .accessibilityElement(children: .combine)
+                    }
+                }
+            }
+            FocusList(notes: store.focus(for: cur.id), store: store)
         }
     }
 
@@ -305,4 +323,88 @@ enum Palette {
     static let caution = Color(red: 0.96, green: 0.62, blue: 0.2)
     static let danger = Color(red: 0.86, green: 0.3, blue: 0.24)
     static let muted = Color(white: 0.68)
+}
+
+// One station of a block: what it is, who leads it, and who's there now
+// (or heading there, during a rotation) with their focus notes.
+private struct StationCard: View {
+    let number: Int
+    let station: PlanStation
+    @ObservedObject var store: LiveStore
+    let players: [String]
+    let focus: [String: String]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Text("\(number)")
+                    .font(.system(size: 15, weight: .heavy))
+                    .frame(width: 30, height: 30)
+                    .background(Palette.field)
+                    .clipShape(Circle())
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(station.name ?? "Station \(number)").font(.system(size: 18, weight: .bold))
+                    let info = [station.leader, station.sublocations?.name].compactMap { $0 }.filter { !$0.isEmpty }
+                    if !info.isEmpty {
+                        Text(info.joined(separator: "  ·  ")).font(.system(size: 14)).foregroundColor(Palette.muted)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            if !players.isEmpty {
+                Text(players.map(store.playerName).joined(separator: ", "))
+                    .font(.system(size: 16, weight: .semibold)).foregroundColor(.white)
+                    .accessibilityLabel("Players: \(players.map(store.playerName).joined(separator: ", "))")
+            } else if store.detail != nil {
+                Text("No group here this round").font(.system(size: 14)).foregroundColor(Palette.muted)
+            }
+            if let c = station.coachingPoints, !c.isEmpty {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("COACHING FOCUS").font(.system(size: 11, weight: .heavy)).tracking(1.3).foregroundColor(Palette.accent)
+                    Text(c).font(.system(size: 15)).foregroundColor(Color(white: 0.9))
+                }
+            }
+            let notes = players.compactMap { id in focus[id].map { (id, $0) } }
+            if !notes.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("PLAYER FOCUS").font(.system(size: 11, weight: .heavy)).tracking(1.3).foregroundColor(Palette.caution)
+                    ForEach(notes, id: \.0) { id, note in
+                        (Text(store.playerName(id)).bold() + Text("  \(note)"))
+                            .font(.system(size: 15)).foregroundColor(Color(white: 0.9))
+                    }
+                }
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Palette.card)
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+    }
+}
+
+// A drill's player focus notes: present players whose focus areas match
+// the drill's skill categories.
+private struct FocusList: View {
+    let notes: [String: String]
+    @ObservedObject var store: LiveStore
+
+    var body: some View {
+        let rows = notes.map { (id: $0.key, name: store.playerName($0.key), note: $0.value) }.sorted { $0.name < $1.name }
+        if !rows.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("PLAYER FOCUS").font(.system(size: 12, weight: .heavy)).tracking(1.5).foregroundColor(Palette.muted)
+                ForEach(rows, id: \.id) { r in
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(r.name).font(.system(size: 16, weight: .bold)).foregroundColor(.white)
+                        Text(r.note).font(.system(size: 15)).foregroundColor(Color(white: 0.85))
+                    }
+                    .padding(.vertical, 8).padding(.horizontal, 12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Palette.card)
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                    .accessibilityElement(children: .combine)
+                }
+            }
+        }
+    }
 }

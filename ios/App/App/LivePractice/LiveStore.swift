@@ -19,6 +19,9 @@ final class LiveStore: ObservableObject {
     @Published var teamName: String
     @Published private(set) var session: LiveSessionRow?
     @Published private(set) var activities: [PlanActivity] = []
+    /// Groups, who's here and focus notes for the current activity
+    /// (live_session_detail), refreshed when the activity changes.
+    @Published private(set) var detail: LiveDetail?
     @Published private(set) var now = Date()
     @Published private(set) var lastSynced: Date?
     @Published private(set) var sending = false
@@ -105,6 +108,9 @@ final class LiveStore: ObservableObject {
                 } else {
                     if round % 15 == 0 { await self.loadPlan() }
                     await self.loadSession()
+                }
+                if round % 5 == 0 || self.detail?.activityId != self.session?.currentPracticeActivityId {
+                    await self.loadDetail()
                 }
                 round += 1
                 try? await Task.sleep(nanoseconds: 2_000_000_000)
@@ -194,6 +200,55 @@ final class LiveStore: ObservableObject {
             // sync dot in the header turns amber after a few missed polls.
         }
     }
+
+    func loadDetail() async {
+        do {
+            let d: LiveDetail
+            if let controlToken {
+                d = try await tokenAPI.rpc("live_control_detail", ["p_token": controlToken])
+            } else {
+                d = try await api.rpc("live_session_detail", ["p_session_id": sessionId])
+            }
+            if d != detail { detail = d }
+        } catch {
+            // Keep the last groups on screen; the next poll tries again.
+        }
+    }
+
+    // MARK: Groups and focus (current activity)
+
+    func playerName(_ id: String) -> String { detail?.players[id]?.short ?? "Player" }
+
+    /// A drill's groups (partners/groups), present players only.
+    var drillGroups: [[String]] {
+        guard let d = detail, d.activityId == current?.id, !isBlock else { return [] }
+        let here = Set(d.presentIds)
+        return d.groups.map { $0.playerIds.filter(here.contains) }.filter { !$0.isEmpty }
+    }
+
+    /// Station block: the round whose placement to show (during a rotation,
+    /// where everyone is heading).
+    var placementRound: Int { inTransition ? rotation + 1 : rotation }
+
+    /// Who's at station i in that round: group (i - round) mod n, the same
+    /// mapping as CommandScreen's rotatedStations.
+    func playersAt(station i: Int) -> [String] {
+        guard let d = detail, d.activityId == current?.id, isBlock else { return [] }
+        let n = stations.count
+        guard n > 0 else { return [] }
+        let r = blockRotates ? placementRound : 0
+        let groupNumber = ((i - r % n) % n + n) % n + 1
+        let here = Set(d.presentIds)
+        return (d.groups.first { $0.groupNumber == groupNumber }?.playerIds ?? []).filter(here.contains)
+    }
+
+    /// Focus notes (player id -> note) for the current drill or a station.
+    func focus(for targetId: String?) -> [String: String] {
+        guard let targetId else { return [:] }
+        return detail?.focus[targetId] ?? [:]
+    }
+
+    var presentCount: Int? { detail?.presentIds.count }
 
     private func loadPlan() async {
         do {
@@ -352,4 +407,27 @@ final class LiveStore: ObservableObject {
             send("auto_advance")
         }
     }
+}
+
+// live_session_detail / live_control_detail.
+struct LiveDetail: Decodable, Equatable {
+    struct Group: Decodable, Equatable {
+        let groupNumber: Int
+        let playerIds: [String]
+    }
+    struct Person: Decodable, Equatable {
+        let firstName: String?
+        let lastInitial: String?
+        let jerseyNumber: String?
+        var short: String {
+            let first = firstName ?? "Player"
+            guard let l = lastInitial, !l.isEmpty else { return first }
+            return "\(first) \(l)."
+        }
+    }
+    let activityId: String?
+    let presentIds: [String]
+    let players: [String: Person]
+    let groups: [Group]
+    let focus: [String: [String: String]]
 }
