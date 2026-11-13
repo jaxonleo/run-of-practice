@@ -70,6 +70,62 @@ final class AppStore: ObservableObject {
         }
     }
 
+    // MARK: Library
+
+    /// My Drills, as on the website: drills I own (copies from the public
+    /// catalog, an org or another coach included, never the catalog itself),
+    /// with what the sort, group and filter controls need.
+    private func loadLibrary(_ api: LiveAPI) async -> LibraryData? {
+        do {
+            let rows: [DrillRow] = try await api.select("activity_library", [
+                "select": DrillRow.select, "archived_at": "is.null",
+                "owner_user_id": "eq.\(userId)", "order": "position,name"])
+            var lib = LibraryData()
+            lib.drills = rows.map(\.drill)
+            let ids = lib.drills.map(\.id)
+            func inList(_ values: [String]) -> String { "in.(\(Array(Set(values)).joined(separator: ",")))" }
+
+            async let tags: [SkillTag] = api.select("skill_tags", ["select": "id,category_id,name", "archived_at": "is.null"])
+            async let cats: [SkillCategory] = api.select("skill_categories", [
+                "select": "id,sport,name,sort_order", "archived_at": "is.null"])
+            let assetIds = lib.drills.flatMap(\.equipmentIds)
+            let orgIds = lib.drills.compactMap(\.copiedFromOrganizationId) + lib.drills.flatMap(\.sharedOrgIds)
+            let coachIds = lib.drills.compactMap(\.copiedFromOwnerUserId)
+            let catalogIds = lib.drills.compactMap(\.copiedFromCatalogId)
+            async let equipment: [NamedRow] = assetIds.isEmpty ? [] : api.select("assets", ["select": "id,name", "id": inList(assetIds)])
+            async let orgs: [NamedRow] = orgIds.isEmpty ? [] : api.select("organizations", ["select": "id,name", "id": inList(orgIds)])
+            async let coaches: [Profile] = coachIds.isEmpty ? [] : api.select("profiles", [
+                "select": "id,email,first_name,last_name", "id": inList(coachIds)])
+            async let catalogs: [CatalogRow] = catalogIds.isEmpty ? [] : api.select("content_catalogs", [
+                "select": "id,publisher_name", "id": inList(catalogIds)])
+            async let usage: [DrillUsage] = ids.isEmpty ? [] : api.rpc("get_drill_insight_summaries", ["p_library_activity_ids": ids])
+            async let entitlements: [String: Entitlement] = api.rpc("get_my_entitlements", [:])
+
+            lib.tags = try await tags
+            lib.categories = try await cats
+            lib.equipment = (try? await equipment) ?? []
+            lib.orgs = (try? await orgs) ?? []
+            lib.coaches = ((try? await coaches) ?? []).map { NamedRow(id: $0.id, name: $0.needsName ? nil : $0.displayName) }
+            lib.catalogs = (try? await catalogs) ?? []
+            lib.usage = Dictionary(((try? await usage) ?? []).map { ($0.libraryActivityId, $0.completedUsesTrailing12Months ?? 0) },
+                                   uniquingKeysWith: { a, _ in a })
+            // Fails open, as on the website: nothing is locked if this can't load.
+            lib.lockedFeatures = Set(((try? await entitlements) ?? [:]).filter { $0.value.state != "full" }.keys)
+            return lib
+        } catch {
+            #if DEBUG
+            print("AppStore.loadLibrary failed:", error)
+            #endif
+            return nil
+        }
+    }
+
+    /// The library's Suggested sort ranks against one team's goals.
+    func goalReport(teamId: String) async -> GoalReport? {
+        guard let api = try? await api() else { return nil }
+        return try? await api.rpc("get_team_goal_report", ["p_team_id": teamId])
+    }
+
     // MARK: Loading
 
     func api() async throws -> LiveAPI {
@@ -107,9 +163,7 @@ final class AppStore: ObservableObject {
                 "select": "id,team_id,name,status,scheduled_at,scheduled_duration_minutes,location_name_snapshot"]) { $1 })
             async let live: [LiveSessionSummary] = api.select("practice_live_sessions", [
                 "select": "id,practice_id,status,controller_user_id,created_at,setup_confirmed_at", "status": "eq.active"])
-            async let drills: [Drill] = api.select("activity_library", notArchived.merging([
-                "select": "id,name,sport,duration_minutes,description,coaching_points,grouping,organization_id,owner_user_id",
-                "order": "name"]) { $1 })
+            async let library = loadLibrary(api)
 
             var next = Snapshot()
             next.profile = try await profile.first
@@ -120,7 +174,8 @@ final class AppStore: ObservableObject {
             next.staff = try await staff.filter { teamIds.contains($0.teamId) }
             next.practices = try await practices.filter { teamIds.contains($0.teamId) }
             next.liveSessions = (try? await live) ?? []
-            next.drills = (try? await drills) ?? []
+            // A library that fails to load keeps the last good copy.
+            next.library = await library ?? data.library
 
             // Activity counts for upcoming practices only ("planned" or not).
             let startOfToday = Calendar.current.startOfDay(for: Date())

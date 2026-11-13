@@ -102,8 +102,141 @@ struct Drill: Codable, Identifiable, Hashable {
     let description: String?
     let coachingPoints: String?
     let grouping: String?
+    let numGroups: Int?
     let organizationId: String?
     let ownerUserId: String?
+    var position: Int = 0
+    var isPrivate: Bool = false
+    var copiedFromOwnerUserId: String?
+    var copiedFromOrganizationId: String?
+    var copiedFromCatalogId: String?
+    var skillTagIds: [String] = []
+    var equipmentIds: [String] = []
+    var sharedOrgIds: [String] = []
+
+    /// Where a copied drill came from (the website's publisher filter):
+    /// "self", "coach:<id>", "org:<id>" or "catalog:<id>".
+    var publisherKey: String {
+        if let id = copiedFromOwnerUserId { return "coach:\(id)" }
+        if let id = copiedFromOrganizationId { return "org:\(id)" }
+        if let id = copiedFromCatalogId { return "catalog:\(id)" }
+        return "self"
+    }
+}
+
+/// activity_library with its tags, equipment and org shares embedded.
+struct DrillRow: Decodable {
+    struct TagRef: Decodable { let skillTagId: String }
+    struct AssetRef: Decodable { let assetId: String }
+    struct OrgRef: Decodable { let organizationId: String }
+    let id: String
+    let name: String
+    let sport: String
+    let durationMinutes: Int?
+    let description: String?
+    let coachingPoints: String?
+    let grouping: String?
+    let numGroups: Int?
+    let organizationId: String?
+    let ownerUserId: String?
+    let position: Int?
+    let isPrivate: Bool?
+    let copiedFromOwnerUserId: String?
+    let copiedFromOrganizationId: String?
+    let copiedFromCatalogId: String?
+    let drillTags: [TagRef]?
+    let activityLibraryEquipment: [AssetRef]?
+    let activityLibraryOrgShares: [OrgRef]?
+
+    static let select = "id,name,sport,duration_minutes,description,coaching_points,grouping,num_groups,organization_id,"
+        + "owner_user_id,position,is_private,copied_from_owner_user_id,copied_from_organization_id,copied_from_catalog_id,"
+        + "drill_tags(skill_tag_id),activity_library_equipment(asset_id),activity_library_org_shares(organization_id)"
+
+    var drill: Drill {
+        Drill(id: id, name: name, sport: sport, durationMinutes: durationMinutes, description: description,
+              coachingPoints: coachingPoints, grouping: grouping, numGroups: numGroups, organizationId: organizationId,
+              ownerUserId: ownerUserId, position: position ?? 0, isPrivate: isPrivate ?? false,
+              copiedFromOwnerUserId: copiedFromOwnerUserId, copiedFromOrganizationId: copiedFromOrganizationId,
+              copiedFromCatalogId: copiedFromCatalogId,
+              skillTagIds: (drillTags ?? []).map(\.skillTagId),
+              equipmentIds: (activityLibraryEquipment ?? []).map(\.assetId),
+              sharedOrgIds: (activityLibraryOrgShares ?? []).map(\.organizationId))
+    }
+}
+
+struct SkillTag: Codable, Identifiable, Hashable {
+    let id: String
+    let categoryId: String?
+    let name: String
+}
+
+struct SkillCategory: Codable, Identifiable, Hashable {
+    let id: String
+    let sport: String?
+    let name: String
+    let sortOrder: Int?
+}
+
+/// Names the library rows show: equipment, and who a copied drill came from.
+struct NamedRow: Codable, Hashable {
+    let id: String
+    let name: String?
+}
+
+struct CatalogRow: Codable, Hashable {
+    let id: String
+    let publisherName: String?
+}
+
+/// One drill's usage (get_drill_insight_summaries), for "Most used".
+struct DrillUsage: Codable, Hashable {
+    let libraryActivityId: String
+    let completedUsesTrailing12Months: Int?
+    let lastUsedAt: String?
+}
+
+struct Entitlement: Decodable {
+    let state: String?
+}
+
+/// get_team_goal_report, only what Suggested needs: each skill category's
+/// target and how far the team is from it.
+struct GoalReport: Decodable {
+    struct Skill: Decodable {
+        let skillCategoryId: String?
+        let targetPct: Double?
+        let actualPct: Double?
+        let plannedPct: Double?
+    }
+    struct Denominators: Decodable { let actualMinutesTotal: Double? }
+    let skills: [Skill]?
+    let denominators: Denominators?
+
+    /// Target minus where the team is (actual, or planned before any actual
+    /// history), never below zero; the website's categoryDeficits.
+    var deficits: [String: Double] {
+        let hasActual = (denominators?.actualMinutesTotal ?? 0) > 0
+        var out: [String: Double] = [:]
+        for s in skills ?? [] {
+            guard let id = s.skillCategoryId, let target = s.targetPct else { continue }
+            out[id] = max(0, target - ((hasActual ? s.actualPct : s.plannedPct) ?? 0))
+        }
+        return out
+    }
+}
+
+/// The coach's own drill library, saved with the snapshot.
+struct LibraryData: Codable {
+    var drills: [Drill] = []
+    var tags: [SkillTag] = []
+    var categories: [SkillCategory] = []
+    var equipment: [NamedRow] = []
+    var orgs: [NamedRow] = []
+    var coaches: [NamedRow] = []
+    var catalogs: [CatalogRow] = []
+    var usage: [String: Int] = [:]
+    /// get_my_entitlements feature keys that are not "full".
+    var lockedFeatures: Set<String> = []
 }
 
 /// Everything the tabs show, saved whole after each successful load.
@@ -115,6 +248,6 @@ struct Snapshot: Codable {
     var practices: [Practice] = []
     var activities: [ActivitySummary] = []
     var liveSessions: [LiveSessionSummary] = []
-    var drills: [Drill] = []
+    var library = LibraryData()
     var loadedAt: Date?
 }
