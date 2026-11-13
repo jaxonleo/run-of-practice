@@ -110,6 +110,8 @@ struct Drill: Codable, Identifiable, Hashable {
     var copiedFromOwnerUserId: String?
     var copiedFromOrganizationId: String?
     var copiedFromCatalogId: String?
+    /// Set on public-catalog drills (Explore), never on a coach's own.
+    var sourceCatalogId: String?
     var skillTagIds: [String] = []
     var equipmentIds: [String] = []
     var sharedOrgIds: [String] = []
@@ -144,12 +146,13 @@ struct DrillRow: Decodable {
     let copiedFromOwnerUserId: String?
     let copiedFromOrganizationId: String?
     let copiedFromCatalogId: String?
+    let sourceCatalogId: String?
     let drillTags: [TagRef]?
     let activityLibraryEquipment: [AssetRef]?
     let activityLibraryOrgShares: [OrgRef]?
 
     static let select = "id,name,sport,duration_minutes,description,coaching_points,grouping,num_groups,organization_id,"
-        + "owner_user_id,position,is_private,copied_from_owner_user_id,copied_from_organization_id,copied_from_catalog_id,"
+        + "owner_user_id,position,is_private,copied_from_owner_user_id,copied_from_organization_id,copied_from_catalog_id,source_catalog_id,"
         + "drill_tags(skill_tag_id),activity_library_equipment(asset_id),activity_library_org_shares(organization_id)"
 
     var drill: Drill {
@@ -157,7 +160,7 @@ struct DrillRow: Decodable {
               coachingPoints: coachingPoints, grouping: grouping, numGroups: numGroups, organizationId: organizationId,
               ownerUserId: ownerUserId, position: position ?? 0, isPrivate: isPrivate ?? false,
               copiedFromOwnerUserId: copiedFromOwnerUserId, copiedFromOrganizationId: copiedFromOrganizationId,
-              copiedFromCatalogId: copiedFromCatalogId,
+              copiedFromCatalogId: copiedFromCatalogId, sourceCatalogId: sourceCatalogId,
               skillTagIds: (drillTags ?? []).map(\.skillTagId),
               equipmentIds: (activityLibraryEquipment ?? []).map(\.assetId),
               sharedOrgIds: (activityLibraryOrgShares ?? []).map(\.organizationId))
@@ -168,6 +171,22 @@ struct SkillTag: Codable, Identifiable, Hashable {
     let id: String
     let categoryId: String?
     let name: String
+    var scope: String?
+    var ownerUserId: String?
+}
+
+/// An assets row: team equipment or player gear.
+struct Asset: Codable, Identifiable, Hashable {
+    let id: String
+    let name: String
+    let type: String          // team_equipment | player_gear
+    let sport: String?
+    let ownerUserId: String?
+    let organizationId: String?
+    let acquired: Bool?
+
+    static let select = "id,name,type,sport,owner_user_id,organization_id,acquired"
+    var isGear: Bool { type == "player_gear" }
 }
 
 struct SkillCategory: Codable, Identifiable, Hashable {
@@ -230,8 +249,12 @@ struct LibraryData: Codable {
     var drills: [Drill] = []
     var tags: [SkillTag] = []
     var categories: [SkillCategory] = []
-    var equipment: [NamedRow] = []
+    /// My own equipment, plus anything my drills point at.
+    var assets: [Asset] = []
+    /// Org names for "From …" labels and sharing.
     var orgs: [NamedRow] = []
+    /// Organizations I'm on staff of (drills can be shared into them).
+    var myOrgs: [NamedRow] = []
     var coaches: [NamedRow] = []
     var catalogs: [CatalogRow] = []
     var usage: [String: Int] = [:]

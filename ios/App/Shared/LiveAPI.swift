@@ -39,6 +39,14 @@ final class LiveAPI {
         return try await send(request)
     }
 
+    /// An RPC whose result isn't needed (void functions answer with no body).
+    func call(_ name: String, _ params: [String: Any]) async throws {
+        var request = URLRequest(url: baseURL.appendingPathComponent("rest/v1/rpc/\(name)"))
+        request.httpMethod = "POST"
+        request.httpBody = try JSONSerialization.data(withJSONObject: params)
+        _ = try await sendRaw(request)
+    }
+
     // POST one row or several, returning what was inserted.
     func insert<T: Decodable>(_ table: String, _ rows: Any, select: String = "*") async throws -> T {
         var components = URLComponents(url: baseURL.appendingPathComponent("rest/v1/\(table)"), resolvingAgainstBaseURL: false)!
@@ -61,7 +69,31 @@ final class LiveAPI {
         return try await send(request)
     }
 
+    /// PATCH without reading anything back.
+    func patch(_ table: String, filter: [String: String], values: [String: Any]) async throws {
+        var components = URLComponents(url: baseURL.appendingPathComponent("rest/v1/\(table)"), resolvingAgainstBaseURL: false)!
+        components.queryItems = filter.map { URLQueryItem(name: $0.key, value: $0.value) }
+        var request = URLRequest(url: components.url!)
+        request.httpMethod = "PATCH"
+        request.setValue("return=minimal", forHTTPHeaderField: "Prefer")
+        request.httpBody = try JSONSerialization.data(withJSONObject: values)
+        _ = try await sendRaw(request)
+    }
+
+    /// POST rows without reading anything back.
+    func insertRows(_ table: String, _ rows: Any) async throws {
+        var request = URLRequest(url: baseURL.appendingPathComponent("rest/v1/\(table)"))
+        request.httpMethod = "POST"
+        request.setValue("return=minimal", forHTTPHeaderField: "Prefer")
+        request.httpBody = try JSONSerialization.data(withJSONObject: rows)
+        _ = try await sendRaw(request)
+    }
+
     private func send<T: Decodable>(_ base: URLRequest) async throws -> T {
+        try Self.decoder.decode(T.self, from: try await sendRaw(base))
+    }
+
+    private func sendRaw(_ base: URLRequest) async throws -> Data {
         var request = base
         request.timeoutInterval = 10
         request.setValue(anonKey, forHTTPHeaderField: "apikey")
@@ -73,7 +105,7 @@ final class LiveAPI {
             let body = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
             throw Failure(message: (body?["message"] as? String) ?? "Request failed (\(status))")
         }
-        return try Self.decoder.decode(T.self, from: data)
+        return data
     }
 }
 

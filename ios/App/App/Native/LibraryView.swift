@@ -1,10 +1,31 @@
 import SwiftUI
 
-// Library: My Drills, as on the website's Library > Drills > My Drills.
-// Grouped by sport; sorted by custom order, most used, alphabetical or
-// suggested (against one team's goal gaps), or grouped by skill category;
-// filtered by skill tag and by where a copied drill came from; searchable.
-// Read-only (no editing or drag-to-reorder) until planning, phase 4.
+// Library, as on the website: My Drills, Explore, Templates, Benchmarks.
+// My Drills is grouped by sport; sorted by custom order, most used,
+// alphabetical or suggested (against one team's goal gaps), or grouped by
+// skill category; filtered by skill tag and by where a copied drill came
+// from; searchable. In Custom order a drill is long-pressed and dragged to
+// reorder within its sport.
+
+enum LibraryTab: String, CaseIterable {
+    case drills, explore, templates, benchmarks
+    var label: String {
+        switch self {
+        case .drills: return "My Drills"
+        case .explore: return "Explore"
+        case .templates: return "Templates"
+        case .benchmarks: return "Benchmarks"
+        }
+    }
+    var searchPrompt: String {
+        switch self {
+        case .drills: return "Search my drills"
+        case .explore: return "Search drills"
+        case .templates: return "Search templates"
+        case .benchmarks: return "Search benchmarks"
+        }
+    }
+}
 
 enum LibrarySort: String, CaseIterable {
     case custom, frequency, alpha, suggested, byskill
@@ -24,6 +45,17 @@ struct LibraryView: View {
     @ObservedObject var store: AppStore
     @AppStorage("library.sort") private var sortRaw = LibrarySort.custom.rawValue
     @AppStorage("library.suggestedTeam") private var suggestedTeamId = ""
+    @AppStorage("library.tab") private var tabRaw = LibraryTab.drills.rawValue
+    @StateObject private var explore = ExploreModel()
+    @StateObject private var templates = TemplatesModel()
+    @StateObject private var benchmarks = BenchmarksModel()
+    @State private var addingDrill = false
+    @State private var reordering = false
+    @State private var drillLimitReached = false
+    /// Drag-to-reorder: the drill being dragged, and each sport's order
+    /// while a drag is under way (until the saved positions come back).
+    @State private var dragging: String?
+    @State private var liveOrder: [String: [String]] = [:]
     @State private var query = ""
     @State private var tagFilter: Set<String> = []
     @State private var publisherFilter: Set<String> = []
@@ -35,6 +67,8 @@ struct LibraryView: View {
 
     private var lib: LibraryData { store.data.library }
     private var sort: LibrarySort { LibrarySort(rawValue: sortRaw) ?? .custom }
+    private var tab: LibraryTab { LibraryTab(rawValue: tabRaw) ?? .drills }
+    private var canDrag: Bool { sort == .custom && filterCount == 0 && query.trimmingCharacters(in: .whitespaces).isEmpty }
     private var suggestedLocked: Bool { lib.lockedFeatures.contains("library.suggested_sort") }
     private var teams: [Team] { store.data.teams }
     private var suggestedTeam: Team? { teams.first { $0.id == suggestedTeamId } ?? teams.first }
@@ -137,10 +171,70 @@ struct LibraryView: View {
     // MARK: Body
 
     var body: some View {
+        VStack(spacing: 0) {
+            Picker("Library", selection: $tabRaw) {
+                ForEach(LibraryTab.allCases, id: \.self) { Text($0.label).tag($0.rawValue) }
+            }
+            .pickerStyle(.segmented)
+            .padding(.horizontal, 16).padding(.top, 4).padding(.bottom, 6)
+            switch tab {
+            case .drills: drillsTab
+            case .explore: ExploreView(store: store, model: explore, query: query)
+            case .templates: TemplatesView(store: store, model: templates, query: query)
+            case .benchmarks: BenchmarksView(store: store, model: benchmarks, query: query)
+            }
+        }
+        .background(ROP.canvas)
+        .navigationTitle("Library")
+        .navigationBarTitleDisplayMode(.inline)
+        .searchable(text: $query, prompt: tab.searchPrompt)
+        .navigationDestination(for: Drill.self) { DrillDetailView(drill: $0, store: store, benchmarks: benchmarks) }
+        .navigationDestination(for: TemplateRoute.self) { r in
+            TemplateDetailView(store: store, templateId: r.id) { Task { await templates.load(store) } }
+        }
+        .navigationDestination(for: BenchmarkRoute.self) { BenchmarkDetailView(store: store, model: benchmarks, benchmarkId: $0.id) }
+        .toolbar {
+            if tab == .drills {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { startAdd() } label: { Image(systemName: "plus") }.accessibilityLabel("Add drill")
+                }
+            }
+        }
+        .sheet(isPresented: $addingDrill) { DrillEditor(store: store, drill: nil, sport: sports.first) }
+        .sheet(isPresented: $reordering) {
+            ReorderDrillsSheet(store: store, groups: Dictionary(grouping: lib.drills, by: \.sport)
+                .mapValues { sorted($0) }.sorted { $0.key < $1.key }.map { (sport: $0.key, drills: $0.value) })
+        }
+        .onChange(of: tabRaw) { _, _ in query = "" }
+    }
+
+    private func startAdd() {
+        Task {
+            drillLimitReached = !(await store.canCreatePersonalDrill())
+            if !drillLimitReached { addingDrill = true }
+        }
+    }
+
+    private var drillsTab: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 8, pinnedViews: []) {
                 OfflineBanner(store: store)
                 controls
+                if drillLimitReached {
+                    Card {
+                        Text("Your plan's drill limit is reached, so a new drill can't be added.")
+                            .font(.barlow(15)).foregroundStyle(ROP.inkSoft)
+                    }
+                }
+                if canDrag && !lib.drills.isEmpty {
+                    HStack {
+                        Text("Long-press a drill and drag to reorder.").font(.barlow(13)).foregroundStyle(ROP.textDim)
+                        Spacer()
+                        Button { reordering = true } label: {
+                            Label("Reorder", systemImage: "arrow.up.arrow.down").font(.condensed(15, .bold))
+                        }
+                    }
+                }
                 if showSuggestedLocked && suggestedLocked {
                     Card {
                         SectionLabel("Suggested", color: ROP.fieldAccent)
@@ -156,7 +250,7 @@ struct LibraryView: View {
                     Card {
                         EmptyState(icon: "books.vertical",
                                    title: lib.drills.isEmpty ? "No drills yet" : "No matches",
-                                   message: lib.drills.isEmpty ? "Drills you add on the website show up here."
+                                   message: lib.drills.isEmpty ? "Tap + to add a drill, or copy one from Explore."
                                        : !query.isEmpty ? "No drills match \"\(query)\"." : "No drills match the selected filters.")
                     }
                 }
@@ -164,10 +258,8 @@ struct LibraryView: View {
             }
             .padding(16)
         }
-        .background(ROP.canvas)
-        .navigationTitle("Library")
-        .searchable(text: $query, prompt: "Search my drills")
-        .navigationDestination(for: Drill.self) { DrillDetailView(drill: $0, store: store) }
+        // A drop outside any row still saves the order dragged so far.
+        .onDrop(of: [.text], isTargeted: nil) { _ in commitDrag(); return true }
         .refreshable { await store.refresh() }
         .sheet(isPresented: $showFilter) {
             LibraryFilterSheet(tags: availableTags, tagCounts: tagCounts, publishers: availablePublishers,
@@ -262,9 +354,43 @@ struct LibraryView: View {
                         ForEach(g.drills.map { (key: "\(key)|\($0.id)", drill: $0) }, id: \.key) { row($0.drill) }
                     }
                 }
+            } else if canDrag {
+                let ordered = order(sport, drills)
+                ForEach(ordered) { d in
+                    row(d)
+                        .opacity(dragging == d.id ? 0.4 : 1)
+                        .onDrag {
+                            dragging = d.id
+                            liveOrder[sport] = ordered.map(\.id)
+                            return NSItemProvider(object: d.id as NSString)
+                        }
+                        .onDrop(of: [.text], delegate: DrillDropDelegate(target: d.id, sport: sport, order: $liveOrder,
+                                                                          dragging: $dragging, commit: commitDrag))
+                }
             } else {
                 ForEach(sorted(drills)) { d in row(d) }
             }
+        }
+    }
+
+    /// Custom order, or the order mid-drag.
+    private func order(_ sport: String, _ drills: [Drill]) -> [Drill] {
+        let base = sorted(drills)
+        guard let ids = liveOrder[sport] else { return base }
+        let byId = Dictionary(base.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let known = ids.compactMap { byId[$0] }
+        return known + base.filter { !ids.contains($0.id) }
+    }
+
+    private func commitDrag() {
+        guard let id = dragging, let sport = lib.drills.first(where: { $0.id == id })?.sport else { dragging = nil; return }
+        dragging = nil
+        guard let ids = liveOrder[sport] else { return }
+        let before = sorted(lib.drills.filter { $0.sport == sport }).map(\.id)
+        guard ids != before else { liveOrder[sport] = nil; return }
+        Task {
+            await store.reorderDrills(ids)
+            liveOrder[sport] = nil
         }
     }
 
@@ -531,10 +657,41 @@ struct LibraryFilterSheet: View {
     }
 }
 
-struct DrillDetailView: View {
-    let drill: Drill
-    @ObservedObject var store: AppStore
+struct DrillDropDelegate: DropDelegate {
+    let target: String
+    let sport: String
+    @Binding var order: [String: [String]]
+    @Binding var dragging: String?
+    let commit: () -> Void
 
+    func dropEntered(info: DropInfo) {
+        guard let d = dragging, d != target, var list = order[sport],
+              let from = list.firstIndex(of: d), let to = list.firstIndex(of: target) else { return }
+        withAnimation(.easeInOut(duration: 0.15)) {
+            list.move(fromOffsets: IndexSet(integer: from), toOffset: to > from ? to + 1 : to)
+            order[sport] = list
+        }
+    }
+    func dropUpdated(info: DropInfo) -> DropProposal? { DropProposal(operation: .move) }
+    func performDrop(info: DropInfo) -> Bool { commit(); return true }
+}
+
+struct DrillDetailView: View {
+    private let initial: Drill
+    @ObservedObject var store: AppStore
+    @ObservedObject var benchmarks: BenchmarksModel
+    @State private var editing = false
+    @State private var benchmarkFrom: BenchmarkEditorMode?
+    @Environment(\.dismiss) private var dismiss
+
+    init(drill: Drill, store: AppStore, benchmarks: BenchmarksModel) {
+        self.initial = drill
+        self.store = store
+        self.benchmarks = benchmarks
+    }
+
+    /// The drill as it is now (after an edit), not as it was opened.
+    private var drill: Drill { lib.drills.first { $0.id == initial.id } ?? initial }
     private var lib: LibraryData { store.data.library }
 
     private var grouping: String? {
@@ -557,7 +714,7 @@ struct DrillDetailView: View {
         .map { (name: $0.name, tags: $0.tags) }
     }
 
-    private var equipment: [String] { drill.equipmentIds.compactMap { id in lib.equipment.first { $0.id == id }?.name } }
+    private var equipment: [String] { drill.equipmentIds.compactMap { id in lib.assets.first { $0.id == id }?.name } }
 
     private var from: String? {
         if let id = drill.copiedFromCatalogId { return lib.catalogs.first { $0.id == id }?.publisherName ?? "Public Library" }
@@ -623,5 +780,68 @@ struct DrillDetailView: View {
         }
         .background(ROP.canvas)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Button { editing = true } label: { Label("Edit drill", systemImage: "pencil") }
+                    if !lib.lockedFeatures.contains("benchmarks.access") {
+                        Button { benchmarkFrom = .fromDrill(drill) } label: { Label("Create benchmark from drill", systemImage: "stopwatch") }
+                    }
+                } label: { Text("Edit") }
+            }
+        }
+        .sheet(isPresented: $editing) { DrillEditor(store: store, drill: drill, onDeleted: { dismiss() }) }
+        .sheet(item: $benchmarkFrom) { mode in BenchmarkEditor(store: store, mode: mode) { Task { await benchmarks.load(store) } } }
+    }
+}
+
+/// Custom order with drag handles, one sport at a time on the page.
+struct ReorderDrillsSheet: View {
+    @ObservedObject var store: AppStore
+    @State var groups: [(sport: String, drills: [Drill])]
+    @State private var changed: Set<String> = []
+    @State private var saving = false
+    @Environment(\.dismiss) private var dismiss
+
+    init(store: AppStore, groups: [(sport: String, drills: [Drill])]) {
+        self.store = store
+        _groups = State(initialValue: groups)
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                ForEach(groups.indices, id: \.self) { i in
+                    Section(groups[i].sport) {
+                        ForEach(groups[i].drills) { d in
+                            Text(d.name).font(.condensed(18, .bold)).foregroundStyle(ROP.ink)
+                        }
+                        .onMove { from, to in
+                            groups[i].drills.move(fromOffsets: from, toOffset: to)
+                            changed.insert(groups[i].sport)
+                        }
+                    }
+                }
+            }
+            .environment(\.editMode, .constant(.active))
+            .navigationTitle("Reorder drills")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    if saving { ProgressView() } else { Button("Done") { save() }.fontWeight(.semibold) }
+                }
+            }
+        }
+        .interactiveDismissDisabled(saving)
+    }
+
+    private func save() {
+        guard !changed.isEmpty else { dismiss(); return }
+        saving = true
+        Task {
+            for g in groups where changed.contains(g.sport) { await store.reorderDrills(g.drills.map(\.id)) }
+            dismiss()
+        }
     }
 }

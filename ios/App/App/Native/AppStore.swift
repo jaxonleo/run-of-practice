@@ -85,14 +85,20 @@ final class AppStore: ObservableObject {
             let ids = lib.drills.map(\.id)
             func inList(_ values: [String]) -> String { "in.(\(Array(Set(values)).joined(separator: ",")))" }
 
-            async let tags: [SkillTag] = api.select("skill_tags", ["select": "id,category_id,name", "archived_at": "is.null"])
+            async let tags: [SkillTag] = api.select("skill_tags", [
+                "select": "id,category_id,name,scope,owner_user_id", "archived_at": "is.null"])
             async let cats: [SkillCategory] = api.select("skill_categories", [
                 "select": "id,sport,name,sort_order", "archived_at": "is.null"])
             let assetIds = lib.drills.flatMap(\.equipmentIds)
             let orgIds = lib.drills.compactMap(\.copiedFromOrganizationId) + lib.drills.flatMap(\.sharedOrgIds)
             let coachIds = lib.drills.compactMap(\.copiedFromOwnerUserId)
             let catalogIds = lib.drills.compactMap(\.copiedFromCatalogId)
-            async let equipment: [NamedRow] = assetIds.isEmpty ? [] : api.select("assets", ["select": "id,name", "id": inList(assetIds)])
+            async let ownAssets: [Asset] = api.select("assets", [
+                "select": Asset.select, "archived_at": "is.null", "owner_user_id": "eq.\(userId)", "order": "name"])
+            async let linkedAssets: [Asset] = assetIds.isEmpty ? [] : api.select("assets", ["select": Asset.select, "id": inList(assetIds)])
+            struct StaffOrg: Decodable { let organizations: NamedRow? }
+            async let staffOrgs: [StaffOrg] = api.select("org_staff", [
+                "select": "organizations(id,name)", "user_id": "eq.\(userId)", "archived_at": "is.null"])
             async let orgs: [NamedRow] = orgIds.isEmpty ? [] : api.select("organizations", ["select": "id,name", "id": inList(orgIds)])
             async let coaches: [Profile] = coachIds.isEmpty ? [] : api.select("profiles", [
                 "select": "id,email,first_name,last_name", "id": inList(coachIds)])
@@ -103,7 +109,10 @@ final class AppStore: ObservableObject {
 
             lib.tags = try await tags
             lib.categories = try await cats
-            lib.equipment = (try? await equipment) ?? []
+            var assets = (try? await ownAssets) ?? []
+            for a in (try? await linkedAssets) ?? [] where !assets.contains(where: { $0.id == a.id }) { assets.append(a) }
+            lib.assets = assets
+            lib.myOrgs = ((try? await staffOrgs) ?? []).compactMap(\.organizations)
             lib.orgs = (try? await orgs) ?? []
             lib.coaches = ((try? await coaches) ?? []).map { NamedRow(id: $0.id, name: $0.needsName ? nil : $0.displayName) }
             lib.catalogs = (try? await catalogs) ?? []
@@ -118,6 +127,13 @@ final class AppStore: ObservableObject {
             #endif
             return nil
         }
+    }
+
+    /// Reload just the library after a change made here.
+    func refreshLibrary() async {
+        guard let api = try? await api(), let lib = await loadLibrary(api) else { return }
+        data.library = lib
+        Self.writeCache(data, userId: userId)
     }
 
     /// The library's Suggested sort ranks against one team's goals.

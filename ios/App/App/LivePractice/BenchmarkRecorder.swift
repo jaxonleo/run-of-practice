@@ -279,9 +279,11 @@ enum BenchmarkMath {
 final class BenchmarkRecorderModel: ObservableObject {
     let target: BenchmarkTarget
     let teamId: String
-    let practiceId: String
+    let practiceId: String?
     let practiceActivityId: String?
-    let sessionId: String
+    let sessionId: String?
+    /// Standalone (Measure Again): the assessment is already resolved.
+    private let presetAssessmentId: String?
 
     @Published private(set) var payload: BenchmarkPayload?
     @Published private(set) var loading = true
@@ -302,7 +304,9 @@ final class BenchmarkRecorderModel: ObservableObject {
     private var reservedId: String?
     private var unsent: [Int: (payload: [String: Any], expected: Int?)] = [:]
 
-    init(target: BenchmarkTarget, teamId: String, practiceId: String, practiceActivityId: String?, sessionId: String) {
+    init(target: BenchmarkTarget, teamId: String, practiceId: String?, practiceActivityId: String?, sessionId: String?,
+         assessmentId: String? = nil) {
+        self.presetAssessmentId = assessmentId
         self.target = target
         self.teamId = teamId
         self.practiceId = practiceId
@@ -349,14 +353,21 @@ final class BenchmarkRecorderModel: ObservableObject {
 
     private func resolve() async {
         loading = true
+        if let preset = presetAssessmentId {
+            assessmentId = preset
+            await refresh()
+            if payload == nil { fatal = "Couldn't open this assessment." } else { reserveCurrent() }
+            loading = false
+            return
+        }
         do {
             let r: ResolveResult = try await api().rpc("resolve_benchmark_assessment", [
                 "p_team_id": teamId, "p_benchmark_id": target.benchmarkId,
                 "p_version_id": target.versionId ?? NSNull(), "p_occurrence_key": target.occurrenceKey,
-                "p_practice_id": practiceId,
+                "p_practice_id": practiceId ?? NSNull(),
                 "p_practice_activity_id": target.stationId == nil ? (practiceActivityId ?? NSNull()) : NSNull(),
                 "p_station_id": target.stationId ?? NSNull(),
-                "p_live_session_id": sessionId, "p_label": NSNull(),
+                "p_live_session_id": sessionId ?? NSNull(), "p_label": NSNull(),
                 "p_measured_at": ISO8601DateFormatter().string(from: Date()), "p_measured_local_date": NSNull(),
                 "p_timezone": NSNull(), "p_join_assessment_id": NSNull(), "p_standalone": false,
             ])
@@ -570,13 +581,10 @@ private extension Array {
 
 // MARK: - Sheet
 
+/// The live screen's recorder: late arrivals come from today's attendance.
 struct BenchmarkSheet: View {
     @ObservedObject var store: LiveStore
     @StateObject private var model: BenchmarkRecorderModel
-    @Environment(\.dismiss) private var dismiss
-    @FocusState private var focused: Int?
-    @State private var picking = false
-    @State private var confirmTakeOver = false
 
     init(store: LiveStore, target: BenchmarkTarget, teamId: String) {
         self.store = store
@@ -584,6 +592,26 @@ struct BenchmarkSheet: View {
             target: target, teamId: teamId, practiceId: store.practiceId,
             practiceActivityId: store.current?.id, sessionId: store.sessionId))
     }
+
+    var body: some View {
+        BenchmarkRecorderView(model: model,
+                              candidates: store.roster.filter { store.status(of: $0) == "present" },
+                              playerName: { store.playerName($0) },
+                              onLocked: { store.benchmarksLocked = true })
+    }
+}
+
+/// The recorder itself, live or standalone.
+struct BenchmarkRecorderView: View {
+    @ObservedObject var model: BenchmarkRecorderModel
+    /// Players who could be added (here today, or on the team when standalone).
+    let candidates: [String]
+    let playerName: (String) -> String
+    var onLocked: () -> Void = {}
+    @Environment(\.dismiss) private var dismiss
+    @FocusState private var focused: Int?
+    @State private var picking = false
+    @State private var confirmTakeOver = false
 
     var body: some View {
         NavigationStack {
@@ -615,7 +643,7 @@ struct BenchmarkSheet: View {
         .onDisappear {
             if let f = focused { model.commit(f) }
             model.stop()
-            if model.locked { store.benchmarksLocked = true }
+            if model.locked { onLocked() }
         }
         .onChange(of: focused) { old, _ in if let old { model.commit(old) } }
         .sheet(isPresented: $picking) { picker }
@@ -676,13 +704,13 @@ struct BenchmarkSheet: View {
     /// Present today, but not on the assessment (arrived after it started).
     @ViewBuilder private var lateArrivals: some View {
         let onIt = Set((model.payload?.participants ?? []).compactMap(\.playerId))
-        let missing = model.isTeam ? [] : store.roster.filter { store.status(of: $0) == "present" && !onIt.contains($0) }
+        let missing = model.isTeam ? [] : candidates.filter { !onIt.contains($0) }
         if !missing.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
                 Text("HERE BUT NOT ON THIS BENCHMARK").font(.system(size: 11, weight: .heavy)).tracking(1.3).foregroundColor(Palette.caution)
                 ForEach(missing, id: \.self) { id in
                     HStack {
-                        Text(store.playerName(id)).font(.system(size: 16, weight: .medium)).foregroundColor(.white)
+                        Text(playerName(id)).font(.system(size: 16, weight: .medium)).foregroundColor(.white)
                         Spacer()
                         Button(model.adding == id ? "Adding…" : "Add") { model.add(playerId: id) }
                             .buttonStyle(.bordered).tint(Palette.accent).disabled(model.adding != nil)
