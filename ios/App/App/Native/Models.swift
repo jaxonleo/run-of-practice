@@ -47,6 +47,7 @@ struct StaffMember: Codable, Identifiable, Hashable {
     let firstName: String?
     let lastName: String?
     let role: String?
+    var canBuildPractices: Bool? = nil
 
     var name: String { [firstName, lastName].compactMap { $0 }.joined(separator: " ").trimmingCharacters(in: .whitespaces) }
     // Same labels as ROLE_LABELS in constants.js.

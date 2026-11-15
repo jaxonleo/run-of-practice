@@ -7,6 +7,7 @@ struct ScheduleView: View {
     @ObservedObject var live: LivePresenter
     @State private var teamFilter: String?
     @State private var showPast = false
+    @State private var builder: BuilderRoute?
 
     private var practices: [Practice] {
         (showPast ? store.past : store.upcoming).filter { teamFilter == nil || $0.teamId == teamFilter }
@@ -39,6 +40,14 @@ struct ScheduleView: View {
         }
         .background(ROP.canvas)
         .navigationTitle("Schedule")
+        .toolbar {
+            if store.data.teams.contains(where: { store.canPlan(teamId: $0.id) }) {
+                ToolbarItem(placement: .primaryAction) {
+                    Button { builder = BuilderRoute(teamId: teamFilter) } label: { Label("New practice", systemImage: "plus") }
+                }
+            }
+        }
+        .fullScreenCover(item: $builder) { BuilderView(store: store, route: $0) }
         .navigationDestination(for: Practice.self) { PracticeDetailView(store: store, live: live, practice: $0) }
         .refreshable { await store.refresh() }
     }
@@ -93,6 +102,7 @@ struct PracticeDetailView: View {
     @State private var loadFailed = false
     @State private var opening = false
     @State private var startError: String?
+    @State private var builder: BuilderRoute?
 
     var body: some View {
         let team = store.team(practice.teamId)
@@ -160,6 +170,14 @@ struct PracticeDetailView: View {
         .background(ROP.canvas)
         .navigationTitle(PracticeFormat.title(practice))
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if !practice.isCompleted, store.canPlan(teamId: practice.teamId) {
+                ToolbarItem(placement: .primaryAction) {
+                    Button(plan?.isEmpty == false ? "Edit" : "Plan") { builder = BuilderRoute(practiceId: practice.id) }
+                }
+            }
+        }
+        .fullScreenCover(item: $builder, onDismiss: { Task { await loadPlan() } }) { BuilderView(store: store, route: $0) }
         .task { await loadPlan() }
         .refreshable { await loadPlan() }
         .alert("Couldn't start the practice", isPresented: Binding(get: { startError != nil }, set: { if !$0 { startError = nil } })) {

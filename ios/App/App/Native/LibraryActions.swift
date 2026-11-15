@@ -246,6 +246,9 @@ struct PracticeTemplate: Decodable, Identifiable, Hashable {
         let position: Int?
     }
     struct Block: Decodable, Hashable {
+        var rotate: Bool?
+        var stationDurationSeconds: Int?
+        var transitionDurationSeconds: Int?
         let templateStations: [Station]?
     }
     struct Activity: Decodable, Identifiable, Hashable {
@@ -256,6 +259,8 @@ struct PracticeTemplate: Decodable, Identifiable, Hashable {
         let durationMinutes: Int?
         let libraryActivityId: String?
         let archivedAt: String?
+        var description: String?
+        var coachingPoints: String?
         let templateStationBlocks: [Block]?
 
         var stations: [Station] {
@@ -287,7 +292,8 @@ struct PracticeTemplate: Decodable, Identifiable, Hashable {
     var minutes: Int { activities.reduce(0) { $0 + ($1.durationMinutes ?? 0) } }
 
     static let select = "id,name,sport,created_at,updated_at,template_activities(id,position,type,name,duration_minutes,"
-        + "library_activity_id,archived_at,template_station_blocks(template_stations(name,library_activity_id,archived_at,position)))"
+        + "library_activity_id,archived_at,description,coaching_points,"
+        + "template_station_blocks(rotate,station_duration_seconds,transition_duration_seconds,template_stations(name,library_activity_id,archived_at,position)))"
 }
 
 extension AppStore {

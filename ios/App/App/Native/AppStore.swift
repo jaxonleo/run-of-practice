@@ -165,6 +165,13 @@ final class AppStore: ObservableObject {
             isLoading = false
             if refreshQueued { refreshQueued = false; Task { await refresh() } }
         }
+        // Run the load in its own task: callers like pull-to-refresh or a
+        // view's .task can be cancelled mid-load (the view went away, the
+        // gesture ended), and that must not abort the load or read as offline.
+        await Task { await load() }.value
+    }
+
+    private func load() async {
         do {
             let api = try await api()
             let notArchived = ["archived_at": "is.null"]
@@ -174,7 +181,7 @@ final class AppStore: ObservableObject {
             async let players: [Player] = api.select("players", notArchived.merging([
                 "select": "id,team_id,first_name,last_name,jersey_number,positions"]) { $1 })
             async let staff: [StaffMember] = api.select("team_staff", notArchived.merging([
-                "select": "id,team_id,user_id,first_name,last_name,role"]) { $1 })
+                "select": "id,team_id,user_id,first_name,last_name,role,can_build_practices"]) { $1 })
             async let practices: [Practice] = api.select("practices", notArchived.merging([
                 "select": "id,team_id,name,status,scheduled_at,scheduled_duration_minutes,location_name_snapshot"]) { $1 })
             async let live: [LiveSessionSummary] = api.select("practice_live_sessions", [
@@ -194,8 +201,11 @@ final class AppStore: ObservableObject {
             next.library = await library ?? data.library
 
             // Activity counts for upcoming practices only ("planned" or not).
-            let startOfToday = Calendar.current.startOfDay(for: Date())
-            let upcomingIds = next.practices.filter { ($0.date ?? .distantPast) >= startOfToday }.map(\.id)
+            // From the start of this week, so This Week can mark past days planned.
+            let cal = Calendar.current
+            let startOfToday = cal.startOfDay(for: Date())
+            let startOfWeek = cal.date(byAdding: .day, value: -(cal.component(.weekday, from: startOfToday) - 1), to: startOfToday) ?? startOfToday
+            let upcomingIds = next.practices.filter { ($0.date ?? .distantPast) >= startOfWeek }.map(\.id)
             if !upcomingIds.isEmpty {
                 next.activities = (try? await api.select("practice_activities", [
                     "select": "practice_id,type,duration_minutes", "archived_at": "is.null",
@@ -210,6 +220,8 @@ final class AppStore: ObservableObject {
             #if DEBUG
             print("AppStore.refresh failed:", error)
             #endif
+            // A cancelled request isn't a lost connection.
+            if error is CancellationError || (error as? URLError)?.code == .cancelled { return }
             offline = true
             if data.loadedAt == nil { errorMessage = "Couldn't load your teams. Check your connection and pull to refresh." }
         }
