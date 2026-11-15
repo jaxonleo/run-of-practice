@@ -93,6 +93,7 @@ struct HomeView: View {
     @State private var openPractice: Practice?
     @State private var glanceDay: Date?
     @State private var builder: BuilderRoute?
+    @State private var markingOut = false
 
     var body: some View {
         let agenda = Array(store.upcomingNotLive.prefix(4))
@@ -147,10 +148,16 @@ struct HomeView: View {
                         }
                     }
                 }
-                if store.data.teams.contains(where: { store.canPlan(teamId: $0.id) }) {
-                    Button { builder = BuilderRoute() } label: { Label("Practice", systemImage: "plus") }
-                        .buttonStyle(.ropOutline)
-                        .padding(.top, 6)
+                if !store.data.teams.isEmpty {
+                    HStack(spacing: 8) {
+                        if store.data.teams.contains(where: { store.canPlan(teamId: $0.id) }) {
+                            Button { builder = BuilderRoute() } label: { Label("Practice", systemImage: "plus") }
+                                .buttonStyle(.ropOutline)
+                        }
+                        Button("Player Out") { markingOut = true }
+                            .buttonStyle(ROPButtonStyle(kind: .ghost))
+                    }
+                    .padding(.top, 6)
                 }
                 if let error = store.errorMessage, store.data.loadedAt == nil {
                     Card { EmptyState(icon: "wifi.exclamationmark", title: "Can't load", message: error) }
@@ -171,11 +178,28 @@ struct HomeView: View {
             .presentationDetents([.medium, .large])
         }
         .fullScreenCover(item: $builder) { BuilderView(store: store, route: $0) }
+        .sheet(isPresented: $markingOut) {
+            AbsencePicker(store: store, mode: .forPlayer(nil)) { Task { await model.load(store, next: store.upcomingNotLive.first) } }
+        }
         .refreshable {
             await store.refresh()
             await model.load(store, next: store.upcomingNotLive.first)
         }
         .task(id: store.data.loadedAt) { await model.load(store, next: store.upcomingNotLive.first) }
+        .onReceive(PushRouter.shared.$pending.compactMap { $0 }) { route in
+            switch route {
+            case .practice(let id):
+                PushRouter.shared.pending = nil
+                Task {
+                    if store.data.practices.first(where: { $0.id == id }) == nil { await store.refresh() }
+                    if let p = store.data.practices.first(where: { $0.id == id }) { openPractice = p }
+                }
+            case .plan(let id):
+                PushRouter.shared.pending = nil
+                builder = BuilderRoute(practiceId: id)
+            default: break
+            }
+        }
         .overlay { if store.data.loadedAt == nil && store.isLoading { ProgressView() } }
     }
 
@@ -525,7 +549,7 @@ struct PracticeRow: View {
                     .padding(.horizontal, 8).padding(.vertical, 3).background(ROP.buttonFill, in: Capsule())
             } else if practice.isCompleted {
                 Image(systemName: "checkmark.circle").foregroundStyle(ROP.textDim).accessibilityLabel("Completed")
-            } else if showPlanStatus && !planned {
+            } else if showPlanStatus && !planned && !practice.isCancelled {
                 Image(systemName: "exclamationmark.circle.fill").foregroundStyle(ROP.caution).accessibilityLabel("Not planned yet")
             }
             Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(ROP.textDim)
@@ -542,7 +566,7 @@ struct PracticeRow: View {
         else { parts.append("No date") }
         if let place = practice.locationNameSnapshot, !place.isEmpty { parts.append(place) }
         if practice.status == "cancelled" { parts.append("Cancelled") }
-        else if showPlanStatus && !planned && !practice.isCompleted { parts.append("Needs plan") }
+        else if showPlanStatus && !planned && !practice.isCompleted && !practice.isCancelled { parts.append("Needs plan") }
         if out > 0 { parts.append("\(out) out") }
         return parts.joined(separator: " · ")
     }

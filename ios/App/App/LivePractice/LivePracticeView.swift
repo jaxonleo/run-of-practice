@@ -280,6 +280,12 @@ struct LivePracticeView: View {
             if let c = cur.coachingPoints, !c.isEmpty {
                 textBlock("Coaching focus", c)
             }
+            if !cur.checklistItems.isEmpty {
+                textBlock("Checklist", cur.checklistItems.map { "•  " + $0 }.joined(separator: "\n"))
+            }
+            if !cur.equipmentNames.isEmpty {
+                textBlock("Equipment", cur.equipmentNames.joined(separator: ", "))
+            }
             let groups = store.drillGroups
             if !groups.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
@@ -451,6 +457,12 @@ private struct StationCard: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("COACHING FOCUS").font(.system(size: 11, weight: .heavy)).tracking(1.3).foregroundColor(Palette.accent)
                     Text(c).font(.system(size: 15)).foregroundColor(Color(white: 0.9))
+                }
+            }
+            if !station.equipmentNames.isEmpty {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("EQUIPMENT").font(.system(size: 11, weight: .heavy)).tracking(1.3).foregroundColor(Palette.accent)
+                    Text(station.equipmentNames.joined(separator: ", ")).font(.system(size: 15)).foregroundColor(Color(white: 0.9))
                 }
             }
             if let record {

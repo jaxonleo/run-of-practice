@@ -18,8 +18,15 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         window.makeKeyAndVisible()
         self.window = window
 
-        // Launched by tapping the email's sign-in link.
+        // Launched by tapping the email's sign-in link or a helper link.
         for activity in connectionOptions.userActivities { handle(activity) }
+        #if DEBUG
+        // Simulator QA only: SIMCTL_CHILD_ROP_QA_HELPER_TOKEN opens the helper screen.
+        if let t = ProcessInfo.processInfo.environment["ROP_QA_HELPER_TOKEN"], !t.isEmpty,
+           let url = URL(string: "https://example.com/live/\(t)") {
+            Task { @MainActor in _ = HelperLinks.shared.handle(url: url) }
+        }
+        #endif
     }
 
     // Tapped the email's sign-in link with the app already running.
@@ -29,7 +36,11 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
     private func handle(_ activity: NSUserActivity) {
         guard activity.activityType == NSUserActivityTypeBrowsingWeb, let url = activity.webpageURL else { return }
-        Task { @MainActor in AuthModel.shared.handle(url: url) }
+        Task { @MainActor in
+            // A coach's helper link (/live/<token>) opens the helper screen, signed in or not.
+            if HelperLinks.shared.handle(url: url) { return }
+            AuthModel.shared.handle(url: url)
+        }
     }
 
     // Titles in Barlow Condensed, like the website's screen titles.

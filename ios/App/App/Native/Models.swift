@@ -82,8 +82,10 @@ struct Practice: Codable, Identifiable, Hashable {
     let scheduledAt: String?
     let scheduledDurationMinutes: Int?
     let locationNameSnapshot: String?
+    var seriesId: String? = nil
 
     var date: Date? { Timestamp.parse(scheduledAt) }
+    var isCancelled: Bool { status == "cancelled" }
     var isCompleted: Bool { status == "completed" }
 }
 
@@ -229,6 +231,7 @@ struct DrillUsage: Codable, Hashable {
 
 struct Entitlement: Decodable {
     let state: String?
+    var limitValue: Int? = nil
 }
 
 /// get_team_goal_report, only what Suggested needs: each skill category's

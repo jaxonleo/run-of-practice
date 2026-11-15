@@ -80,6 +80,16 @@ final class LiveAPI {
         _ = try await sendRaw(request)
     }
 
+    /// DELETE the rows matching filter.
+    func delete(_ table: String, filter: [String: String]) async throws {
+        var components = URLComponents(url: baseURL.appendingPathComponent("rest/v1/\(table)"), resolvingAgainstBaseURL: false)!
+        components.queryItems = filter.map { URLQueryItem(name: $0.key, value: $0.value) }
+        var request = URLRequest(url: components.url!)
+        request.httpMethod = "DELETE"
+        request.setValue("return=minimal", forHTTPHeaderField: "Prefer")
+        _ = try await sendRaw(request)
+    }
+
     /// POST rows without reading anything back.
     func insertRows(_ table: String, _ rows: Any) async throws {
         var request = URLRequest(url: baseURL.appendingPathComponent("rest/v1/\(table)"))
@@ -150,6 +160,17 @@ struct PlaceName: Decodable, Equatable {
     let name: String?
 }
 
+/// A plan item's equipment row (an assets row; one this coach can't see has no name).
+struct PlanEquipment: Decodable, Equatable {
+    let assets: PlaceName?
+    var label: String? { assets?.name.flatMap { $0.isEmpty ? nil : $0 } }
+}
+
+struct PlanChecklistItem: Decodable, Equatable {
+    let position: Int?
+    let text: String?
+}
+
 struct PlanStation: Decodable, Equatable, Identifiable {
     let id: String
     let position: Int
@@ -161,11 +182,18 @@ struct PlanStation: Decodable, Equatable, Identifiable {
     let archivedAt: String?
     let coach: PersonName?
     let sublocations: PlaceName?
+    let stationEquipment: [PlanEquipment]?
 
     var leader: String? {
         if let c = coach?.full, !c.isEmpty { return c }
         return helperName
     }
+    var equipmentNames: [String] { orderedUnique((stationEquipment ?? []).compactMap(\.label)) }
+}
+
+func orderedUnique(_ xs: [String]) -> [String] {
+    var seen = Set<String>()
+    return xs.filter { seen.insert($0).inserted }
 }
 
 struct PlanStationBlock: Decodable, Equatable {
@@ -194,10 +222,13 @@ struct PlanActivity: Decodable, Equatable, Identifiable {
     let sublocations: PlaceName?
     let coach: PersonName?
     let stationBlocks: PlanStationBlock?
+    let equipment: [PlanEquipment]
+    let checklistItems: [String]
 
     enum CodingKeys: String, CodingKey {
         case id, position, type, name, durationMinutes, description, coachingPoints, helperName
         case scrimmageConfig, scrimmageRounds, sublocations, coach, stationBlocks
+        case practiceActivityEquipment, practiceActivityChecklistItems
     }
 
     init(from decoder: Decoder) throws {
@@ -217,14 +248,30 @@ struct PlanActivity: Decodable, Equatable, Identifiable {
         sublocations = try c.decodeIfPresent(PlaceName.self, forKey: .sublocations)
         coach = try c.decodeIfPresent(PersonName.self, forKey: .coach)
         stationBlocks = try c.decodeIfPresent(PlanStationBlock.self, forKey: .stationBlocks)
+        equipment = (try? c.decodeIfPresent([PlanEquipment].self, forKey: .practiceActivityEquipment)) ?? []
+        checklistItems = ((try? c.decodeIfPresent([PlanChecklistItem].self, forKey: .practiceActivityChecklistItems)) ?? [])
+            .sorted { ($0.position ?? 0) < ($1.position ?? 0) }.compactMap { $0.text?.isEmpty == false ? $0.text : nil }
+    }
+
+    /// A plan built from another source (the helper link's view), with only
+    /// what LivePlan's timing needs.
+    init(id: String, position: Int, type: String, name: String?, durationMinutes: Int?,
+         scrimmageConfig: ScrimmageConfig? = nil, scrimmageRoundCount: Int? = nil, stationBlocks: PlanStationBlock? = nil) {
+        self.id = id; self.position = position; self.type = type; self.name = name
+        self.durationMinutes = durationMinutes; self.description = nil; self.coachingPoints = nil; self.helperName = nil
+        self.scrimmageConfig = scrimmageConfig; self.scrimmageRoundCount = scrimmageRoundCount
+        self.sublocations = nil; self.coach = nil; self.stationBlocks = stationBlocks
+        self.equipment = []; self.checklistItems = []
     }
 
     /// PostgREST select for a practice's plan with its stations and leaders.
     static let selectColumns = "id,position,type,name,duration_minutes,description,coaching_points,helper_name,scrimmage_config,scrimmage_rounds,"
         + "sublocations(name),coach:team_staff!practice_activities_team_staff_id_fkey(first_name,last_name),"
+        + "practice_activity_equipment(assets(name)),practice_activity_checklist_items(position,text),"
         + "station_blocks(rotate,station_duration_seconds,transition_duration_seconds,"
         + "stations(id,position,name,description,coaching_points,helper_name,group_label,archived_at,"
-        + "coach:team_staff!stations_team_staff_id_fkey(first_name,last_name),sublocations(name)))"
+        + "coach:team_staff!stations_team_staff_id_fkey(first_name,last_name),sublocations(name),"
+        + "station_equipment(assets(name))))"
 
     var isBlock: Bool { type == "station_block" }
     var isScrimmage: Bool { type == "scrimmage" }
@@ -239,6 +286,9 @@ struct PlanActivity: Decodable, Equatable, Identifiable {
     var stationSeconds: Int { roundedMinutes(stationBlocks?.stationDurationSeconds, fallback: 600) }
     var transitionSeconds: Int { roundedMinutes(stationBlocks?.transitionDurationSeconds, fallback: 120) }
     var rotates: Bool { stationBlocks?.rotate ?? true }
+    var equipmentNames: [String] { orderedUnique(equipment.compactMap(\.label)) }
+    /// Everything the activity needs, stations included (PracticeDetail's Equipment Needed).
+    var allEquipmentNames: [String] { orderedUnique(equipmentNames + liveStations.flatMap(\.equipmentNames)) }
 
     private func roundedMinutes(_ seconds: Int?, fallback: Int) -> Int {
         let s = (seconds ?? 0) == 0 ? fallback : seconds!

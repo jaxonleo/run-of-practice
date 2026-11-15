@@ -1,7 +1,7 @@
 import SwiftUI
 
-// Settings: who's signed in, and sign out. Alert preferences arrive with
-// phase 3, account deletion and plan details with phase 6.
+// Settings: who's signed in, reminder settings, and sign out. Account
+// deletion and plan details arrive with phase 6.
 struct SettingsView: View {
     @ObservedObject var store: AppStore
     @ObservedObject var auth: AuthModel
@@ -23,6 +23,11 @@ struct SettingsView: View {
                 }
                 .padding(.vertical, 4)
             }
+            Section {
+                NavigationLink { RemindersSettingsView(store: store) } label: {
+                    Label("Reminders", systemImage: "bell.badge")
+                }
+            }
             Section("About") {
                 LabeledContent("Version", value: version)
                 #if DEBUG
@@ -43,7 +48,7 @@ struct SettingsView: View {
         .confirmationDialog("Sign out of Run of Practice?", isPresented: $confirmSignOut, titleVisibility: .visible) {
             Button("Sign Out", role: .destructive) {
                 AppStore.clearCache(userId: store.userId)
-                Task { await auth.signOut() }
+                Task { await store.unregisterDevice(); await auth.signOut() }
             }
         }
     }

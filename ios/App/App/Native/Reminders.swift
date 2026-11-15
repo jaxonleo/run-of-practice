@@ -1,0 +1,229 @@
+import SwiftUI
+import UserNotifications
+
+// Phase 3 reminders (migration 20261115000000_coach_reminders): the server
+// decides when "practice starts soon", "no plan yet", "attendance not taken",
+// "running long", station-planning and "practice planned" go out, and pushes
+// them to every device the coach is signed in on. This file registers the
+// device, routes a tapped reminder to the right screen, and holds the
+// per-coach on/off and timing settings.
+
+/// Where a tapped reminder goes.
+enum PushRoute: Equatable {
+    case practice(String)   // practice detail
+    case setup(String)      // Practice Setup (start or join today's run)
+    case plan(String)       // the Builder
+    case live(String)       // the live screen of a practice in progress
+}
+
+@MainActor
+final class PushRouter: NSObject, ObservableObject, UNUserNotificationCenterDelegate {
+    static let shared = PushRouter()
+    @Published var pending: PushRoute?
+
+    static var environment: String {
+        #if DEBUG
+        return "sandbox"
+        #else
+        return "production"
+        #endif
+    }
+
+    func install() { UNUserNotificationCenter.current().delegate = self }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async
+        -> UNNotificationPresentationOptions {
+        // Reminders show as a banner even with the app open; live practice
+        // cues are the live screen's business and it shows them itself.
+        notification.request.content.userInfo["rop"] != nil ? [.banner, .sound, .list] : []
+    }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+        guard let rop = response.notification.request.content.userInfo["rop"] as? [String: Any],
+              let practiceId = rop["practiceId"] as? String else { return }
+        let route: PushRoute
+        switch rop["route"] as? String {
+        case "setup": route = .setup(practiceId)
+        case "plan": route = .plan(practiceId)
+        case "live": route = .live(practiceId)
+        default: route = .practice(practiceId)
+        }
+        await MainActor.run { self.pending = route }
+    }
+}
+
+extension AppStore {
+    /// Ask once for permission, then for an APNs token; the token is sent
+    /// with registerDevice when it arrives. Unsigned builds never get one.
+    func setUpReminders() async {
+        let center = UNUserNotificationCenter.current()
+        let settings = await center.notificationSettings()
+        if settings.authorizationStatus == .notDetermined {
+            _ = try? await center.requestAuthorization(options: [.alert, .sound, .badge])
+        }
+        UIApplication.shared.registerForRemoteNotifications()
+    }
+
+    func registerDevice(token: String) async {
+        UserDefaults.standard.set(token, forKey: "rop.deviceToken")
+        _ = try? await api().call("register_device_push", ["p_device_token": token, "p_environment": PushRouter.environment])
+    }
+
+    /// Before signing out: this device stops getting this coach's reminders.
+    func unregisterDevice() async {
+        guard let token = UserDefaults.standard.string(forKey: "rop.deviceToken") else { return }
+        _ = try? await api().call("unregister_device_push", ["p_device_token": token])
+    }
+}
+
+// MARK: - Settings
+
+struct ReminderSetting: Decodable, Identifiable, Equatable {
+    let kind: String
+    var enabled: Bool
+    var leadMinutes: Int?
+    var id: String { kind }
+}
+
+private struct ReminderKind {
+    let kind: String
+    let title: String
+    let detail: String
+    /// Lead-time choices in minutes, and how the picker phrases them.
+    let leads: [Int]
+    let leadLabel: String
+    let phrase: (Int) -> String
+
+    static func duration(_ m: Int) -> String {
+        if m >= 1440 && m % 1440 == 0 { return m == 1440 ? "1 day" : "\(m / 1440) days" }
+        if m >= 60 && m % 60 == 0 { return m == 60 ? "1 hour" : "\(m / 60) hours" }
+        return "\(m) min"
+    }
+
+    static let all: [ReminderKind] = [
+        ReminderKind(kind: "starts_soon", title: "Practice starts soon",
+                     detail: "Opens Practice Setup so you can take attendance.",
+                     leads: [10, 15, 30, 45, 60, 120], leadLabel: "Remind me",
+                     phrase: { "\(duration($0)) before" }),
+        ReminderKind(kind: "no_plan", title: "No plan yet",
+                     detail: "For coaches who can plan the practice.",
+                     leads: [120, 240, 480, 720, 1440, 2880], leadLabel: "If unplanned",
+                     phrase: { "\(duration($0)) before" }),
+        ReminderKind(kind: "attendance", title: "Attendance not taken",
+                     detail: "When practice has started and nobody took attendance.",
+                     leads: [5, 10, 15, 30], leadLabel: "After the start",
+                     phrase: { "\(duration($0)) in" }),
+        ReminderKind(kind: "running_long", title: "Practice running long",
+                     detail: "For the coach running the practice.",
+                     leads: [0, 5, 10, 15, 30], leadLabel: "Past the end",
+                     phrase: { $0 == 0 ? "Right at the end" : "\(duration($0)) over" }),
+        ReminderKind(kind: "station_task", title: "Station planning",
+                     detail: "When you're asked to plan a station, and again before practice if it still has no plan.",
+                     leads: [120, 240, 720, 1440, 2880], leadLabel: "Remind again",
+                     phrase: { "\(duration($0)) before" }),
+        ReminderKind(kind: "practice_planned", title: "Practice planned",
+                     detail: "When another coach plans a practice you coach.",
+                     leads: [], leadLabel: "", phrase: { _ in "" }),
+    ]
+}
+
+struct RemindersSettingsView: View {
+    @ObservedObject var store: AppStore
+    @State private var settings: [String: ReminderSetting] = [:]
+    @State private var loaded = false
+    @State private var failed = false
+    @State private var systemDenied = false
+    @Environment(\.scenePhase) private var scenePhase
+
+    var body: some View {
+        List {
+            if systemDenied {
+                Section {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Notifications are off for Run of Practice in iOS Settings, so reminders can't reach this iPhone.")
+                            .font(.barlow(15)).foregroundStyle(ROP.inkSoft)
+                        Button("Open iOS Settings") {
+                            if let url = URL(string: UIApplication.openNotificationSettingsURLString) { UIApplication.shared.open(url) }
+                        }
+                        .font(.barlow(15, .semibold))
+                    }
+                    .padding(.vertical, 4)
+                }
+            }
+            if failed {
+                Section { Text("Couldn't load your reminder settings. Pull to try again.").foregroundStyle(ROP.textMuted) }
+            }
+            if loaded {
+                ForEach(ReminderKind.all, id: \.kind) { k in
+                    Section {
+                        Toggle(isOn: binding(k).enabled) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(k.title).font(.barlow(16, .semibold)).foregroundStyle(ROP.ink)
+                                Text(k.detail).font(.barlow(13)).foregroundStyle(ROP.textMuted)
+                            }
+                        }
+                        if !k.leads.isEmpty, settings[k.kind]?.enabled == true {
+                            Picker(k.leadLabel, selection: binding(k).lead) {
+                                ForEach(leadOptions(k), id: \.self) { Text(k.phrase($0)).tag($0) }
+                            }
+                        }
+                    }
+                }
+                Section {
+                    Text("Reminders apply to every device you're signed in on. Two-minute and Time alerts during a live practice are always on.")
+                        .font(.barlow(13)).foregroundStyle(ROP.textDim)
+                }
+                .listRowBackground(Color.clear)
+            } else if !failed {
+                ProgressView().frame(maxWidth: .infinity)
+            }
+        }
+        .font(.barlow(16))
+        .tint(ROP.field)
+        .scrollContentBackground(.hidden)
+        .background(ROP.canvas)
+        .navigationTitle("Reminders")
+        .navigationBarTitleDisplayMode(.inline)
+        .task { await load() }
+        .refreshable { await load() }
+        .onChange(of: scenePhase) { _, p in if p == .active { Task { await checkSystem() } } }
+    }
+
+    /// The saved lead, plus the standard choices (a lead set on another device stays selectable).
+    private func leadOptions(_ k: ReminderKind) -> [Int] {
+        var xs = k.leads
+        if let l = settings[k.kind]?.leadMinutes, !xs.contains(l) { xs.append(l); xs.sort() }
+        return xs
+    }
+
+    private struct Fields { var enabled: Binding<Bool>; var lead: Binding<Int> }
+
+    private func binding(_ k: ReminderKind) -> Fields {
+        Fields(
+            enabled: Binding(get: { settings[k.kind]?.enabled ?? true },
+                             set: { v in settings[k.kind]?.enabled = v; save(k.kind) }),
+            lead: Binding(get: { settings[k.kind]?.leadMinutes ?? k.leads.first ?? 0 },
+                          set: { v in settings[k.kind]?.leadMinutes = v; save(k.kind) }))
+    }
+
+    private func load() async {
+        await checkSystem()
+        do {
+            let rows: [ReminderSetting] = try await store.api().rpc("get_my_reminder_settings", [:])
+            settings = Dictionary(rows.map { ($0.kind, $0) }, uniquingKeysWith: { a, _ in a })
+            loaded = true; failed = false
+        } catch { failed = !loaded }
+    }
+
+    private func checkSystem() async {
+        systemDenied = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus == .denied
+    }
+
+    private func save(_ kind: String) {
+        guard let s = settings[kind] else { return }
+        Task {
+            try? await store.api().call("set_my_reminder_setting", [
+                "p_kind": kind, "p_enabled": s.enabled, "p_lead_minutes": orNull(s.leadMinutes)])
+        }
+    }
+}

@@ -69,7 +69,11 @@ final class LiveStore: ObservableObject {
 
     // MARK: Lifecycle
 
+    /// The practice running on this phone, for Siri and Shortcuts.
+    static weak var current: LiveStore?
+
     func start() {
+        Self.current = self
         cues.activate()
         LockedCues.requestPermission()
         // The Live Activity extension targets iOS 18 (its watch layout needs
@@ -123,6 +127,7 @@ final class LiveStore: ObservableObject {
     }
 
     func stop() {
+        if Self.current === self { Self.current = nil }
         ticker?.invalidate()
         ticker = nil
         pollTask?.cancel()

@@ -20,6 +20,9 @@ struct BuilderStation: Identifiable, Equatable {
     var description: String?
     var coachingPoints: String?
     var equipment: [String] = []
+    /// Who leads it: a team_staff row, or a helper by name (never both).
+    var coachId: String?
+    var helperName: String?
     var isNew: Bool { id.hasPrefix("new:") }
 }
 
@@ -32,6 +35,14 @@ struct BuilderActivity: Identifiable, Equatable {
     var coachingPoints: String?
     var libraryId: String?
     var equipment: [String] = []
+    var coachId: String?
+    var helperName: String?
+    /// Checklist steps (Intro, Closer, Stretch, Water Break, Checklist).
+    var items: [String] = []
+    var benchmarkId: String?
+    var benchmarkVersionId: String?
+    /// A new scrimmage's starting config, as JSON text; never rewritten after.
+    var scrimmageConfigJSON: String?
     // Station blocks.
     var blockId: String?
     var stationMinutes = 10
@@ -41,9 +52,11 @@ struct BuilderActivity: Identifiable, Equatable {
 
     var isNew: Bool { id.hasPrefix("new:") }
     var isBlock: Bool { type == "station_block" }
-    /// Only activities and breaks are fully editable here; the rest keep
-    /// their website setup and only take a new name and length.
+    /// Activities, breaks and checklists are fully editable here; scrimmage
+    /// and benchmark setup stays as made and only takes a new name, length
+    /// and lead.
     var isSimple: Bool { type == "activity" || type == "break" }
+    var isChecklist: Bool { type == "checklist" }
 
     var totalMinutes: Int {
         guard isBlock else { return minutes }
@@ -94,7 +107,10 @@ private struct LoadedActivity: Decodable {
         let coachingPoints: String?
         let libraryActivityId: String?
         let archivedAt: String?
+        let teamStaffId: String?
+        let helperName: String?
     }
+    struct Item: Decodable { let position: Int?; let text: String? }
     struct Block: Decodable {
         let id: String
         let rotate: Bool?
@@ -110,16 +126,27 @@ private struct LoadedActivity: Decodable {
     let description: String?
     let coachingPoints: String?
     let libraryActivityId: String?
+    let teamStaffId: String?
+    let helperName: String?
+    let benchmarkId: String?
+    let benchmarkVersionId: String?
+    let practiceActivityChecklistItems: [Item]?
     let stationBlocks: Block?
 
     static let select = "id,position,type,name,duration_minutes,description,coaching_points,library_activity_id,"
+        + "team_staff_id,helper_name,benchmark_id,benchmark_version_id,practice_activity_checklist_items(position,text),"
         + "station_blocks(id,rotate,station_duration_seconds,transition_duration_seconds,"
-        + "stations(id,position,name,description,coaching_points,library_activity_id,archived_at))"
+        + "stations(id,position,name,description,coaching_points,library_activity_id,archived_at,team_staff_id,helper_name))"
 
     var builder: BuilderActivity {
         func mins(_ s: Int?, _ fallback: Int) -> Int { (s ?? 0) == 0 ? fallback : max(1, Int((Double(s!) / 60).rounded())) }
         var a = BuilderActivity(id: id, type: type, name: name ?? "", minutes: durationMinutes ?? 0, description: description,
                                 coachingPoints: coachingPoints, libraryId: libraryActivityId)
+        a.coachId = teamStaffId
+        a.helperName = helperName
+        a.benchmarkId = benchmarkId
+        a.benchmarkVersionId = benchmarkVersionId
+        a.items = (practiceActivityChecklistItems ?? []).sorted { ($0.position ?? 0) < ($1.position ?? 0) }.compactMap(\.text)
         if let b = stationBlocks {
             a.blockId = b.id
             a.rotate = b.rotate ?? true
@@ -127,7 +154,8 @@ private struct LoadedActivity: Decodable {
             a.transitionMinutes = mins(b.transitionDurationSeconds, 2)
             a.stations = (b.stations ?? []).filter { $0.archivedAt == nil }.sorted { ($0.position ?? 0) < ($1.position ?? 0) }
                 .map { BuilderStation(id: $0.id, name: $0.name ?? "", libraryId: $0.libraryActivityId,
-                                      description: $0.description, coachingPoints: $0.coachingPoints) }
+                                      description: $0.description, coachingPoints: $0.coachingPoints,
+                                      coachId: $0.teamStaffId, helperName: $0.helperName) }
         }
         return a
     }
@@ -150,6 +178,7 @@ final class BuilderModel: ObservableObject {
     @Published var error: String?
     @Published private(set) var practiceId: String?
     private var baseline = ""
+    private var loadedLocationId: String?
 
     init(practiceId: String?, teamId: String) {
         self.practiceId = practiceId
@@ -166,7 +195,8 @@ final class BuilderModel: ObservableObject {
 
     private var fingerprint: String {
         "\(teamId)|\(hasDate)|\(start.timeIntervalSince1970)|\(durationMinutes)|\(locationId ?? "")|\(notes)|"
-            + activities.map { "\($0.id),\($0.name),\($0.totalMinutes),\($0.description ?? ""),\($0.coachingPoints ?? ""),\($0.stations.map(\.id))" }.joined(separator: ";")
+            + activities.map { "\($0.id),\($0.name),\($0.totalMinutes),\($0.description ?? ""),\($0.coachingPoints ?? ""),\($0.coachId ?? ""),\($0.helperName ?? ""),\($0.items),"
+                + "\($0.stations.map { "\($0.id)/\($0.name)/\($0.coachId ?? "")/\($0.helperName ?? "")" })" }.joined(separator: ";")
     }
 
     func load(_ store: AppStore) async {
@@ -183,6 +213,7 @@ final class BuilderModel: ObservableObject {
             if let d = Timestamp.parse(p.scheduledAt) { start = d; hasDate = true } else { hasDate = false }
             durationMinutes = p.scheduledDurationMinutes ?? 0
             locationId = p.locationId
+            loadedLocationId = p.locationId
             notes = p.prePracticeNotes ?? ""
             let acts: [LoadedActivity] = try await api.select("practice_activities", [
                 "select": LoadedActivity.select, "practice_id": "eq.\(practiceId)", "archived_at": "is.null", "order": "position"])
@@ -196,7 +227,25 @@ final class BuilderModel: ObservableObject {
 
     func add(_ a: BuilderActivity) { activities.append(a) }
 
-    func addTemplate(_ t: PracticeTemplate, store: AppStore) {
+    func addTemplate(_ t: PracticeTemplate, store: AppStore) async {
+        // The parts of a scrimmage, benchmark or checklist the template list doesn't carry.
+        struct Extra: Decodable {
+            struct Item: Decodable { let position: Int?; let text: String? }
+            let id: String
+            let scrimmageConfig: String?
+            let benchmarkId: String?
+            let benchmarkVersionId: String?
+            let templateActivityChecklistItems: [Item]?
+        }
+        var extras: [String: Extra] = [:]
+        let special = t.activities.filter { ["scrimmage", "benchmark", "checklist"].contains($0.type) }.map(\.id)
+        if !special.isEmpty, let api = try? await store.api() {
+            let rows: [Extra] = (try? await api.select("template_activities", [
+                "select": "id,scrimmage_config:scrimmage_config::text,benchmark_id,benchmark_version_id,template_activity_checklist_items(position,text)",
+                "id": "in.(\(special.joined(separator: ",")))"])) ?? []
+            extras = Dictionary(rows.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        }
+        let head = store.staff(of: teamId).first { $0.role == "head_coach" }?.id
         let drills = Dictionary(store.data.library.drills.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         for ta in t.activities {
             let drill = ta.libraryActivityId.flatMap { drills[$0] }
@@ -204,9 +253,16 @@ final class BuilderModel: ObservableObject {
                                     minutes: ta.durationMinutes ?? drill?.durationMinutes ?? 10,
                                     description: ta.description ?? drill?.description, coachingPoints: ta.coachingPoints ?? drill?.coachingPoints,
                                     libraryId: ta.libraryActivityId, equipment: drill?.equipmentIds ?? [])
-            // Scrimmage, benchmark and checklist setup lives on the website;
-            // here they come in as a plain timed activity with the same name.
-            if !["activity", "break", "station_block"].contains(a.type) { a.type = "activity" }
+            if let x = extras[ta.id] {
+                a.scrimmageConfigJSON = x.scrimmageConfig
+                a.benchmarkId = x.benchmarkId
+                a.benchmarkVersionId = x.benchmarkVersionId
+                a.items = (x.templateActivityChecklistItems ?? []).sorted { ($0.position ?? 0) < ($1.position ?? 0) }.compactMap(\.text)
+            }
+            if a.type == "checklist" || a.type == "benchmark" { a.coachId = head }
+            // A scrimmage or benchmark missing its setup comes in as a plain timed activity.
+            if (a.type == "scrimmage" && a.scrimmageConfigJSON == nil) || (a.type == "benchmark" && a.benchmarkVersionId == nil) { a.type = "activity" }
+            if !["activity", "break", "station_block", "checklist", "scrimmage", "benchmark"].contains(a.type) { a.type = "activity" }
             if ta.type == "station_block" {
                 let block = ta.templateStationBlocks?.first
                 a.stationMinutes = block?.stationDurationSeconds.map { max(1, $0 / 60) } ?? 10
@@ -239,10 +295,14 @@ final class BuilderModel: ObservableObject {
                 "status": hasDate ? "scheduled" : "draft",
                 "scheduled_duration_minutes": durationMinutes > 0 ? durationMinutes as Any : NSNull() as Any,
                 "pre_practice_notes": orNull(notes.nilIfBlank),
-                "location_name_snapshot": orNull(loc?.name),
-                "location_address_snapshot": orNull(loc?.address),
                 "last_edited_by": store.userId,
             ]
+            // Leave the saved location label alone unless the location changed
+            // (a practice can carry a label with no location row behind it).
+            if isNew || locationId != loadedLocationId || loc != nil {
+                row["location_name_snapshot"] = orNull(loc?.name)
+                row["location_address_snapshot"] = orNull(loc?.address)
+            }
             var pid = practiceId
             if let id = pid {
                 try await api.patch("practices", filter: ["id": "eq.\(id)"], values: row)
@@ -278,6 +338,14 @@ final class BuilderModel: ObservableObject {
             for t in tags { tagsByDrill[t.activityLibraryId, default: []].append(t.skillTagId) }
         }
         func snapshot(_ libraryId: String?) -> Any { libraryId.flatMap { tagsByDrill[$0] }.map { $0 as Any } ?? NSNull() }
+        // A new benchmark's tags live on its pinned protocol version.
+        let versionIds = Set(activities.filter { $0.isNew }.compactMap(\.benchmarkVersionId))
+        var tagsByVersion: [String: [String]] = [:]
+        if !versionIds.isEmpty {
+            struct VRow: Decodable { let id: String; let skillTagIds: [String]? }
+            let rows: [VRow] = try await api.select("benchmark_versions", ["select": "id,skill_tag_ids", "id": "in.(\(versionIds.joined(separator: ",")))"])
+            for r in rows { tagsByVersion[r.id] = r.skillTagIds ?? [] }
+        }
 
         var keep = Set<String>()
         for (i, a) in activities.enumerated() {
@@ -285,11 +353,27 @@ final class BuilderModel: ObservableObject {
                 "position": i, "name": orNull(a.name.nilIfBlank),
                 "duration_minutes": (a.isBlock || a.minutes <= 0) ? NSNull() as Any : a.minutes as Any,
             ]
-            if a.isSimple || a.isNew {
+            if a.isSimple || a.isChecklist || a.isNew {
                 values["description"] = orNull(a.description?.nilIfBlank)
                 values["coaching_points"] = orNull(a.coachingPoints?.nilIfBlank)
                 values["library_activity_id"] = orNull(a.libraryId)
                 values["tag_snapshot"] = snapshot(a.libraryId)
+            }
+            if !a.isBlock {
+                values["team_staff_id"] = orNull(a.coachId)
+                values["helper_name"] = a.coachId == nil ? orNull(a.helperName?.nilIfBlank) : NSNull()
+            }
+            if a.isNew && a.type == "benchmark" {
+                values["benchmark_id"] = orNull(a.benchmarkId)
+                values["benchmark_version_id"] = orNull(a.benchmarkVersionId)
+                let tags = a.benchmarkVersionId.flatMap { tagsByVersion[$0] } ?? []
+                values["tag_snapshot"] = tags.isEmpty ? NSNull() : tags as Any
+            }
+            if a.isNew && a.type == "scrimmage", let json = a.scrimmageConfigJSON,
+               let cfg = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any] {
+                values["scrimmage_config"] = cfg
+                let tags = cfg["skillTagIds"] as? [String] ?? []
+                values["tag_snapshot"] = tags.isEmpty ? NSNull() : tags as Any
             }
             var actId = a.id
             if a.isNew {
@@ -306,6 +390,14 @@ final class BuilderModel: ObservableObject {
                 try await api.patch("practice_activities", filter: ["id": "eq.\(actId)"], values: values)
             }
             keep.insert(actId)
+            if a.isChecklist {
+                try await api.delete("practice_activity_checklist_items", filter: ["practice_activity_id": "eq.\(actId)"])
+                let items = a.items.compactMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).nilIfBlank }
+                if !items.isEmpty {
+                    try await api.insertRows("practice_activity_checklist_items", items.enumerated().map {
+                        ["practice_activity_id": actId, "position": $0.offset, "text": $0.element] })
+                }
+            }
             if a.isBlock { try await saveBlock(api, activityId: actId, a, snapshot: snapshot) }
         }
         let now = ISO8601DateFormatter().string(from: Date())
@@ -338,8 +430,12 @@ final class BuilderModel: ObservableObject {
             var v: [String: Any] = [
                 "position": i, "name": orNull(st.name.nilIfBlank),
                 "description": orNull(st.description?.nilIfBlank), "coaching_points": orNull(st.coachingPoints?.nilIfBlank),
-                "library_activity_id": orNull(st.libraryId), "tag_snapshot": snapshot(st.libraryId),
+                "library_activity_id": orNull(st.libraryId),
+                "team_staff_id": orNull(st.coachId),
+                "helper_name": st.coachId == nil ? orNull(st.helperName?.nilIfBlank) : NSNull(),
             ]
+            // A station set up without a drill (a benchmark station) keeps its own tags.
+            if st.libraryId != nil || st.isNew { v["tag_snapshot"] = snapshot(st.libraryId) }
             if st.isNew {
                 v["station_block_id"] = blockId
                 v["grouping"] = "whole"
@@ -398,7 +494,11 @@ struct BuilderView: View {
     @State private var confirmDelete = false
     @State private var editMode: EditMode = .inactive
 
-    enum BuilderSheet: String, Identifiable { case drill, template; var id: String { rawValue } }
+    @State private var namingTemplate = false
+    @State private var templateName = ""
+    @State private var templateSaved: String?
+
+    enum BuilderSheet: String, Identifiable { case drill, template, benchmark; var id: String { rawValue } }
 
     init(store: AppStore, route: BuilderRoute) {
         self.store = store
@@ -431,6 +531,13 @@ struct BuilderView: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { if model.hasChanges { confirmDiscard = true } else { dismiss() } }
                 }
+                ToolbarItem(placement: .primaryAction) {
+                    Menu {
+                        Button { templateName = ""; namingTemplate = true } label: { Label("Save as template", systemImage: "doc.on.doc") }
+                            .disabled(model.activities.isEmpty || model.saving)
+                    } label: { Image(systemName: "ellipsis.circle") }
+                    .accessibilityLabel("More")
+                }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(model.saving ? "Saving…" : "Save") {
                         Task { if await model.save(store) != nil { dismiss() } }
@@ -445,12 +552,25 @@ struct BuilderView: View {
                 case .drill:
                     DrillChooser(store: store, sport: team?.sport) { model.add(.from($0)) }
                 case .template:
-                    TemplateChooser(store: store, sport: team?.sport) { model.addTemplate($0, store: store) }
+                    TemplateChooser(store: store, sport: team?.sport) { t in Task { await model.addTemplate(t, store: store) } }
+                case .benchmark:
+                    BenchmarkChooser(store: store, teamId: model.teamId, sport: team?.sport) { bm, v in
+                        model.add(BuilderActivity(type: "benchmark", name: bm.title, minutes: v.plannedMinutes ?? 10,
+                                                  coachId: headCoachId, benchmarkId: bm.id, benchmarkVersionId: v.id))
+                    }
                 }
             }
             .sheet(item: $editing) { a in
-                ActivityEditor(store: store, activity: a, sport: team?.sport) { apply($0) }
+                ActivityEditor(store: store, activity: a, sport: team?.sport, staff: store.staff(of: model.teamId)) { apply($0) }
             }
+            .alert("Save as template", isPresented: $namingTemplate) {
+                TextField("Template name", text: $templateName)
+                Button("Cancel", role: .cancel) {}
+                Button("Save") { saveTemplate() }
+            } message: { Text("Saves this practice too, then copies its plan into a new template in your Library.") }
+            .alert("Template saved", isPresented: Binding(get: { templateSaved != nil }, set: { if !$0 { templateSaved = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: { Text("\(templateSaved ?? "") is in your Library under Templates.") }
             .alert("Couldn't save", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
                 Button("OK", role: .cancel) {}
             } message: { Text(model.error ?? "") }
@@ -531,11 +651,57 @@ struct BuilderView: View {
             Button { sheet = .drill } label: { Label("Drill from My Drills", systemImage: "figure.run") }
             Button { sheet = .template } label: { Label("From a template", systemImage: "doc.on.doc") }
             Button { editing = BuilderActivity() } label: { Label("Custom activity", systemImage: "square.and.pencil") }
-            Button { model.add(BuilderActivity(type: "break", name: "Water Break", minutes: 5)) } label: { Label("Water break", systemImage: "drop") }
             Button {
                 editing = BuilderActivity(type: "station_block", name: "Stations",
                                           stations: [BuilderStation(name: "Station 1"), BuilderStation(name: "Station 2")])
             } label: { Label("Station block", systemImage: "square.grid.2x2") }
+            Menu {
+                ForEach(BuilderComponent.checklists, id: \.name) { c in
+                    Button { model.add(BuilderActivity(type: "checklist", name: c.name, minutes: c.minutes, coachId: headCoachId)) } label: {
+                        Label(c.name, systemImage: c.icon)
+                    }
+                }
+                if BuilderComponent.scrimmageSports.contains(team?.sport?.lowercased() ?? "") {
+                    Button { model.add(scrimmage()) } label: { Label("Scrimmage", systemImage: "baseball.diamond.bases") }
+                }
+                if !store.data.library.lockedFeatures.contains("benchmarks.access") {
+                    Button { sheet = .benchmark } label: { Label("Benchmark", systemImage: "gauge.with.dots.needle.33percent") }
+                }
+            } label: { Label("Intro, closer, checklist and more", systemImage: "checklist") }
+        }
+    }
+
+    private var headCoachId: String? { store.staff(of: model.teamId).first { $0.role == "head_coach" }?.id }
+
+    /// buildDefaultScrimmageConfig(60, 6, defaultScrimmageTagIds(...)).
+    private func scrimmage() -> BuilderActivity {
+        let lib = store.data.library
+        let tagIds: [String] = lib.categories.filter { $0.sport == team?.sport }.compactMap { cat in
+            lib.tags.filter { $0.categoryId == cat.id && ($0.scope == nil || $0.scope == "global") }
+                .sorted { $0.name < $1.name }.first?.id
+        }
+        let minutes = 60
+        let config: [String: Any] = [
+            "format": "everyone_rotates", "rounds": max(1, Int((Double(minutes) / 6).rounded())), "roundLabel": "Round",
+            "slots": ["P", "C", "1B", "2B", "3B", "SS", "LF", "CF", "RF"], "hittersPerRound": "auto",
+            "absPerHitter": 2, "catcherHold": 2, "pitcherRoundsMax": 1, "perRoundTimer": false,
+            "coachRoles": [Any](), "locks": [String: Any](), "skillTagIds": tagIds,
+            "seed": String(UUID().uuidString.lowercased().prefix(8)),
+        ]
+        let json = (try? JSONSerialization.data(withJSONObject: config)).flatMap { String(data: $0, encoding: .utf8) }
+        return BuilderActivity(type: "scrimmage", name: "Scrimmage", minutes: minutes, scrimmageConfigJSON: json)
+    }
+
+    private func saveTemplate() {
+        let name = templateName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return }
+        Task {
+            guard let pid = await model.save(store) else { return }
+            do {
+                try await store.saveTemplate(fromPractice: pid, name: name, sport: team?.sport, teamId: model.teamId,
+                                             locationId: model.locationId, notes: model.notes.nilIfBlank)
+                templateSaved = name
+            } catch { model.error = "The practice saved, but the template didn't. \(error.localizedDescription)" }
         }
     }
 
@@ -604,6 +770,7 @@ private struct ActivityEditor: View {
     @ObservedObject var store: AppStore
     @State var activity: BuilderActivity
     let sport: String?
+    var staff: [StaffMember] = []
     var onSave: (BuilderActivity) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var choosingStation: String?
@@ -619,6 +786,9 @@ private struct ActivityEditor: View {
                         }
                     }
                 }
+                if !activity.isBlock {
+                    Section { LeadPicker(staff: staff, coachId: $activity.coachId, helperName: $activity.helperName) }
+                }
                 if activity.isBlock {
                     Section {
                         Stepper(value: $activity.stationMinutes, in: 1...120) { LabeledContent("Each station", value: "\(activity.stationMinutes) min") }
@@ -632,6 +802,7 @@ private struct ActivityEditor: View {
                         ForEach($activity.stations) { $st in
                             VStack(alignment: .leading, spacing: 4) {
                                 TextField("Station name", text: $st.name)
+                                LeadPicker(staff: staff, coachId: $st.coachId, helperName: $st.helperName, compact: true)
                                 Button(st.libraryId == nil ? "Use a drill from My Drills" : "Change drill") { choosingStation = st.id }
                                     .font(.barlow(14)).tint(ROP.field)
                             }
@@ -642,7 +813,21 @@ private struct ActivityEditor: View {
                             Label("Add station", systemImage: "plus")
                         }
                     }
-                } else if activity.isSimple || activity.isNew {
+                } else if activity.isChecklist {
+                    Section("Checklist") {
+                        ForEach(activity.items.indices, id: \.self) { i in
+                            TextField("Step \(i + 1)", text: Binding(get: { activity.items.indices.contains(i) ? activity.items[i] : "" },
+                                                                    set: { if activity.items.indices.contains(i) { activity.items[i] = $0 } }))
+                        }
+                        .onDelete { activity.items.remove(atOffsets: $0) }
+                        .onMove { activity.items.move(fromOffsets: $0, toOffset: $1) }
+                        Button { activity.items.append("") } label: { Label("Add a step", systemImage: "plus") }
+                    }
+                    Section("Notes") {
+                        TextField("Anything to remember", text: Binding(get: { activity.description ?? "" }, set: { activity.description = $0 }), axis: .vertical)
+                            .lineLimit(2...6)
+                    }
+                } else if activity.isSimple || (activity.isNew && activity.type == "activity") {
                     Section("Description") {
                         TextField("What the players do", text: Binding(get: { activity.description ?? "" }, set: { activity.description = $0 }), axis: .vertical)
                             .lineLimit(2...8)
@@ -653,7 +838,7 @@ private struct ActivityEditor: View {
                     }
                 } else {
                     Section {
-                        Text("This \(activity.label.lowercased())'s setup is edited on the website. Here you can rename it and change its length.")
+                        Text(setupNote)
                             .font(.barlow(14)).foregroundStyle(ROP.textMuted)
                     }
                 }
@@ -682,6 +867,19 @@ private struct ActivityEditor: View {
     }
 
     private struct StationKey: Identifiable { let id: String }
+
+    private var setupNote: String {
+        switch activity.type {
+        case "scrimmage":
+            return activity.isNew
+                ? "Everyone rotates positions and at-bats. The lineup board is made from who's there when practice starts. Change the format on the website."
+                : "This scrimmage's format is edited on the website. Here you can rename it, change its length and who leads it."
+        case "benchmark":
+            return "The test's protocol comes from your Library. Record results live during practice or later."
+        default:
+            return "This \(activity.label.lowercased())'s setup is edited on the website. Here you can rename it and change its length."
+        }
+    }
 }
 
 // MARK: - Template chooser

@@ -8,6 +8,7 @@ struct ScheduleView: View {
     @State private var teamFilter: String?
     @State private var showPast = false
     @State private var builder: BuilderRoute?
+    @State private var settingUpSeries = false
 
     private var practices: [Practice] {
         (showPast ? store.past : store.upcoming).filter { teamFilter == nil || $0.teamId == teamFilter }
@@ -43,11 +44,15 @@ struct ScheduleView: View {
         .toolbar {
             if store.data.teams.contains(where: { store.canPlan(teamId: $0.id) }) {
                 ToolbarItem(placement: .primaryAction) {
-                    Button { builder = BuilderRoute(teamId: teamFilter) } label: { Label("New practice", systemImage: "plus") }
+                    Menu {
+                        Button { builder = BuilderRoute(teamId: teamFilter) } label: { Label("New practice", systemImage: "plus") }
+                        Button { settingUpSeries = true } label: { Label("Set up a schedule", systemImage: "calendar.badge.plus") }
+                    } label: { Label("Add", systemImage: "plus") }
                 }
             }
         }
         .fullScreenCover(item: $builder) { BuilderView(store: store, route: $0) }
+        .sheet(isPresented: $settingUpSeries) { SeriesWizard(store: store, presetTeamId: teamFilter) }
         .navigationDestination(for: Practice.self) { PracticeDetailView(store: store, live: live, practice: $0) }
         .refreshable { await store.refresh() }
     }
@@ -103,6 +108,11 @@ struct PracticeDetailView: View {
     @State private var opening = false
     @State private var startError: String?
     @State private var builder: BuilderRoute?
+    @State private var outIds: Set<String> = []
+    @State private var markingOut: AbsenceMode?
+    @State private var confirmCancel = false
+    @State private var actionError: String?
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         let team = store.team(practice.teamId)
@@ -129,6 +139,14 @@ struct PracticeDetailView: View {
                             .font(.barlow(14, .medium)).foregroundStyle(ROP.field)
                     }
                 }
+                if !practice.isCompleted && store.liveSession(for: practice.id) == nil {
+                    let out = store.players(of: practice.teamId).filter { outIds.contains($0.id) }
+                    if !out.isEmpty {
+                        Label("Out: " + out.map { [$0.firstName, $0.lastName?.first.map { "\($0)." }].compactMap { $0 }.joined(separator: " ") }.joined(separator: ", "),
+                              systemImage: "person.fill.xmark")
+                            .font(.barlow(15, .medium)).foregroundStyle(ROP.danger)
+                    }
+                }
                 if let session = store.liveSession(for: practice.id) {
                     Button(opening ? "Opening…" : (session.inSetup ? "Continue Practice Setup" : "Open live screen")) {
                         opening = true
@@ -139,7 +157,7 @@ struct PracticeDetailView: View {
                     }
                     .buttonStyle(.ropPrimary)
                     .disabled(opening)
-                } else if !practice.isCompleted, store.canRun(teamId: practice.teamId) {
+                } else if !practice.isCompleted, !current.isCancelled, store.canRun(teamId: practice.teamId) {
                     Button(opening ? "Starting…" : "Start Practice") {
                         opening = true
                         Task {
@@ -151,10 +169,39 @@ struct PracticeDetailView: View {
                     .buttonStyle(.ropPrimary)
                     .disabled(opening)
                 }
+                if current.isCancelled {
+                    Label("Cancelled", systemImage: "xmark.circle").font(.barlow(15, .semibold)).foregroundStyle(ROP.danger)
+                }
+                if !practice.isCompleted && !current.isCancelled && store.liveSession(for: practice.id) == nil {
+                    Button("Who's out?") { markingOut = .forPractice(practice) }
+                        .buttonStyle(.ropOutline)
+                }
+                if store.canManage(teamId: practice.teamId) && !practice.isCompleted && store.liveSession(for: practice.id) == nil {
+                    if current.isCancelled {
+                        Button("Restore practice") {
+                            Task {
+                                do { try await store.restorePractice(current) } catch { actionError = error.localizedDescription }
+                            }
+                        }
+                        .buttonStyle(.ropOutline)
+                    } else {
+                        Button { confirmCancel = true } label: {
+                            Text("Cancel practice").font(.condensed(17, .bold)).tracking(0.9).textCase(.uppercase)
+                                .foregroundStyle(ROP.danger).frame(maxWidth: .infinity, minHeight: 44)
+                        }
+                    }
+                }
                 SectionLabel("Plan").padding(.top, 4)
                 if let plan {
                     if plan.isEmpty {
                         Card { EmptyState(icon: "list.bullet.clipboard", title: "Not planned yet") }
+                    }
+                    let gear = orderedUnique(plan.flatMap(\.allEquipmentNames))
+                    if !gear.isEmpty {
+                        Card {
+                            SectionLabel("Equipment needed", color: ROP.caution)
+                            Text(gear.joined(separator: " · ")).font(.barlow(15)).foregroundStyle(ROP.inkSoft)
+                        }
                     }
                     ForEach(Array(timeline(plan, start: practice.date).enumerated()), id: \.element.activity.id) { i, item in
                         ActivityCard(number: i + 1, activity: item.activity, startsAt: item.start, timeZone: tz)
@@ -171,20 +218,43 @@ struct PracticeDetailView: View {
         .navigationTitle(PracticeFormat.title(practice))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if !practice.isCompleted, store.canPlan(teamId: practice.teamId) {
+            if !practice.isCompleted, !current.isCancelled, store.canPlan(teamId: practice.teamId) {
                 ToolbarItem(placement: .primaryAction) {
                     Button(plan?.isEmpty == false ? "Edit" : "Plan") { builder = BuilderRoute(practiceId: practice.id) }
                 }
             }
         }
         .fullScreenCover(item: $builder, onDismiss: { Task { await loadPlan() } }) { BuilderView(store: store, route: $0) }
-        .task { await loadPlan() }
-        .refreshable { await loadPlan() }
+        .alert("Couldn't do that", isPresented: Binding(get: { actionError != nil }, set: { if !$0 { actionError = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: { Text(actionError ?? "") }
+        .confirmationDialog("Cancel this practice?", isPresented: $confirmCancel, titleVisibility: .visible) {
+            Button(current.seriesId != nil ? "Cancel this practice" : "Cancel practice", role: .destructive) { cancel(future: false) }
+            if current.seriesId != nil { Button("Cancel this & future", role: .destructive) { cancel(future: true) } }
+            Button("Never mind", role: .cancel) {}
+        } message: { Text("This marks the slot as cancelled. The plan stays saved.") }
+        .sheet(item: $markingOut) { AbsencePicker(store: store, mode: $0) { Task { await loadOut() } } }
+        .task { await loadPlan(); await loadOut() }
+        .refreshable { await loadPlan(); await loadOut() }
         .alert("Couldn't start the practice", isPresented: Binding(get: { startError != nil }, set: { if !$0 { startError = nil } })) {
             Button("OK", role: .cancel) {}
         } message: { Text(startError ?? "") }
         // Live sync reloaded the store (someone edited something): reload the plan too.
         .onChange(of: store.data.loadedAt) { _, _ in Task { await loadPlan() } }
+    }
+
+    /// The store's copy, so a cancel or restore shows right away.
+    private var current: Practice { store.data.practices.first { $0.id == practice.id } ?? practice }
+
+    private func cancel(future: Bool) {
+        Task {
+            do { try await store.cancelPractice(current, future: future); dismiss() }
+            catch { actionError = error.localizedDescription }
+        }
+    }
+
+    private func loadOut() async {
+        outIds = Set(await store.plannedAbsences(practiceIds: [practice.id]).map(\.playerId))
     }
 
     private func loadPlan() async {
@@ -227,9 +297,15 @@ private struct ActivityCard: View {
         case "station_block": return "Stations"
         case "scrimmage": return "Scrimmage"
         case "checklist": return "Checklist"
+        case "benchmark": return "Benchmark"
         case "break": return "Break"
         default: return "Drill"
         }
+    }
+
+    private func equipmentLine(_ names: [String], size: CGFloat = 14) -> some View {
+        (Text("Equipment: ").foregroundStyle(ROP.textDim) + Text(names.joined(separator: ", ")).foregroundStyle(ROP.inkSoft))
+            .font(.barlow(size))
     }
 
     var body: some View {
@@ -263,6 +339,17 @@ private struct ActivityCard: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(ROP.fieldTint, in: RoundedRectangle(cornerRadius: ROP.radiusMedium))
             }
+            if !activity.checklistItems.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(Array(activity.checklistItems.enumerated()), id: \.offset) { _, item in
+                        Label(item, systemImage: "circle").font(.barlow(15)).foregroundStyle(ROP.inkSoft)
+                            .labelStyle(ChecklistLabelStyle())
+                    }
+                }
+            }
+            if !activity.equipmentNames.isEmpty {
+                equipmentLine(activity.equipmentNames)
+            }
             if activity.isBlock {
                 VStack(alignment: .leading, spacing: 6) {
                     ForEach(activity.liveStations) { st in
@@ -272,12 +359,23 @@ private struct ActivityCard: View {
                                 Text(st.name ?? "Station").font(.barlow(15, .semibold)).foregroundStyle(ROP.ink)
                                 let who = st.coach?.full.isEmpty == false ? st.coach!.full : st.helperName
                                 if let who, !who.isEmpty { Text(who).font(.barlow(13)).foregroundStyle(ROP.textMuted) }
+                                if !st.equipmentNames.isEmpty { equipmentLine(st.equipmentNames, size: 13) }
                             }
                         }
                     }
                 }
                 .padding(.top, 2)
             }
+        }
+    }
+}
+
+/// A checklist step: a small hollow circle, then the text.
+struct ChecklistLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            configuration.icon.font(.system(size: 9)).foregroundStyle(ROP.textDim)
+            configuration.title
         }
     }
 }

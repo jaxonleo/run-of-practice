@@ -3,6 +3,7 @@ import SwiftUI
 // The app's root: sign-in until there's a session, then the coach's tabs.
 struct RootView: View {
     @ObservedObject var auth: AuthModel
+    @ObservedObject private var helperLinks = HelperLinks.shared
 
     var body: some View {
         Group {
@@ -17,6 +18,7 @@ struct RootView: View {
             }
         }
         .animation(.easeInOut(duration: 0.2), value: auth.state)
+        .fullScreenCover(item: $helperLinks.open) { HelperLiveView(token: $0.id) }
     }
 }
 
@@ -41,6 +43,10 @@ private struct SignedInRoot: View {
         .task {
             store.startSync()
             await store.refresh()
+            await store.setUpReminders()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .ropDeviceToken)) { note in
+            if let token = note.object as? String { Task { await store.registerDevice(token: token) } }
         }
         .onChange(of: scenePhase) { _, phase in
             switch phase {
@@ -87,9 +93,29 @@ struct MainTabs: View {
             LiveFlowView(presenter: live)
                 .preferredColorScheme(.dark)
         }
+        .onReceive(PushRouter.shared.$pending.compactMap { $0 }) { route in handle(route) }
         .onAppear {
             live.onClosed = { Task { await store.refresh() } }
             auth.onTokenRefresh = { [weak live] token in live?.liveStore?.updateAccessToken(token) }
+        }
+    }
+}
+
+extension MainTabs {
+    /// A tapped reminder. Setup and live go straight to the practice-day
+    /// cover; practice and plan go to Home, which opens them.
+    fileprivate func handle(_ route: PushRoute) {
+        switch route {
+        case .setup(let id), .live(let id):
+            PushRouter.shared.pending = nil
+            Task {
+                await store.refresh()
+                guard let p = store.data.practices.first(where: { $0.id == id }), live.flow == nil else { return }
+                if let s = store.liveSession(for: id) { await live.open(session: s, practice: p, store: store) }
+                else if store.canRun(teamId: p.teamId) { try? await live.start(practice: p, store: store) }
+            }
+        case .practice, .plan:
+            tab = .home   // HomeView takes it from here
         }
     }
 }

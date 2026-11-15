@@ -22,6 +22,16 @@ final class AppStore: ObservableObject {
         self.userId = userId
         self.auth = auth
         if let cached = Self.readCache(userId: userId) { data = cached }
+        // Siri and Shortcuts read the signed-in coach's cached schedule.
+        UserDefaults.standard.set(userId, forKey: Self.lastUserKey)
+    }
+
+    static let lastUserKey = "rop.lastUserId"
+
+    /// The cached schedule of whoever is signed in, for App Intents.
+    static func cachedSnapshot() -> (userId: String, data: Snapshot)? {
+        guard let id = UserDefaults.standard.string(forKey: lastUserKey), let s = readCache(userId: id) else { return nil }
+        return (id, s)
     }
 
     // MARK: Lookups
@@ -183,7 +193,7 @@ final class AppStore: ObservableObject {
             async let staff: [StaffMember] = api.select("team_staff", notArchived.merging([
                 "select": "id,team_id,user_id,first_name,last_name,role,can_build_practices,invite_email,head_coach_shares_library,assistant_shares_library"]) { $1 })
             async let practices: [Practice] = api.select("practices", notArchived.merging([
-                "select": "id,team_id,name,status,scheduled_at,scheduled_duration_minutes,location_name_snapshot"]) { $1 })
+                "select": "id,team_id,name,status,scheduled_at,scheduled_duration_minutes,location_name_snapshot,series_id"]) { $1 })
             async let live: [LiveSessionSummary] = api.select("practice_live_sessions", [
                 "select": "id,practice_id,status,controller_user_id,created_at,setup_confirmed_at", "status": "eq.active"])
             async let library = loadLibrary(api)
@@ -254,6 +264,7 @@ final class AppStore: ObservableObject {
 
     static func clearCache(userId: String) {
         if let url = cacheURL(userId: userId) { try? FileManager.default.removeItem(at: url) }
+        UserDefaults.standard.removeObject(forKey: lastUserKey)
     }
 }
 
