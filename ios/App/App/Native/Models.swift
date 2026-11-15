@@ -36,6 +36,15 @@ struct Player: Codable, Identifiable, Hashable {
     let lastName: String?
     let jerseyNumber: String?
     let positions: [String]?
+    var bats: String? = nil
+    var throwHand: String? = nil
+    var notes: String? = nil
+
+    // `throws` is a Swift keyword, so the column maps to throwHand.
+    enum CodingKeys: String, CodingKey {
+        case id, teamId, firstName, lastName, jerseyNumber, positions, bats, notes
+        case throwHand = "throws"
+    }
 
     var name: String { [firstName, lastName].compactMap { $0 }.joined(separator: " ") }
 }
@@ -48,6 +57,9 @@ struct StaffMember: Codable, Identifiable, Hashable {
     let lastName: String?
     let role: String?
     var canBuildPractices: Bool? = nil
+    var inviteEmail: String? = nil
+    var headCoachSharesLibrary: Bool? = nil
+    var assistantSharesLibrary: Bool? = nil
 
     var name: String { [firstName, lastName].compactMap { $0 }.joined(separator: " ").trimmingCharacters(in: .whitespaces) }
     // Same labels as ROLE_LABELS in constants.js.

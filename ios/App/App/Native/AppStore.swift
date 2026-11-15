@@ -179,9 +179,9 @@ final class AppStore: ObservableObject {
             async let teams: [Team] = api.select("teams", notArchived.merging([
                 "select": "id,name,sport,timezone,color_primary,organization_id,owner_user_id", "order": "name"]) { $1 })
             async let players: [Player] = api.select("players", notArchived.merging([
-                "select": "id,team_id,first_name,last_name,jersey_number,positions"]) { $1 })
+                "select": "id,team_id,first_name,last_name,jersey_number,positions,bats,throws,notes"]) { $1 })
             async let staff: [StaffMember] = api.select("team_staff", notArchived.merging([
-                "select": "id,team_id,user_id,first_name,last_name,role,can_build_practices"]) { $1 })
+                "select": "id,team_id,user_id,first_name,last_name,role,can_build_practices,invite_email,head_coach_shares_library,assistant_shares_library"]) { $1 })
             async let practices: [Practice] = api.select("practices", notArchived.merging([
                 "select": "id,team_id,name,status,scheduled_at,scheduled_duration_minutes,location_name_snapshot"]) { $1 })
             async let live: [LiveSessionSummary] = api.select("practice_live_sessions", [

@@ -1,7 +1,7 @@
 import SwiftUI
 
-// Teams: my teams, then a team's roster, coaches and schedule (read-only
-// until the team phase, 5).
+// Teams: my teams, then a team's roster and coaches. The head coach adds,
+// edits and removes players, invites and manages coaches (TeamEditing.swift).
 struct TeamsView: View {
     @ObservedObject var store: AppStore
 
@@ -50,10 +50,20 @@ struct TeamDetailView: View {
     @ObservedObject var store: AppStore
     let team: Team
     @State private var section = 0
+    @State private var sort: RosterSort = .firstName
+    @State private var invites: [TeamInvite] = []
+    @State private var editingPlayer: PlayerSheet?
+    @State private var coachEditor: CoachEditorMode?
+    @State private var permissionsFor: StaffKey?
+    @State private var removeCoach: StaffMember?
+    @State private var actionError: String?
+
+    private var canManage: Bool { store.canManage(teamId: team.id) }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
+                OfflineBanner(store: store)
                 HStack(spacing: 12) {
                     TeamBadge(team: team, size: 52)
                     VStack(alignment: .leading, spacing: 2) {
@@ -72,25 +82,83 @@ struct TeamDetailView: View {
         }
         .background(ROP.canvas)
         .navigationBarTitleDisplayMode(.inline)
-        .refreshable { await store.refresh() }
+        .toolbar {
+            if canManage {
+                ToolbarItem(placement: .primaryAction) {
+                    Button {
+                        if section == 0 { editingPlayer = PlayerSheet(player: nil) } else { coachEditor = .add(teamId: team.id) }
+                    } label: { Label(section == 0 ? "Add player" : "Invite coach", systemImage: "plus") }
+                }
+            }
+        }
+        .sheet(item: $editingPlayer) { PlayerEditor(store: store, team: team, player: $0.player) }
+        .sheet(item: $coachEditor) { CoachEditor(store: store, mode: $0) { Task { await reloadInvites() } } }
+        .sheet(item: $permissionsFor) { PermissionsSheet(store: store, team: team, staffId: $0.id) }
+        .confirmationDialog("Remove \(removeCoach?.name ?? "coach")?", isPresented: Binding(get: { removeCoach != nil }, set: { if !$0 { removeCoach = nil } }),
+                            titleVisibility: .visible, presenting: removeCoach) { c in
+            Button("Remove", role: .destructive) { run { try await store.archiveStaff(c.id) } }
+        } message: { c in Text("This removes \(c.name.isEmpty ? "this coach" : c.name) from \(team.name).") }
+        .alert("Couldn't do that", isPresented: Binding(get: { actionError != nil }, set: { if !$0 { actionError = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: { Text(actionError ?? "") }
+        .task { await reloadInvites() }
+        .refreshable { await store.refresh(); await reloadInvites() }
     }
+
+    private func reloadInvites() async {
+        guard canManage else { invites = []; return }
+        invites = await store.loadInvites(teamId: team.id)
+    }
+
+    private func run(_ action: @escaping () async throws -> Void) {
+        Task {
+            do { try await action() } catch { actionError = rosterErrorMessage(error) }
+            await reloadInvites()
+        }
+    }
+
+    // MARK: Roster
 
     private var roster: some View {
         let players = store.players(of: team.id)
-        return VStack(spacing: 0) {
-            if players.isEmpty { EmptyState(icon: "person", title: "No players yet") }
-            ForEach(Array(players.enumerated()), id: \.element.id) { i, p in
-                HStack(spacing: 12) {
-                    Text(p.jerseyNumber.flatMap { $0.isEmpty ? nil : "#\($0)" } ?? "–")
-                        .font(.mono(15, .medium)).foregroundStyle(ROP.field)
-                        .frame(width: 40, alignment: .leading)
-                    Text(p.name).font(.barlow(17, .medium)).foregroundStyle(ROP.ink)
-                    Spacer()
-                    if let pos = p.positions, !pos.isEmpty {
-                        Text(pos.joined(separator: ", ")).font(.barlow(14)).foregroundStyle(ROP.textMuted).lineLimit(1)
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                SectionLabel("\(players.count) \(players.count == 1 ? "player" : "players")")
+                Spacer()
+                if players.count > 1 {
+                    Menu {
+                        Picker("Sort", selection: $sort) {
+                            ForEach(RosterSort.allCases) { Text($0.label).tag($0) }
+                        }
+                    } label: {
+                        Label(sort.label, systemImage: "arrow.up.arrow.down").font(.barlow(14, .semibold)).foregroundStyle(ROP.field)
                     }
                 }
-                .padding(.horizontal, 14).padding(.vertical, 12)
+            }
+            if players.isEmpty {
+                Card { EmptyState(icon: "person", title: "No players yet", message: canManage ? "Tap + to add your first player." : nil) }
+            } else if sort == .position {
+                ForEach(positionGroups(players), id: \.title) { group in
+                    SectionLabel("\(group.title) (\(group.players.count))", color: group.title == "No position" ? ROP.textDim : ROP.fieldAccent)
+                        .padding(.top, 4)
+                    playerList(group.players)
+                }
+            } else {
+                playerList(sorted(players))
+            }
+        }
+    }
+
+    private func playerList(_ players: [Player]) -> some View {
+        VStack(spacing: 0) {
+            ForEach(Array(players.enumerated()), id: \.element.id) { i, p in
+                // Only a manager's rows are buttons; a disabled button would
+                // dim the names for everyone else.
+                if canManage {
+                    Button { editingPlayer = PlayerSheet(player: p) } label: { playerRow(p) }.buttonStyle(.plain)
+                } else {
+                    playerRow(p)
+                }
                 if i < players.count - 1 { Divider().overlay(ROP.border).padding(.leading, 14) }
             }
         }
@@ -98,26 +166,160 @@ struct TeamDetailView: View {
         .overlay(RoundedRectangle(cornerRadius: ROP.radiusLarge).stroke(ROP.border, lineWidth: 1))
     }
 
-    private var coaches: some View {
-        let staff = store.staff(of: team.id)
-        return VStack(spacing: 0) {
-            if staff.isEmpty { EmptyState(icon: "person.2", title: "No coaches listed") }
-            ForEach(Array(staff.enumerated()), id: \.element.id) { i, s in
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(s.name.isEmpty ? "Invited coach" : s.name).font(.barlow(17, .medium)).foregroundStyle(ROP.ink)
-                        Text(s.roleLabel).font(.barlow(14)).foregroundStyle(ROP.textMuted)
-                    }
-                    Spacer()
-                    if s.userId?.lowercased() == store.userId {
-                        Text("YOU").font(.condensed(12, .black)).tracking(1.2).foregroundStyle(ROP.field)
-                    }
+    private func playerRow(_ p: Player) -> some View {
+        HStack(spacing: 12) {
+            Text(p.jerseyNumber.flatMap { $0.isEmpty ? nil : "#\($0)" } ?? "–")
+                .font(.mono(15, .medium)).foregroundStyle(ROP.field)
+                .frame(width: 40, alignment: .leading)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(p.name).font(.barlow(17, .medium)).foregroundStyle(ROP.ink)
+                if let notes = p.notes, !notes.isEmpty {
+                    Text(notes).font(.barlow(13)).foregroundStyle(ROP.textMuted).lineLimit(1)
                 }
-                .padding(.horizontal, 14).padding(.vertical, 12)
-                if i < staff.count - 1 { Divider().overlay(ROP.border).padding(.leading, 14) }
+            }
+            Spacer()
+            if let pos = p.positions, !pos.isEmpty {
+                Text(pos.joined(separator: "/")).font(.barlow(14)).foregroundStyle(ROP.textMuted).lineLimit(1)
+            }
+            if canManage { Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(ROP.textDim) }
+        }
+        .padding(.horizontal, 14).padding(.vertical, 12)
+        .contentShape(Rectangle())
+    }
+
+    private func sorted(_ players: [Player]) -> [Player] {
+        players.sorted { a, b in
+            switch sort {
+            case .firstName: return (a.firstName ?? "").localizedCaseInsensitiveCompare(b.firstName ?? "") == .orderedAscending
+            case .lastName: return (a.lastName ?? "").localizedCaseInsensitiveCompare(b.lastName ?? "") == .orderedAscending
+            case .jersey: return (Int(a.jerseyNumber ?? "") ?? Int.max) < (Int(b.jerseyNumber ?? "") ?? Int.max)
+            case .position: return false
             }
         }
-        .background(ROP.surface, in: RoundedRectangle(cornerRadius: ROP.radiusLarge))
-        .overlay(RoundedRectangle(cornerRadius: ROP.radiusLarge).stroke(ROP.border, lineWidth: 1))
+    }
+
+    /// Same as the website's Group: By Position: the sport's own position
+    /// order, a player under each of their positions, then "No position".
+    private func positionGroups(_ players: [Player]) -> [(title: String, players: [Player])] {
+        let byFirst: (Player, Player) -> Bool = { ($0.firstName ?? "").localizedCaseInsensitiveCompare($1.firstName ?? "") == .orderedAscending }
+        let order = RosterRules.positions(team.sport)
+        let used = Set(players.flatMap { $0.positions ?? [] })
+        let heads = order.filter(used.contains) + used.subtracting(order).sorted()
+        var out = heads.map { pos in (title: pos, players: players.filter { ($0.positions ?? []).contains(pos) }.sorted(by: byFirst)) }
+        let none = players.filter { ($0.positions ?? []).isEmpty }.sorted(by: byFirst)
+        if !none.isEmpty { out.append((title: "No position", players: none)) }
+        return out
+    }
+
+    // MARK: Coaches
+
+    private var coaches: some View {
+        // Head coach first, then everyone else in the server's order.
+        let staff = store.staff(of: team.id).enumerated()
+            .sorted { ($0.element.role == "head_coach" ? 0 : 1, $0.offset) < ($1.element.role == "head_coach" ? 0 : 1, $1.offset) }
+            .map(\.element)
+        return VStack(alignment: .leading, spacing: 8) {
+            SectionLabel("\(staff.count) \(staff.count == 1 ? "coach" : "coaches")")
+            VStack(spacing: 0) {
+                if staff.isEmpty { EmptyState(icon: "person.2", title: "No coaches listed") }
+                ForEach(Array(staff.enumerated()), id: \.element.id) { i, s in
+                    coachRow(s)
+                    if i < staff.count - 1 { Divider().overlay(ROP.border).padding(.leading, 14) }
+                }
+            }
+            .background(ROP.surface, in: RoundedRectangle(cornerRadius: ROP.radiusLarge))
+            .overlay(RoundedRectangle(cornerRadius: ROP.radiusLarge).stroke(ROP.border, lineWidth: 1))
+
+            if !invites.isEmpty {
+                SectionLabel("Pending invites").padding(.top, 8)
+                VStack(spacing: 0) {
+                    ForEach(Array(invites.enumerated()), id: \.element.id) { i, inv in
+                        inviteRow(inv)
+                        if i < invites.count - 1 { Divider().overlay(ROP.border).padding(.leading, 14) }
+                    }
+                }
+                .background(ROP.surface, in: RoundedRectangle(cornerRadius: ROP.radiusLarge))
+                .overlay(RoundedRectangle(cornerRadius: ROP.radiusLarge).stroke(ROP.border, lineWidth: 1))
+            }
+        }
+    }
+
+    private func coachRow(_ s: StaffMember) -> some View {
+        let isMe = s.userId?.lowercased() == store.userId
+        let isHead = s.role == "head_coach"
+        return HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(s.name.isEmpty ? "Invited coach" : s.name).font(.barlow(17, .medium)).foregroundStyle(ROP.ink)
+                Text(s.roleLabel + (s.canBuildPractices == true && !isHead ? " · Plans practices" : ""))
+                    .font(.barlow(14)).foregroundStyle(ROP.textMuted)
+            }
+            Spacer()
+            if isMe {
+                Text("YOU").font(.condensed(12, .black)).tracking(1.2).foregroundStyle(ROP.field)
+            }
+            if canManage {
+                Menu {
+                    if !isHead { Button { permissionsFor = StaffKey(id: s.id) } label: { Label("Permissions", systemImage: "lock.shield") } }
+                    Button { coachEditor = .edit(s) } label: { Label("Edit", systemImage: "pencil") }
+                    // A head coach can't remove their own row (the team would
+                    // have no manager); the server refuses it too.
+                    if !(isMe && isHead) {
+                        Button(role: .destructive) { removeCoach = s } label: { Label("Remove", systemImage: "person.badge.minus") }
+                    }
+                } label: {
+                    Image(systemName: "ellipsis").font(.body.weight(.semibold)).foregroundStyle(ROP.textMuted)
+                        .frame(width: 36, height: 36).contentShape(Rectangle())
+                }
+                .accessibilityLabel("Options for \(s.name)")
+            } else if isMe && !isHead {
+                Button("Permissions") { permissionsFor = StaffKey(id: s.id) }
+                    .font(.barlow(14, .semibold)).tint(ROP.field)
+            }
+        }
+        .padding(.horizontal, 14).padding(.vertical, 10)
+    }
+
+    private func inviteRow(_ inv: TeamInvite) -> some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(inv.name.isEmpty ? inv.email : inv.name).font(.barlow(17, .medium)).foregroundStyle(ROP.ink)
+                Text("\(inv.roleLabel) · \(inv.isPending ? "Invite pending" : "Declined")").font(.barlow(14)).foregroundStyle(inv.isPending ? ROP.textMuted : ROP.caution)
+                Text(inv.email).font(.barlow(13)).foregroundStyle(ROP.textDim).lineLimit(1)
+            }
+            Spacer()
+            Menu {
+                // Resend reuses invite_team_staff's upsert by email, like the website.
+                Button { run { try await store.inviteCoach(teamId: team.id, name: inv.name, role: inv.role ?? "assistant_coach", email: inv.email) } } label: {
+                    Label(inv.isPending ? "Resend" : "Request again", systemImage: "paperplane")
+                }
+                Button { coachEditor = .editInvite(inv) } label: { Label("Edit", systemImage: "pencil") }
+                Button(role: .destructive) { run { try await store.cancelInvite(inv.id) } } label: { Label("Clear", systemImage: "xmark") }
+            } label: {
+                Image(systemName: "ellipsis").font(.body.weight(.semibold)).foregroundStyle(ROP.textMuted)
+                    .frame(width: 36, height: 36).contentShape(Rectangle())
+            }
+            .accessibilityLabel("Options for invite to \(inv.email)")
+        }
+        .padding(.horizontal, 14).padding(.vertical, 10)
     }
 }
+
+enum RosterSort: String, CaseIterable, Identifiable {
+    case firstName, lastName, jersey, position
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .firstName: return "First name"
+        case .lastName: return "Last name"
+        case .jersey: return "Number"
+        case .position: return "By position"
+        }
+    }
+}
+
+private struct PlayerSheet: Identifiable {
+    let player: Player?
+    var id: String { player?.id ?? "new" }
+}
+
+private struct StaffKey: Identifiable { let id: String }
