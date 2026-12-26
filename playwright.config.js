@@ -20,6 +20,9 @@ export default defineConfig({
   // session's control ("Read-only · has control"). fullyParallel:false
   // alone only serializes tests *within* a file, not across files/projects.
   workers: 1,
+  // Staging has slow spells of 15 s or more a page, so loading waits are 30 s
+  // and a test, which can hold several of them, gets 90 s.
+  timeout: 90_000,
   retries: process.env.CI ? 1 : 0,
   reporter: 'list',
   use: {

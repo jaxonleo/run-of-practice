@@ -37,6 +37,7 @@ struct SettingsView: View {
                 NavigationLink { RemindersSettingsView(store: store) } label: {
                     Label("Reminders", systemImage: "bell.badge")
                 }
+                NavigationLink { LiveAudioView() } label: { Label("Live practice audio", systemImage: "speaker.wave.2") }
                 if gettingStartedHidden {
                     Button { gettingStartedHidden = false; dismiss() } label: { Label("Show Getting started", systemImage: "checklist") }
                 }

@@ -19,7 +19,7 @@ test.afterAll(async () => {
 test('T1: a second team shows the Free team limit and blocks Save', async ({ page }) => {
   await page.goto('/teams');
   await page.getByRole('button', { name: '+ Team' }).click();
-  await expect(page.getByText('Coaching more than one team? Free covers one team.')).toBeVisible({ timeout: 15000 });
+  await expect(page.getByText('Coaching more than one team? Free covers one team.')).toBeVisible({ timeout: 30000 });
   // At the cap the form is replaced by the notice and a Close button.
   await expect(page.getByRole('button', { name: 'Close', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Save', exact: true })).toHaveCount(0);
@@ -29,17 +29,17 @@ test('T2: a third coach shows the staff limit', async ({ page }) => {
   await page.goto(`/team/${QA_FREE_TEAM_ID}/roster`);
   await page.getByRole('button', { name: /Coaches/ }).click();
   await page.getByRole('button', { name: '+ Add' }).click();
-  await expect(page.getByText('Your staff is growing. Free teams include you and up to two assistant coaches.')).toBeVisible({ timeout: 15000 });
+  await expect(page.getByText('Your staff is growing. Free teams include you and up to two assistant coaches.')).toBeVisible({ timeout: 30000 });
   await expect(page.getByRole('button', { name: 'Close', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Save', exact: true })).toHaveCount(0);
 });
 
 test('L2: a 21st drill is refused with the full-library notice', async ({ page }) => {
   await page.goto('/library');
-  await expect(page.getByText('20 of 20 saved drills')).toBeVisible({ timeout: 15000 });
+  await expect(page.getByText('20 of 20 saved drills')).toBeVisible({ timeout: 30000 });
   // The cap is checked as the form opens: notice and Close, no form to fill.
   await page.getByRole('button', { name: '+ Add Drill' }).click();
-  await expect(page.getByText('Your library is full.')).toBeVisible({ timeout: 15000 });
+  await expect(page.getByText('Your library is full.')).toBeVisible({ timeout: 30000 });
   await expect(page.getByRole('button', { name: 'Close', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Save', exact: true })).toHaveCount(0);
   await expect(page.locator('.modal input.inp')).toHaveCount(0);
@@ -49,17 +49,17 @@ test('L3: a third template shows the template limit', async ({ page }) => {
   await page.goto('/library');
   await page.getByRole('button', { name: 'Templates', exact: true }).click();
   await page.getByRole('button', { name: '+ New Template' }).click();
-  await expect(page.getByText('Templates turn your best practice into a one-tap start.')).toBeVisible({ timeout: 15000 });
+  await expect(page.getByText('Templates turn your best practice into a one-tap start.')).toBeVisible({ timeout: 30000 });
 });
 
 test('H1: history shows the 10 most recent with a hidden-count footer', async ({ page }) => {
   await page.goto(`/team/${QA_FREE_TEAM_ID}/goals`);
   await page.getByRole('button', { name: 'History', exact: true }).click();
-  await expect(page.getByText(/Showing your 10 most recent practices\. \d+ older practices are saved\./)).toBeVisible({ timeout: 15000 });
+  await expect(page.getByText(/Showing your 10 most recent practices\. \d+ older practices are saved\./)).toBeVisible({ timeout: 30000 });
 });
 
 test('G2: Next Practice Guidance shows one priority plus the preview', async ({ page }) => {
   await page.goto(`/team/${QA_FREE_TEAM_ID}/goals`);
-  await expect(page.getByText(/\d+ more categories are below target\. Pro shows all of them/)).toBeVisible({ timeout: 15000 });
+  await expect(page.getByText(/\d+ more categories are below target\. Pro shows all of them/)).toBeVisible({ timeout: 30000 });
   await expect(page.getByRole('button', { name: 'Show all categories' })).toHaveCount(0);
 });

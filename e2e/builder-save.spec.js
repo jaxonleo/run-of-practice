@@ -14,7 +14,7 @@ let createdTemplateId = null;
 
 test('Builder: adding a drill and saving as a template actually persists', async ({ page }) => {
   await page.goto('/builder/new');
-  await page.waitForSelector('text=Layup Lines', { timeout: 15000 });
+  await page.waitForSelector('text=Layup Lines', { timeout: 30000 });
 
   // Click-to-add (BB Builder convention) -- adds the library drill to the
   // Run of Practice.

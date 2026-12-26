@@ -79,6 +79,8 @@ struct LivePracticeView: View {
 
     // MARK: Header
 
+    @AppStorage(CuePrefs.onKey) private var audioOn = true
+
     private var header: some View {
         HStack(spacing: 10) {
             Button { store.close() } label: {
@@ -89,6 +91,15 @@ struct LivePracticeView: View {
             .buttonStyle(.bordered)
             .tint(.white)
             .accessibilityLabel("Close live screen")
+            Button { store.toggleAudio() } label: {
+                Image(systemName: audioOn ? "speaker.wave.2.fill" : "speaker.slash.fill")
+                    .font(.system(size: 15, weight: .bold))
+                    .frame(width: 22, height: 22)
+            }
+            .buttonStyle(.bordered)
+            .tint(.white)
+            .accessibilityLabel("Sounds and voice")
+            .accessibilityValue(audioOn ? "On" : "Off")
             Spacer()
             Circle()
                 .fill(store.syncHealthy ? Palette.accent : Palette.caution)

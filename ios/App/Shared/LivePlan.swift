@@ -131,10 +131,14 @@ struct LivePlan {
         return nil
     }
 
+    /// A transition or an intro, which moves on when its time is up.
+    var advancesItself: Bool {
+        (isBlock && blockRotates && inTransition) || ((isBlock || isScrimmage) && inIntro)
+    }
+
     // A station transition or a block/scrimmage intro that has run out moves
     // itself on (the server re-checks the timing, so asking early is harmless).
     var autoAdvanceDue: Bool {
-        let timed = (isBlock && blockRotates && inTransition) || ((isBlock || isScrimmage) && inIntro)
-        return isActive && timed && !isPaused && phaseSeconds > 0 && elapsed >= Double(phaseSeconds)
+        return isActive && advancesItself && !isPaused && phaseSeconds > 0 && elapsed >= Double(phaseSeconds)
     }
 }

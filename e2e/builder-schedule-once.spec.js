@@ -20,7 +20,7 @@ test('Builder: clicking Schedule Practice repeatedly creates exactly one practic
   });
 
   await page.goto('/builder/new');
-  await page.waitForSelector('text=Layup Lines', { timeout: 15000 });
+  await page.waitForSelector('text=Layup Lines', { timeout: 30000 });
   await page.getByText('Layup Lines', { exact: true }).click();
   await expect(page.locator('.li', { hasText: 'Layup Lines' })).toBeVisible();
 

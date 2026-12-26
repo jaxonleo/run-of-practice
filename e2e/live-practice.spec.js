@@ -12,11 +12,11 @@ let createdPracticeId = null;
 
 test('Run Now takes a built practice into a real live coaching view', async ({ page }) => {
   await page.goto('/builder/new');
-  await page.waitForSelector('text=Layup Lines', { timeout: 15000 });
+  await page.waitForSelector('text=Layup Lines', { timeout: 30000 });
   await page.getByText('Layup Lines', { exact: true }).click();
 
   await page.getByRole('button', { name: 'Run Now', exact: true }).click();
-  await page.waitForURL(/\/run\//, { timeout: 15000 });
+  await page.waitForURL(/\/run\//, { timeout: 30000 });
   createdPracticeId = page.url().split('/run/')[1];
 
   await page.getByRole('button', { name: 'Run Practice', exact: true }).click();
@@ -35,7 +35,7 @@ test('Run Now takes a built practice into a real live coaching view', async ({ p
   // reads "End Practice" instead of an ambiguous "Next >" -- see
   // isFinalAdvance in CommandScreen.jsx. Not a regression in this test;
   // the expected button label changed on purpose.
-  await expect(page.getByRole('button', { name: 'End Practice', exact: true })).toBeVisible({ timeout: 10000 });
+  await expect(page.getByRole('button', { name: 'End Practice', exact: true })).toBeVisible({ timeout: 30000 });
   await expect(page.getByRole('button', { name: '+1m' })).toBeVisible();
   await expect(page.getByText('Layup Lines')).toBeVisible();
 

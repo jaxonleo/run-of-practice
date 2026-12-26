@@ -38,10 +38,10 @@ test('End Practice: real in-flight state, session completes, activity log closes
   });
 
   await page.goto('/builder/new');
-  await page.waitForSelector('text=Layup Lines', { timeout: 15000 });
+  await page.waitForSelector('text=Layup Lines', { timeout: 30000 });
   await page.getByText('Layup Lines', { exact: true }).click();
   await page.getByRole('button', { name: 'Run Now', exact: true }).click();
-  await page.waitForURL(/\/run\//, { timeout: 15000 });
+  await page.waitForURL(/\/run\//, { timeout: 30000 });
   createdPracticeId = page.url().split('/run/')[1];
   await page.getByRole('button', { name: 'Run Practice', exact: true }).click();
 
@@ -59,7 +59,7 @@ test('End Practice: real in-flight state, session completes, activity log closes
   await dismissAudioPrompt(3000);
 
   const endBtn = page.getByRole('button', { name: 'End Practice', exact: true });
-  await expect(endBtn).toBeVisible({ timeout: 10000 });
+  await expect(endBtn).toBeVisible({ timeout: 30000 });
   await dismissAudioPrompt(5000);
   await endBtn.click();
 
@@ -78,7 +78,7 @@ test('End Practice: real in-flight state, session completes, activity log closes
     await page.waitForTimeout(200);
   }
 
-  await expect(page.getByText('Practice Complete', { exact: true })).toBeVisible({ timeout: 10000 });
+  await expect(page.getByText('Practice Complete', { exact: true })).toBeVisible({ timeout: 30000 });
 
   const admin = stagingAdminClient();
   const { data: sessionRow, error: sessionErr } = await admin

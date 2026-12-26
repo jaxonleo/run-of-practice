@@ -126,6 +126,14 @@ final class LiveStore: ObservableObject {
         }
     }
 
+    /// Sounds and voice on or off, here and in Settings.
+    func toggleAudio() {
+        let on = !CuePrefs.isOn
+        UserDefaults.standard.set(on, forKey: CuePrefs.onKey)
+        CuePrefs.applyToLockedPhone()
+        if on { cues.say("Audio on") } else { cues.stopAll() }
+    }
+
     func stop() {
         if Self.current === self { Self.current = nil }
         ticker?.invalidate()
@@ -501,7 +509,8 @@ final class LiveStore: ObservableObject {
         let p = plan
         guard p.isActive else { return }
         let key = p.phaseKey
-        cues.update(phaseKey: key, phaseSeconds: p.phaseSeconds, remaining: p.remaining, running: !p.isPaused)
+        cues.update(phaseKey: key, phaseSeconds: p.phaseSeconds, remaining: p.remaining, running: !p.isPaused,
+                    advancesItself: p.advancesItself)
         syncLiveActivity()
         // Same rule as the web: a finished transition or intro moves itself on.
         if p.autoAdvanceDue, autoAdvanceKey != key {

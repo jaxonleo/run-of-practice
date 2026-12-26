@@ -43,7 +43,7 @@ async function signInAs(page, baseURL, email, file) {
     { key: `sb-${projectRef}-auth-token`, session }
   );
   await page.goto(baseURL);
-  await page.waitForSelector('text=Home', { timeout: 15000 });
+  await page.waitForSelector('text=Home', { timeout: 30000 });
 
   fs.mkdirSync(path.dirname(file), { recursive: true });
   await page.context().storageState({ path: file });
