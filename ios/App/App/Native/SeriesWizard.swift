@@ -7,11 +7,6 @@ import SwiftUI
 // Also here: cancelling a practice ("this one" or "this and future" in a
 // series) and restoring a cancelled one, like PracticeDetail.jsx.
 
-private struct SeriesLocation: Decodable, Identifiable, Hashable {
-    let id: String
-    let name: String
-}
-
 extension AppStore {
     /// cancelPractice: "future" cancels this and later non-completed practices in the series.
     func cancelPractice(_ practice: Practice, future: Bool) async throws {
@@ -44,10 +39,10 @@ struct SeriesWizard: View {
     @State private var duration = 60
     @State private var rangeStart = Calendar.current.startOfDay(for: .now)
     @State private var rangeEnd = Calendar.current.date(byAdding: .day, value: 56, to: Calendar.current.startOfDay(for: .now))!
-    @State private var locations: [SeriesLocation] = []
+    @State private var locations: [CoachLocation] = []
+    @State private var teamLocations: [TeamLocationLink] = []
     @State private var locationId: String?
     @State private var addingLocation = false
-    @State private var newLocation = ""
     @State private var reviewing = false
     @State private var deselected: Set<String> = []
     @State private var saving = false
@@ -67,11 +62,16 @@ struct SeriesWizard: View {
         }
         .tint(ROP.field)
         .interactiveDismissDisabled(saving)
+        .sheet(isPresented: $addingLocation) {
+            LocationEditor(store: store, location: nil, teamId: teamId) { l in
+                locations.upsert(l)
+                locationId = l.id
+            }
+        }
         .task {
             if teamId.isEmpty { teamId = presetTeamId.flatMap { id in myTeams.first { $0.id == id }?.id } ?? myTeams.first?.id ?? "" }
-            if let api = try? await store.api() {
-                locations = (try? await api.select("locations", ["select": "id,name", "archived_at": "is.null", "order": "name"])) ?? []
-            }
+            locations = (try? await store.loadLocations()) ?? []
+            teamLocations = (try? await store.loadTeamLocationLinks()) ?? []
         }
     }
 
@@ -109,16 +109,9 @@ struct SeriesWizard: View {
             ROPSection("Location (optional)") {
                 Picker("Location", selection: $locationId) {
                     Text("None").tag(String?.none)
-                    ForEach(locations) { Text($0.name).tag(Optional($0.id)) }
+                    ForEach(locations.forTeam(teamId, links: teamLocations, keeping: locationId)) { Text($0.name).tag(Optional($0.id)) }
                 }
-                if addingLocation {
-                    HStack {
-                        TextField("New location name", text: $newLocation)
-                        Button("Add") { addLocation() }.disabled(newLocation.trimmingCharacters(in: .whitespaces).isEmpty)
-                    }
-                } else {
-                    Button("Add a location") { addingLocation = true }
-                }
+                Button("Add a location") { addingLocation = true }
             }
             if let error { ROPSection { Text(error).foregroundStyle(ROP.danger) } }
         }
@@ -222,25 +215,6 @@ struct SeriesWizard: View {
     }
 
     // MARK: Actions
-
-    private func addLocation() {
-        let name = newLocation.trimmingCharacters(in: .whitespaces)
-        guard !name.isEmpty else { return }
-        Task {
-            do {
-                let api = try await store.api()
-                var row: [String: Any] = ["name": name]
-                if let org = store.team(teamId)?.organizationId { row["organization_id"] = org } else { row["owner_user_id"] = store.userId }
-                let made: [SeriesLocation] = try await api.insert("locations", [row], select: "id,name")
-                if let loc = made.first {
-                    locations.append(loc)
-                    locations.sort { $0.name < $1.name }
-                    locationId = loc.id
-                }
-                newLocation = ""; addingLocation = false
-            } catch { self.error = "Couldn't add the location. \(error.localizedDescription)" }
-        }
-    }
 
     private func create() {
         saving = true; error = nil

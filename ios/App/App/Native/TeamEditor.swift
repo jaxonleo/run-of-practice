@@ -24,14 +24,6 @@ enum TeamRules {
     }
 }
 
-private struct TeamLocation: Decodable, Identifiable {
-    let id: String
-    let name: String
-    let ownerUserId: String?
-    let organizationId: String?
-}
-private struct TeamLocationLink: Decodable { let locationId: String }
-
 extension AppStore {
     func createTeam(name: String, sport: String, color: String) async throws {
         let api = try await api()
@@ -71,7 +63,8 @@ struct TeamEditor: View {
     @State private var name = ""
     @State private var sport = "Basketball"
     @State private var color: String
-    @State private var locations: [TeamLocation] = []
+    @State private var locations: [CoachLocation] = []
+    @State private var addingLocation = false
     @State private var selectedLocations: Set<String> = []
     @State private var locationsLoaded = false
     @State private var atLimit: Int?? = nil
@@ -116,6 +109,14 @@ struct TeamEditor: View {
         }
         .tint(ROP.field)
         .interactiveDismissDisabled(saving)
+        .sheet(isPresented: $addingLocation) {
+            LocationEditor(store: store, location: nil, teamId: team?.id, orgOnly: true) { l in
+                locations.upsert(l)
+                // Picked only when the team already narrows its list: a first
+                // pick would hide every other location from this team.
+                if !selectedLocations.isEmpty { selectedLocations.insert(l.id) }
+            }
+        }
         .task { await setUp() }
     }
 
@@ -145,7 +146,7 @@ struct TeamEditor: View {
         if let team, locationsLoaded {
             ROPSection {
                 if locations.isEmpty {
-                    Text("No locations yet. Add them on the website under Locations.").foregroundStyle(ROP.textMuted)
+                    Text("No locations yet.").foregroundStyle(ROP.textMuted)
                 }
                 ForEach(locations) { l in
                     Button {
@@ -158,6 +159,7 @@ struct TeamEditor: View {
                         }
                     }
                 }
+                Button { addingLocation = true } label: { Label("Add a location", systemImage: "plus") }
             } header: { SectionLabel("Locations this team uses") } footer: {
                 Text(selectedLocations.isEmpty
                      ? "No restriction set. Every location shows when building a practice for \(team.name)."
@@ -178,14 +180,15 @@ struct TeamEditor: View {
         if let team {
             name = team.name
             sport = team.sport ?? "Basketball"
-            guard let api = try? await store.api() else { return }
-            let all: [TeamLocation] = (try? await api.select("locations", ["select": "id,name,owner_user_id,organization_id", "archived_at": "is.null", "order": "name"])) ?? []
-            locations = all.filter { l in
+            // Without both lists, saving could wipe the team's picks: leave the section out.
+            guard let all = try? await store.loadLocations() else { return }
+            let shown = all.filter { l in
                 if let org = team.organizationId { return l.organizationId == org }
                 return l.ownerUserId?.lowercased() == store.userId
             }
-            let links: [TeamLocationLink] = (try? await api.select("team_locations", ["select": "location_id", "team_id": "eq.\(team.id)"])) ?? []
-            selectedLocations = Set(links.map(\.locationId))
+            guard let links = try? await store.loadTeamLocationLinks() else { return }
+            locations = shown
+            selectedLocations = Set(links.filter { $0.teamId == team.id }.map(\.locationId))
             locationsLoaded = true
         } else {
             // UX pre-check only (the server's cap trigger is the real gate), failing open.

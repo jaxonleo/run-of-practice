@@ -110,6 +110,15 @@ struct ROPTabStrip<T: Hashable>: View {
     var uppercase = false
 
     var body: some View {
+        ScrollViewReader { proxy in
+            strip
+                // A tab picked half off the edge slides fully into view.
+                .onChange(of: selection) { _, now in withAnimation { proxy.scrollTo(now, anchor: .center) } }
+                .onAppear { proxy.scrollTo(selection, anchor: .center) }
+        }
+    }
+
+    private var strip: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
                 ForEach(items, id: \.value) { item in
@@ -124,6 +133,7 @@ struct ROPTabStrip<T: Hashable>: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(on ? [.isSelected] : [])
+                    .id(item.value)
                 }
             }
             .padding(.horizontal, 8)

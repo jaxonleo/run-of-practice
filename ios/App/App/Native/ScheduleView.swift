@@ -115,7 +115,7 @@ struct ScheduleList: View {
 struct PracticeDetailView: View {
     @ObservedObject var store: AppStore
     @ObservedObject var live: LivePresenter
-    let practice: Practice
+    private let opened: Practice
     @State private var plan: [PlanActivity]?
     @State private var loadFailed = false
     @State private var opening = false
@@ -126,6 +126,15 @@ struct PracticeDetailView: View {
     @State private var confirmCancel = false
     @State private var actionError: String?
     @Environment(\.dismiss) private var dismiss
+
+    init(store: AppStore, live: LivePresenter, practice: Practice) {
+        self.store = store
+        self.live = live
+        opened = practice
+    }
+
+    /// The store's copy, so an edit, cancel or restore shows right away.
+    private var practice: Practice { store.data.practices.first { $0.id == opened.id } ?? opened }
 
     var body: some View {
         let team = store.team(practice.teamId)
@@ -170,7 +179,7 @@ struct PracticeDetailView: View {
                     }
                     .buttonStyle(.ropPrimary)
                     .disabled(opening)
-                } else if !practice.isCompleted, !current.isCancelled, store.canRun(teamId: practice.teamId) {
+                } else if !practice.isCompleted, !practice.isCancelled, store.canRun(teamId: practice.teamId) {
                     Button(opening ? "Starting…" : "Start Practice") {
                         opening = true
                         Task {
@@ -182,18 +191,18 @@ struct PracticeDetailView: View {
                     .buttonStyle(.ropPrimary)
                     .disabled(opening)
                 }
-                if current.isCancelled {
+                if practice.isCancelled {
                     Label("Cancelled", systemImage: "xmark.circle").font(.barlow(15, .semibold)).foregroundStyle(ROP.danger)
                 }
-                if !practice.isCompleted && !current.isCancelled && store.liveSession(for: practice.id) == nil {
+                if !practice.isCompleted && !practice.isCancelled && store.liveSession(for: practice.id) == nil {
                     Button("Who's out?") { markingOut = .forPractice(practice) }
                         .buttonStyle(.ropOutline)
                 }
                 if store.canManage(teamId: practice.teamId) && team?.isPaused != true && !practice.isCompleted && store.liveSession(for: practice.id) == nil {
-                    if current.isCancelled {
+                    if practice.isCancelled {
                         Button("Restore practice") {
                             Task {
-                                do { try await store.restorePractice(current) } catch { actionError = error.localizedDescription }
+                                do { try await store.restorePractice(practice) } catch { actionError = error.localizedDescription }
                             }
                         }
                         .buttonStyle(.ropOutline)
@@ -230,7 +239,7 @@ struct PracticeDetailView: View {
         .background(ROP.canvas)
         .ropInlineTitle(PracticeFormat.title(practice))
         .toolbar {
-            if !practice.isCompleted, !current.isCancelled, store.canPlan(teamId: practice.teamId) {
+            if !practice.isCompleted, !practice.isCancelled, store.canPlan(teamId: practice.teamId) {
                 ToolbarItem(placement: .primaryAction) {
                     Button(plan?.isEmpty == false ? "Edit" : "Plan") { builder = BuilderRoute(practiceId: practice.id) }
                 }
@@ -241,8 +250,8 @@ struct PracticeDetailView: View {
             Button("OK", role: .cancel) {}
         } message: { Text(actionError ?? "") }
         .confirmationDialog("Cancel this practice?", isPresented: $confirmCancel, titleVisibility: .visible) {
-            Button(current.seriesId != nil ? "Cancel this practice" : "Cancel practice", role: .destructive) { cancel(future: false) }
-            if current.seriesId != nil { Button("Cancel this & future", role: .destructive) { cancel(future: true) } }
+            Button(practice.seriesId != nil ? "Cancel this practice" : "Cancel practice", role: .destructive) { cancel(future: false) }
+            if practice.seriesId != nil { Button("Cancel this & future", role: .destructive) { cancel(future: true) } }
             Button("Never mind", role: .cancel) {}
         } message: { Text("This marks the slot as cancelled. The plan stays saved.") }
         .sheet(item: $markingOut) { AbsencePicker(store: store, mode: $0) { Task { await loadOut() } } }
@@ -255,12 +264,9 @@ struct PracticeDetailView: View {
         .onChange(of: store.data.loadedAt) { _, _ in Task { await loadPlan() } }
     }
 
-    /// The store's copy, so a cancel or restore shows right away.
-    private var current: Practice { store.data.practices.first { $0.id == practice.id } ?? practice }
-
     private func cancel(future: Bool) {
         Task {
-            do { try await store.cancelPractice(current, future: future); dismiss() }
+            do { try await store.cancelPractice(practice, future: future); dismiss() }
             catch { actionError = error.localizedDescription }
         }
     }
@@ -338,6 +344,10 @@ private struct ActivityCard: View {
                     Text("·").foregroundStyle(ROP.textDim)
                     Text(leader).font(.barlow(13)).foregroundStyle(ROP.textMuted).lineLimit(1)
                 }
+                if let area = activity.sublocations?.name, !area.isEmpty {
+                    Text("·").foregroundStyle(ROP.textDim)
+                    Text(area).font(.barlow(13, .semibold)).foregroundStyle(ROP.fieldAccent).lineLimit(1)
+                }
             }
             if let d = activity.description, !d.isEmpty {
                 Text(d).font(.barlow(15)).foregroundStyle(ROP.inkSoft)
@@ -370,6 +380,8 @@ private struct ActivityCard: View {
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(st.name ?? "Station").font(.barlow(15, .semibold)).foregroundStyle(ROP.ink)
                                 let who = st.coach?.full.isEmpty == false ? st.coach!.full : st.helperName
+                                let area = st.sublocations?.name ?? ""
+                                if !area.isEmpty { Text(area).font(.barlow(13, .semibold)).foregroundStyle(ROP.fieldAccent) }
                                 if let who, !who.isEmpty { Text(who).font(.barlow(13)).foregroundStyle(ROP.textMuted) }
                                 if !st.equipmentNames.isEmpty { equipmentLine(st.equipmentNames, size: 13) }
                             }

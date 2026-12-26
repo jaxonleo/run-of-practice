@@ -23,6 +23,9 @@ struct BuilderStation: Identifiable, Equatable {
     /// Who leads it: a team_staff row, or a helper by name (never both).
     var coachId: String?
     var helperName: String?
+    /// Part of the practice's location, and its name as last saved.
+    var areaId: String?
+    var areaName: String?
     var isNew: Bool { id.hasPrefix("new:") }
 }
 
@@ -37,6 +40,8 @@ struct BuilderActivity: Identifiable, Equatable {
     var equipment: [String] = []
     var coachId: String?
     var helperName: String?
+    var areaId: String?
+    var areaName: String?
     /// Checklist steps (Intro, Closer, Stretch, Water Break, Checklist).
     var items: [String] = []
     var benchmarkId: String?
@@ -82,12 +87,6 @@ struct BuilderActivity: Identifiable, Equatable {
     }
 }
 
-struct BuilderLocation: Decodable, Identifiable, Hashable {
-    let id: String
-    let name: String
-    let address: String?
-}
-
 /// The practice row plus its tree, as the Builder loads it.
 private struct LoadedPractice: Decodable {
     let id: String
@@ -95,6 +94,7 @@ private struct LoadedPractice: Decodable {
     let scheduledAt: String?
     let scheduledDurationMinutes: Int?
     let locationId: String?
+    let locationNameSnapshot: String?
     let prePracticeNotes: String?
 }
 
@@ -109,6 +109,8 @@ private struct LoadedActivity: Decodable {
         let archivedAt: String?
         let teamStaffId: String?
         let helperName: String?
+        let sublocationId: String?
+        let sublocationNameSnapshot: String?
     }
     struct Item: Decodable { let position: Int?; let text: String? }
     struct Block: Decodable {
@@ -128,15 +130,17 @@ private struct LoadedActivity: Decodable {
     let libraryActivityId: String?
     let teamStaffId: String?
     let helperName: String?
+    let sublocationId: String?
+    let sublocationNameSnapshot: String?
     let benchmarkId: String?
     let benchmarkVersionId: String?
     let practiceActivityChecklistItems: [Item]?
     let stationBlocks: Block?
 
     static let select = "id,position,type,name,duration_minutes,description,coaching_points,library_activity_id,"
-        + "team_staff_id,helper_name,benchmark_id,benchmark_version_id,practice_activity_checklist_items(position,text),"
+        + "team_staff_id,helper_name,sublocation_id,sublocation_name_snapshot,benchmark_id,benchmark_version_id,practice_activity_checklist_items(position,text),"
         + "station_blocks(id,rotate,station_duration_seconds,transition_duration_seconds,"
-        + "stations(id,position,name,description,coaching_points,library_activity_id,archived_at,team_staff_id,helper_name))"
+        + "stations(id,position,name,description,coaching_points,library_activity_id,archived_at,team_staff_id,helper_name,sublocation_id,sublocation_name_snapshot))"
 
     var builder: BuilderActivity {
         func mins(_ s: Int?, _ fallback: Int) -> Int { (s ?? 0) == 0 ? fallback : max(1, Int((Double(s!) / 60).rounded())) }
@@ -144,6 +148,8 @@ private struct LoadedActivity: Decodable {
                                 coachingPoints: coachingPoints, libraryId: libraryActivityId)
         a.coachId = teamStaffId
         a.helperName = helperName
+        a.areaId = sublocationId
+        a.areaName = sublocationNameSnapshot
         a.benchmarkId = benchmarkId
         a.benchmarkVersionId = benchmarkVersionId
         a.items = (practiceActivityChecklistItems ?? []).sorted { ($0.position ?? 0) < ($1.position ?? 0) }.compactMap(\.text)
@@ -155,7 +161,8 @@ private struct LoadedActivity: Decodable {
             a.stations = (b.stations ?? []).filter { $0.archivedAt == nil }.sorted { ($0.position ?? 0) < ($1.position ?? 0) }
                 .map { BuilderStation(id: $0.id, name: $0.name ?? "", libraryId: $0.libraryActivityId,
                                       description: $0.description, coachingPoints: $0.coachingPoints,
-                                      coachId: $0.teamStaffId, helperName: $0.helperName) }
+                                      coachId: $0.teamStaffId, helperName: $0.helperName,
+                                      areaId: $0.sublocationId, areaName: $0.sublocationNameSnapshot) }
         }
         return a
     }
@@ -172,13 +179,15 @@ final class BuilderModel: ObservableObject {
     @Published var locationId: String?
     @Published var notes = ""
     @Published var activities: [BuilderActivity] = []
-    @Published var locations: [BuilderLocation] = []
+    @Published var locations: [CoachLocation] = []
+    @Published var teamLocations: [TeamLocationLink] = []
     @Published var loading = false
     @Published var saving = false
     @Published var error: String?
     @Published private(set) var practiceId: String?
     private var baseline = ""
     private var loadedLocationId: String?
+    private var loadedLocationName: String?
 
     init(practiceId: String?, teamId: String) {
         self.practiceId = practiceId
@@ -190,30 +199,65 @@ final class BuilderModel: ObservableObject {
     }
 
     var isNew: Bool { practiceId == nil }
+    var location: CoachLocation? { locations.first { $0.id == locationId } }
+    var locationChoices: [CoachLocation] { locations.forTeam(teamId, links: teamLocations, keeping: locationId) }
+
+    /// The practice's own location when it has since been deleted: still
+    /// listed, so the picker shows where this practice is.
+    var goneLocation: (id: String, name: String)? {
+        guard !loading, let id = loadedLocationId, !locations.contains(where: { $0.id == id }) else { return nil }
+        return (id, loadedLocationName?.nilIfBlank ?? "Deleted location")
+    }
+
+    /// Areas belong to one location, so moving the practice clears them.
+    func moveTo(_ id: String?) {
+        guard id != locationId else { return }
+        locationId = id
+        for i in activities.indices {
+            activities[i].areaId = nil; activities[i].areaName = nil
+            for j in activities[i].stations.indices { activities[i].stations[j].areaId = nil; activities[i].stations[j].areaName = nil }
+        }
+    }
+
+    func addArea(_ name: String, store: AppStore) async throws -> CoachLocation.Area {
+        guard let i = locations.firstIndex(where: { $0.id == locationId }) else { throw LiveAPI.Failure(message: "Pick a location first.") }
+        let id = locations[i].id
+        let made = try await store.createArea(locationId: id, name: name)
+        if let j = locations.firstIndex(where: { $0.id == id }) { locations[j].sublocations = (locations[j].sublocations ?? []) + [made] }
+        return made
+    }
+
+    /// An area's current name, or the one saved with it if it's since been deleted.
+    private func areaLabel(_ id: String?, _ saved: String?) -> Any {
+        orNull(location?.areas.first { $0.id == id }?.name ?? saved)
+    }
+
     var planMinutes: Int { activities.reduce(0) { $0 + $1.totalMinutes } }
     var hasChanges: Bool { fingerprint != baseline }
 
     private var fingerprint: String {
         "\(teamId)|\(hasDate)|\(start.timeIntervalSince1970)|\(durationMinutes)|\(locationId ?? "")|\(notes)|"
-            + activities.map { "\($0.id),\($0.name),\($0.totalMinutes),\($0.description ?? ""),\($0.coachingPoints ?? ""),\($0.coachId ?? ""),\($0.helperName ?? ""),\($0.items),"
-                + "\($0.stations.map { "\($0.id)/\($0.name)/\($0.coachId ?? "")/\($0.helperName ?? "")" })" }.joined(separator: ";")
+            + activities.map { "\($0.id),\($0.name),\($0.totalMinutes),\($0.description ?? ""),\($0.coachingPoints ?? ""),\($0.coachId ?? ""),\($0.helperName ?? ""),\($0.areaId ?? ""),\($0.areaName ?? ""),\($0.items),"
+                + "\($0.stations.map { "\($0.id)/\($0.name)/\($0.coachId ?? "")/\($0.helperName ?? "")/\($0.areaId ?? "")/\($0.areaName ?? "")" })" }.joined(separator: ";")
     }
 
     func load(_ store: AppStore) async {
         loading = true
         defer { loading = false; baseline = fingerprint }
         guard let api = try? await store.api() else { error = "You're offline. Connect to plan a practice."; return }
-        locations = (try? await api.select("locations", ["select": "id,name,address", "archived_at": "is.null", "order": "name"])) ?? []
+        locations = (try? await store.loadLocations()) ?? []
+        teamLocations = (try? await store.loadTeamLocationLinks()) ?? []
         guard let practiceId else { return }
         do {
             let rows: [LoadedPractice] = try await api.select("practices", [
-                "select": "id,team_id,scheduled_at,scheduled_duration_minutes,location_id,pre_practice_notes", "id": "eq.\(practiceId)"])
+                "select": "id,team_id,scheduled_at,scheduled_duration_minutes,location_id,location_name_snapshot,pre_practice_notes", "id": "eq.\(practiceId)"])
             guard let p = rows.first else { error = "This practice couldn't be found."; return }
             teamId = p.teamId
             if let d = Timestamp.parse(p.scheduledAt) { start = d; hasDate = true } else { hasDate = false }
             durationMinutes = p.scheduledDurationMinutes ?? 0
             locationId = p.locationId
             loadedLocationId = p.locationId
+            loadedLocationName = p.locationNameSnapshot
             notes = p.prePracticeNotes ?? ""
             let acts: [LoadedActivity] = try await api.select("practice_activities", [
                 "select": LoadedActivity.select, "practice_id": "eq.\(practiceId)", "archived_at": "is.null", "order": "position"])
@@ -362,6 +406,8 @@ final class BuilderModel: ObservableObject {
             if !a.isBlock {
                 values["team_staff_id"] = orNull(a.coachId)
                 values["helper_name"] = a.coachId == nil ? orNull(a.helperName?.nilIfBlank) : NSNull()
+                values["sublocation_id"] = orNull(a.areaId)
+                values["sublocation_name_snapshot"] = areaLabel(a.areaId, a.areaName)
             }
             if a.isNew && a.type == "benchmark" {
                 values["benchmark_id"] = orNull(a.benchmarkId)
@@ -433,6 +479,8 @@ final class BuilderModel: ObservableObject {
                 "library_activity_id": orNull(st.libraryId),
                 "team_staff_id": orNull(st.coachId),
                 "helper_name": st.coachId == nil ? orNull(st.helperName?.nilIfBlank) : NSNull(),
+                "sublocation_id": orNull(st.areaId),
+                "sublocation_name_snapshot": areaLabel(st.areaId, st.areaName),
             ]
             // A station set up without a drill (a benchmark station) keeps its own tags.
             if st.libraryId != nil || st.isNew { v["tag_snapshot"] = snapshot(st.libraryId) }
@@ -490,6 +538,7 @@ struct BuilderView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var sheet: BuilderSheet?
     @State private var editing: BuilderActivity?
+    @State private var addingLocation = false
     @State private var confirmDiscard = false
     @State private var confirmDelete = false
     @State private var editMode: EditMode = .inactive
@@ -559,7 +608,13 @@ struct BuilderView: View {
                 }
             }
             .sheet(item: $editing) { a in
-                ActivityEditor(store: store, activity: a, sport: team?.sport, staff: store.staff(of: model.teamId)) { apply($0) }
+                ActivityEditor(store: store, model: model, activity: a, sport: team?.sport, staff: store.staff(of: model.teamId)) { apply($0) }
+            }
+            .sheet(isPresented: $addingLocation) {
+                LocationEditor(store: store, location: nil, teamId: model.teamId) { l in
+                    model.locations.upsert(l)
+                    model.moveTo(l.id)
+                }
             }
             .alert("Save as template", isPresented: $namingTemplate) {
                 TextField("Template name", text: $templateName)
@@ -606,10 +661,12 @@ struct BuilderView: View {
             Stepper(value: $model.durationMinutes, in: 0...480, step: 15) {
                 LabeledContent("Length", value: model.durationMinutes > 0 ? PracticeFormat.minutes(model.durationMinutes) : "Not set")
             }
-            Picker("Location", selection: $model.locationId) {
+            Picker("Location", selection: Binding(get: { model.locationId }, set: { model.moveTo($0) })) {
                 Text("No location").tag(String?.none)
-                ForEach(model.locations) { Text($0.name).tag(Optional($0.id)) }
+                if let gone = model.goneLocation { Text(gone.name).tag(Optional(gone.id)) }
+                ForEach(model.locationChoices) { Text($0.name).tag(Optional($0.id)) }
             }
+            Button("Add a location") { addingLocation = true }.disabled(model.loading)
             TextField("Notes before practice", text: $model.notes, axis: .vertical)
                 .lineLimit(1...4)
         }
@@ -766,6 +823,7 @@ private struct ActivityRow: View {
 
 private struct ActivityEditor: View {
     @ObservedObject var store: AppStore
+    @ObservedObject var model: BuilderModel
     @State var activity: BuilderActivity
     let sport: String?
     var staff: [StaffMember] = []
@@ -785,7 +843,10 @@ private struct ActivityEditor: View {
                     }
                 }
                 if !activity.isBlock {
-                    ROPSection { LeadPicker(staff: staff, coachId: $activity.coachId, helperName: $activity.helperName) }
+                    ROPSection {
+                        LeadPicker(staff: staff, coachId: $activity.coachId, helperName: $activity.helperName)
+                        areaPicker($activity.areaId, $activity.areaName)
+                    }
                 }
                 if activity.isBlock {
                     ROPSection {
@@ -801,6 +862,7 @@ private struct ActivityEditor: View {
                             VStack(alignment: .leading, spacing: 4) {
                                 TextField("Station name", text: $st.name)
                                 LeadPicker(staff: staff, coachId: $st.coachId, helperName: $st.helperName, compact: true)
+                                areaPicker($st.areaId, $st.areaName, compact: true)
                                 Button(st.libraryId == nil ? "Use a drill from My Drills" : "Change drill") { choosingStation = st.id }
                                     .font(.barlow(14)).tint(ROP.field)
                             }
@@ -862,6 +924,15 @@ private struct ActivityEditor: View {
                     }
                 }
             }
+        }
+    }
+
+    @ViewBuilder
+    private func areaPicker(_ id: Binding<String?>, _ name: Binding<String?>, compact: Bool = false) -> some View {
+        if let location = model.location {
+            AreaPicker(location: location, areaId: id, areaName: name,
+                       onAdd: location.ownerUserId?.lowercased() == store.userId ? { try await model.addArea($0, store: store) } : nil,
+                       compact: compact)
         }
     }
 
