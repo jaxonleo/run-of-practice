@@ -420,50 +420,103 @@ struct ActivityGroupingSection: View {
 
 // MARK: - One station
 
+/// A station in the Builder, for whoever plans the whole practice.
 struct StationEditor: View {
     @ObservedObject var store: AppStore
     @ObservedObject var model: BuilderModel
     let sport: String?
     let staff: [StaffMember]
     @Binding var station: BuilderStation
-    @State private var choosingDrill = false
+
+    /// Only coaches the server lets plan can be asked to.
+    private var planners: [StaffMember] { staff.filter { $0.canBuildPractices == true } }
 
     var body: some View {
         List {
-            ROPSection {
-                TextField("Station name", text: $station.name)
-                Button(station.libraryId == nil ? "Use a drill from My Drills" : "Change drill") { choosingDrill = true }
-            }
-            ROPSection {
-                LeadPicker(staff: staff, coachId: $station.coachId, helperName: $station.helperName)
-                PlanAreaPicker(store: store, model: model, areaId: $station.areaId, areaName: $station.areaName)
-            }
-            ROPSection("Grouping at this station") {
-                GroupingPicker(whole: "Together", grouping: $station.grouping, numGroups: $station.numGroups)
-            }
-            ROPSection("Needs") { EquipmentRows(store: store, model: model, selected: $station.equipment) }
-            ROPSection("Description") {
-                TextField("What the players do", text: Binding(get: { station.description ?? "" }, set: { station.description = $0 }), axis: .vertical)
-                    .lineLimit(2...8)
-            }
-            ROPSection("Coaching focus") {
-                TextField("Coaching points", text: Binding(get: { station.coachingPoints ?? "" }, set: { station.coachingPoints = $0 }), axis: .vertical)
-                    .lineLimit(2...8)
+            StationFields(store: store, model: model, sport: sport, station: $station) {
+                ROPSection {
+                    if planners.isEmpty, station.delegatedTo == nil {
+                        Text("To ask an assistant to plan this station, turn on Share Practice Planning for them in the team's Coaches tab.")
+                            .font(.barlow(14)).foregroundStyle(ROP.textMuted)
+                    } else {
+                        Picker("Ask a coach", selection: $station.delegatedTo) {
+                            Text("No one").tag(String?.none)
+                            ForEach(planners) { Text($0.name.nilIfBlank ?? "Coach").tag(String?.some($0.id)) }
+                            if let id = station.delegatedTo, !planners.contains(where: { $0.id == id }) {
+                                Text(staff.first { $0.id == id }?.name.nilIfBlank ?? "A former coach").tag(String?.some(id))
+                            }
+                        }
+                        if station.delegatedTo != nil {
+                            LabeledContent("Status") {
+                                Text(station.isPlanned ? "Planned" : "Needs planning")
+                                    .foregroundStyle(station.isPlanned ? ROP.field : ROP.caution)
+                            }
+                            if let when = PlanTime.ago(station.updatedAt) { LabeledContent("Last saved", value: when) }
+                        }
+                    }
+                } header: { SectionLabel("Who plans this station") } footer: {
+                    if station.delegatedTo != nil { Text("They're asked on their Home screen once you save the practice.") }
+                }
+                ROPSection { LeadPicker(staff: staff, coachId: $station.coachId, helperName: $station.helperName) }
             }
         }
         .ropForm()
         .ropInlineTitle(station.name.nilIfBlank ?? "Station")
-        .sheet(isPresented: $choosingDrill) {
-            DrillChooser(store: store, sport: sport) { d in
-                station.name = d.name
-                station.libraryId = d.id
-                station.description = d.description
-                station.coachingPoints = d.coachingPoints
-                station.equipment = d.equipmentIds
-                station.grouping = d.grouping ?? "whole"
-                station.numGroups = d.numGroups
-            }
+    }
+}
+
+enum PlanTime {
+    static func ago(_ iso: String?) -> String? {
+        guard let date = Timestamp.parse(iso) else { return nil }
+        if Date().timeIntervalSince(date) < 60 { return "just now" }
+        let f = RelativeDateTimeFormatter()
+        f.unitsStyle = .full
+        return f.localizedString(for: date, relativeTo: Date())
+    }
+}
+
+/// What a station is: its drill, area, grouping, needs and notes. `extra`
+/// is what only the coach planning the whole practice sets.
+struct StationFields<Extra: View>: View {
+    @ObservedObject var store: AppStore
+    @ObservedObject var model: BuilderModel
+    let sport: String?
+    @Binding var station: BuilderStation
+    @ViewBuilder var extra: Extra
+    @State private var choosingDrill = false
+
+    var body: some View {
+        ROPSection {
+            TextField("Station name", text: $station.name)
+            Button(station.libraryId == nil ? "Use a drill from My Drills" : "Change drill") { choosingDrill = true }
+                .sheet(isPresented: $choosingDrill) { DrillChooser(store: store, sport: sport, onPick: use) }
         }
+        extra
+        if model.location != nil {
+            ROPSection { PlanAreaPicker(store: store, model: model, areaId: $station.areaId, areaName: $station.areaName) }
+        }
+        ROPSection("Grouping at this station") {
+            GroupingPicker(whole: "Together", grouping: $station.grouping, numGroups: $station.numGroups)
+        }
+        ROPSection("Needs") { EquipmentRows(store: store, model: model, selected: $station.equipment) }
+        ROPSection("Description") {
+            TextField("What the players do", text: Binding(get: { station.description ?? "" }, set: { station.description = $0 }), axis: .vertical)
+                .lineLimit(2...8)
+        }
+        ROPSection("Coaching focus") {
+            TextField("Coaching points", text: Binding(get: { station.coachingPoints ?? "" }, set: { station.coachingPoints = $0 }), axis: .vertical)
+                .lineLimit(2...8)
+        }
+    }
+
+    private func use(_ d: Drill) {
+        station.name = d.name
+        station.libraryId = d.id
+        station.description = d.description
+        station.coachingPoints = d.coachingPoints
+        station.equipment = d.equipmentIds
+        station.grouping = d.grouping ?? "whole"
+        station.numGroups = d.numGroups
     }
 }
 

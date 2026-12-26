@@ -46,10 +46,10 @@ struct LeadPicker: View {
             ForEach(coaches) { Text(name($0)).tag("staff:\($0.id)") }
             Text("A helper…").tag("helper")
         }
-        .font(compact ? .barlow(14) : .body)
+        .font(compact ? .barlow(14) : .barlow(16, .medium))
         if selection.wrappedValue == "helper" {
             TextField("Helper's name, e.g. a parent", text: Binding(get: { helperName ?? "" }, set: { helperName = $0 }))
-                .font(compact ? .barlow(14) : .body)
+                .font(compact ? .barlow(14) : .barlow(16, .medium))
         }
     }
 }

@@ -109,7 +109,9 @@ export async function fetchMyTeams() {
     // "anyone who can access a team owned by this org" (not just org_staff
     // members), or this embed silently comes back null for non-director
     // staff on an org team.
-    supabase.from('teams').select('*, organizations(name, color)').is('archived_at', null),
+    // Oldest first. With no order, Postgres can hand rows back in a different
+    // order after any change, and the first team is the Builder's default.
+    supabase.from('teams').select('*, organizations(name, color)').is('archived_at', null).order('created_at').order('id'),
     supabase.from('players').select('*').is('archived_at', null),
     supabase.from('team_staff').select('*').is('archived_at', null),
     supabase.from('team_locations').select('*'),

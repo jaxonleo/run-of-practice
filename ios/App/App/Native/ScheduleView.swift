@@ -65,7 +65,7 @@ struct ScheduleList: View {
             .padding(16)
         }
         .background(ROP.canvas)
-        .fullScreenCover(item: $builder) { BuilderView(store: store, route: $0) }
+        .fullScreenCover(item: $builder) { PlanScreen(store: store, route: $0) }
         .sheet(isPresented: $settingUpSeries) { SeriesWizard(store: store, presetTeamId: team) }
         .refreshable { await store.refresh() }
     }
@@ -125,6 +125,7 @@ struct PracticeDetailView: View {
     @State private var markingOut: AbsenceMode?
     @State private var confirmCancel = false
     @State private var actionError: String?
+    @State private var hasMyStation = false
     @Environment(\.dismiss) private var dismiss
 
     init(store: AppStore, live: LivePresenter, practice: Practice) {
@@ -241,11 +242,11 @@ struct PracticeDetailView: View {
         .toolbar {
             if !practice.isCompleted, !practice.isCancelled, store.canPlan(teamId: practice.teamId) {
                 ToolbarItem(placement: .primaryAction) {
-                    Button(plan?.isEmpty == false ? "Edit" : "Plan") { builder = BuilderRoute(practiceId: practice.id) }
+                    Button(hasMyStation ? "Build My Station" : (plan?.isEmpty == false ? "Edit" : "Plan")) { builder = BuilderRoute(practiceId: practice.id) }
                 }
             }
         }
-        .fullScreenCover(item: $builder, onDismiss: { Task { await loadPlan() } }) { BuilderView(store: store, route: $0) }
+        .fullScreenCover(item: $builder, onDismiss: { Task { await loadPlan() } }) { PlanScreen(store: store, route: $0) }
         .alert("Couldn't do that", isPresented: Binding(get: { actionError != nil }, set: { if !$0 { actionError = nil } })) {
             Button("OK", role: .cancel) {}
         } message: { Text(actionError ?? "") }
@@ -285,6 +286,7 @@ struct PracticeDetailView: View {
         } catch {
             if plan == nil { loadFailed = true }
         }
+        if let mine = try? await store.myStations(practiceId: practice.id) { hasMyStation = !mine.isEmpty }
     }
 
     static func seconds(_ a: PlanActivity) -> Int {

@@ -206,7 +206,7 @@ struct HomeView: View {
             }
             .presentationDetents([.medium, .large])
         }
-        .fullScreenCover(item: $builder) { BuilderView(store: store, route: $0) }
+        .fullScreenCover(item: $builder) { PlanScreen(store: store, route: $0) }
         .sheet(isPresented: $markingOut) {
             AbsencePicker(store: store, mode: .forPlayer(nil)) { Task { await model.load(store, next: store.upcomingNotLive.first) } }
         }
@@ -249,8 +249,8 @@ struct HomeView: View {
         switch target {
         case .practice(let id):
             if let p = store.data.practices.first(where: { $0.id == id }) { openPractice = p }
-        case .planStation(let id, _):
-            builder = BuilderRoute(practiceId: id)
+        case .planStation(let id, let station):
+            builder = BuilderRoute(practiceId: id, stationId: station)
         case .team:
             tab = .teams
         }
