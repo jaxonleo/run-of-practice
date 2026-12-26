@@ -62,32 +62,40 @@ private struct SignedInRoot: View {
     }
 }
 
-enum AppTab: Hashable { case home, schedule, teams, library, settings }
+// Settings opens from Home's header, as on the website.
+enum AppTab: Hashable { case home, schedule, teams, library }
 
 struct MainTabs: View {
     @ObservedObject var store: AppStore
     @ObservedObject var auth: AuthModel
     @StateObject private var live = LivePresenter()
     @State private var tab: AppTab = .home
+    @State private var keyboardUp = false
+    @State private var resets: [AppTab: Int] = [:]
+
+    private func stack<Content: View>(_ t: AppTab, @ViewBuilder _ content: () -> Content) -> some View {
+        NavigationStack(root: content)
+            .id(resets[t, default: 0])
+            .toolbar(.hidden, for: .tabBar)
+            .tag(t)
+    }
 
     var body: some View {
-        TabView(selection: $tab) {
-            NavigationStack { HomeView(store: store, live: live, tab: $tab) }
-                .tabItem { Label("Home", systemImage: "house") }
-                .tag(AppTab.home)
-            NavigationStack { ScheduleView(store: store, live: live) }
-                .tabItem { Label("Schedule", systemImage: "calendar") }
-                .tag(AppTab.schedule)
-            NavigationStack { TeamsView(store: store) }
-                .tabItem { Label("Teams", systemImage: "person.3") }
-                .tag(AppTab.teams)
-            NavigationStack { LibraryView(store: store) }
-                .tabItem { Label("Library", systemImage: "books.vertical") }
-                .tag(AppTab.library)
-            NavigationStack { SettingsView(store: store, auth: auth) }
-                .tabItem { Label("Settings", systemImage: "gearshape") }
-                .tag(AppTab.settings)
+        VStack(spacing: 0) {
+            // TabView keeps each tab's place; its own bar is hidden for ours.
+            TabView(selection: $tab) {
+                stack(.home) { HomeView(store: store, auth: auth, live: live, tab: $tab) }
+                stack(.schedule) { ScheduleView(store: store, live: live) }
+                stack(.teams) { TeamsView(store: store, live: live) }
+                stack(.library) { LibraryView(store: store) }
+            }
+            if !keyboardUp {
+                ROPTabBar(tab: $tab) { resets[$0, default: 0] += 1 }
+            }
         }
+        .background(ROP.canvas)
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardUp = true }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardUp = false }
         .tint(ROP.field)
         .fullScreenCover(item: $live.flow) { _ in
             LiveFlowView(presenter: live)

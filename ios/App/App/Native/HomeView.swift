@@ -35,7 +35,11 @@ final class HomeModel: ObservableObject {
     private func loadPulse(_ store: AppStore, next: Practice?) async {
         let headTeams = store.data.teams.filter { store.isHeadCoach(teamId: $0.id) }
         let nextIsMine = next.map { store.isHeadCoach(teamId: $0.teamId) } ?? false
-        guard let team = nextIsMine ? store.team(next!.teamId) : headTeams.first else {
+        // resolveDevelopmentPulseFocusTeamId: the next practice's team, else
+        // the one that most recently finished a practice, else the first.
+        var focus = nextIsMine ? store.team(next!.teamId) : headTeams.first
+        if !nextIsMine, headTeams.count > 1, let recent = await mostRecentTeam(headTeams, store) { focus = recent }
+        guard let team = focus else {
             pulseTeam = nil; pulse = nil; return
         }
         if pulseTeam?.id != team.id { pulse = nil }
@@ -58,6 +62,14 @@ final class HomeModel: ObservableObject {
                                     nextActivities: acts, hasCategories: hasCats, allDrillsTagged: allTagged,
                                     drills: Dictionary(lib.drills.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }),
                                     tags: Dictionary(lib.tags.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }))
+    }
+
+    private func mostRecentTeam(_ teams: [Team], _ store: AppStore) async -> Team? {
+        struct Row: Decodable { let teamId: String; let lastCompletedAt: String? }
+        guard let api = try? await store.api(),
+              let rows: [Row] = try? await api.rpc("get_teams_recent_completed_session", ["p_team_ids": teams.map(\.id)]) else { return nil }
+        let last = Dictionary(rows.map { ($0.teamId, Timestamp.parse($0.lastCompletedAt)) }, uniquingKeysWith: { a, _ in a })
+        return teams.filter { (last[$0.id] ?? nil) != nil }.max { (last[$0.id] ?? nil)! < (last[$1.id] ?? nil)! }
     }
 
     func respond(_ notice: AppNotice, primary: Bool, store: AppStore) async -> NoticeTarget? {
@@ -87,6 +99,7 @@ extension AppStore {
 
 struct HomeView: View {
     @ObservedObject var store: AppStore
+    @ObservedObject var auth: AuthModel
     @ObservedObject var live: LivePresenter
     @Binding var tab: AppTab
     @StateObject private var model = HomeModel()
@@ -94,15 +107,17 @@ struct HomeView: View {
     @State private var glanceDay: Date?
     @State private var builder: BuilderRoute?
     @State private var markingOut = false
+    @State private var showingSettings = false
+    @State private var sendingFeedback = false
+    @State private var settingUpSeries = false
+    @State private var creatingTeam = false
+    @State private var goalsFor: GoalsRoute?
 
     var body: some View {
         let agenda = Array(store.upcomingNotLive.prefix(4))
         let next = agenda.first
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                Text(greeting)
-                    .font(.condensed(26, .black))
-                    .foregroundStyle(ROP.ink)
                 OfflineBanner(store: store)
                 ForEach(store.liveNow, id: \.session.id) { item in
                     LiveNowCard(store: store, live: live, session: item.session, practice: item.practice)
@@ -116,30 +131,25 @@ struct HomeView: View {
                     }
                 }
                 if !store.data.teams.isEmpty {
+                    YourTeams(store: store)
                     WeekGlance(store: store) { glanceDay = $0 }
                 }
                 if let next {
                     UpNextCard(store: store, live: live, practice: next, out: model.absences[next.id] ?? 0,
                                onOpen: { openPractice = $0 }, onPlan: { builder = BuilderRoute(practiceId: $0.id) })
                 } else if store.data.loadedAt != nil, store.liveNow.isEmpty {
-                    Card {
-                        EmptyState(icon: "calendar.badge.clock", title: store.data.teams.isEmpty ? "Set up your practice schedule" : "Nothing on the schedule",
-                                   message: store.data.teams.isEmpty ? "You're not on a team yet. When a head coach adds you, their team shows up here."
-                                                                     : "Practices you schedule show up here.")
-                    }
+                    nothingScheduled
                 }
                 if let team = model.pulseTeam {
                     DevelopmentPulseCard(team: team, result: model.pulse, canManage: model.pulseCanManage,
-                                         isLiveNow: store.liveNow.contains { $0.practice.teamId == team.id }) { id in
-                        builder = BuilderRoute(practiceId: id)
-                    }
+                                         isLiveNow: store.liveNow.contains { $0.practice.teamId == team.id },
+                                         onPlan: { builder = BuilderRoute(practiceId: $0) }, onGoals: { goalsFor = GoalsRoute(team: team) })
                 }
                 if agenda.count > 1 {
                     HStack {
                         SectionLabel("Upcoming practices")
                         Spacer()
-                        Button("My schedule") { tab = .schedule }
-                            .font(.condensed(14, .bold)).tint(ROP.field)
+                        Button("My schedule") { tab = .schedule }.buttonStyle(.ropSmallGhost)
                     }
                     .padding(.top, 4)
                     VStack(spacing: 8) {
@@ -151,8 +161,7 @@ struct HomeView: View {
                 if !store.data.teams.isEmpty {
                     HStack(spacing: 8) {
                         if store.data.teams.contains(where: { store.canPlan(teamId: $0.id) }) {
-                            Button { builder = BuilderRoute() } label: { Label("Practice", systemImage: "plus") }
-                                .buttonStyle(.ropOutline)
+                            Button("+ Practice") { builder = BuilderRoute() }.buttonStyle(.ropOutline)
                         }
                         Button("Player Out") { markingOut = true }
                             .buttonStyle(ROPButtonStyle(kind: .ghost))
@@ -167,7 +176,13 @@ struct HomeView: View {
         }
         .background(ROP.canvas)
         .navigationTitle("Home")
-        .toolbar(.hidden, for: .navigationBar)
+        .screenHeader { header }
+        .navigationDestination(isPresented: $showingSettings) { SettingsView(store: store, auth: auth) }
+        .navigationDestination(for: Team.self) { TeamDetailView(store: store, live: live, team: $0) }
+        .navigationDestination(item: $goalsFor) { TeamDetailView(store: store, live: live, team: $0.team, tab: .goals) }
+        .sheet(isPresented: $sendingFeedback) { FeedbackSheet(store: store) }
+        .sheet(isPresented: $settingUpSeries) { SeriesWizard(store: store, presetTeamId: nil) }
+        .sheet(isPresented: $creatingTeam) { TeamEditor(store: store, team: nil) }
         .navigationDestination(for: Practice.self) { PracticeDetailView(store: store, live: live, practice: $0) }
         .navigationDestination(item: $openPractice) { PracticeDetailView(store: store, live: live, practice: $0) }
         .sheet(item: Binding(get: { glanceDay.map(DayKey.init) }, set: { glanceDay = $0?.date })) { key in
@@ -214,17 +229,153 @@ struct HomeView: View {
         }
     }
 
-    private var greeting: String {
+    /// The website's greeting: the coach's name in green on its own line,
+    /// with Help and Settings beside it.
+    private var header: some View {
         let hour = Calendar.current.component(.hour, from: Date())
         let part = hour < 12 ? "Good morning" : (hour < 17 ? "Good afternoon" : "Good evening")
-        if let first = store.data.profile?.firstName, !first.isEmpty { return "\(part), \(first)" }
-        return part
+        let name = store.data.profile?.firstName ?? ""
+        return HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: -2) {
+                Text(name.isEmpty ? part : "\(part),").foregroundStyle(ROP.ink)
+                if !name.isEmpty { Text(name).foregroundStyle(ROP.field) }
+            }
+            .font(.condensed(27, .black, relativeTo: .largeTitle))
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 8)
+            Button { sendingFeedback = true } label: { HeaderCircle(systemImage: "questionmark") }
+                .accessibilityLabel("Send feedback")
+            Button { showingSettings = true } label: { HeaderCircle(systemImage: "gearshape") }
+                .accessibilityLabel("Settings")
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 16).padding(.top, 10).padding(.bottom, 8)
+    }
+
+    private var nothingScheduled: some View {
+        let noTeams = store.data.teams.isEmpty
+        let canPlan = noTeams || store.data.teams.contains { store.canPlan(teamId: $0.id) }
+        return Card(padding: 20) {
+            VStack(spacing: 5) {
+                Text(noTeams ? "Set up your practice schedule" : "Nothing on the schedule")
+                    .font(.condensed(20, .bold)).foregroundStyle(ROP.ink)
+                Text(noTeams ? "Create a team to get started. If a head coach invited you, their invite shows up here."
+                     : canPlan ? "Build a practice or set up a recurring schedule." : "Nothing planned yet.")
+                    .font(.barlow(14)).foregroundStyle(ROP.textMuted).multilineTextAlignment(.center)
+            }
+            .frame(maxWidth: .infinity).padding(.vertical, 6)
+            if noTeams {
+                Button("+ Create a team") { creatingTeam = true }.buttonStyle(.ropPrimary)
+            } else if canPlan {
+                HStack(spacing: 8) {
+                    Button("+ Build a practice") { builder = BuilderRoute() }.buttonStyle(.ropPrimary)
+                    Button("Set up schedule") { settingUpSeries = true }.buttonStyle(.ropOutline)
+                }
+            }
+        }
     }
 }
+
+private struct GoalsRoute: Hashable { let team: Team }
 
 private struct DayKey: Identifiable {
     let date: Date
     var id: Date { date }
+}
+
+/// The website's Your Teams cards: a quick way into each team.
+private struct YourTeams: View {
+    @ObservedObject var store: AppStore
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            SectionLabel("Your teams")
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(store.data.teams) { team in
+                        NavigationLink(value: team) {
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(team.name).font(.condensed(17, .bold)).foregroundStyle(ROP.ink).lineLimit(1)
+                                if let sport = team.sport { Text(sport).font(.barlow(12)).foregroundStyle(ROP.textMuted) }
+                                if let role = store.myRoleLabel(teamId: team.id) {
+                                    Text(role.uppercased()).font(.barlow(11, .semibold)).tracking(0.4).foregroundStyle(ROP.textMuted)
+                                }
+                            }
+                            .frame(minWidth: 118, alignment: .leading)
+                            .teamCard(team)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 16)
+            }
+            .padding(.horizontal, -16)
+        }
+    }
+}
+
+extension View {
+    /// A card with the team's color down its left edge.
+    func teamCard(_ team: Team) -> some View {
+        padding(.leading, 16).padding(.trailing, 12).padding(.vertical, 10)
+            .background(ROP.surface)
+            .overlay(alignment: .leading) { (Color(hexString: team.colorPrimary) ?? ROP.buttonFill).frame(width: 4) }
+            .clipShape(RoundedRectangle(cornerRadius: ROP.radiusLarge))
+            .overlay(RoundedRectangle(cornerRadius: ROP.radiusLarge).strokeBorder(ROP.border, lineWidth: 1))
+            .contentShape(Rectangle())
+    }
+}
+
+extension AppStore {
+    func myRoleLabel(teamId: String) -> String? {
+        if isHeadCoach(teamId: teamId) { return "Head Coach" }
+        return staff(of: teamId).first { $0.userId?.lowercased() == userId }?.roleLabel
+    }
+}
+
+/// Send Feedback, the same `feedback` row the website writes.
+private struct FeedbackSheet: View {
+    @ObservedObject var store: AppStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var message = ""
+    @State private var sending = false
+    @State private var error: String?
+
+    var body: some View {
+        NavigationStack {
+            List {
+                ROPSection {
+                    TextField("What's working, what isn't, or what you wish it did", text: $message, axis: .vertical).lineLimit(5...12)
+                } header: { SectionLabel("Your message") } footer: { Text("We read every message and may reply by email.") }
+                if let error { ROPSection { Text(error).foregroundStyle(ROP.danger) } }
+            }
+            .ropForm()
+            .navigationTitle("Send feedback")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(sending ? "Sending…" : "Send") { send() }.fontWeight(.bold)
+                        .disabled(sending || message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+        }
+    }
+
+    private func send() {
+        sending = true
+        Task {
+            do {
+                var row: [String: Any] = ["user_id": store.userId, "message": message.trimmingCharacters(in: .whitespacesAndNewlines),
+                                          "page_context": "iOS app"]
+                if let email = store.data.profile?.email { row["contact_email"] = email }
+                try await store.api().insertRows("feedback", row)
+                dismiss()
+            } catch { self.error = "Couldn't send that. Try again." }
+            sending = false
+        }
+    }
 }
 
 // MARK: - Notices
@@ -532,15 +683,17 @@ struct PracticeRow: View {
     let practice: Practice
     var showPlanStatus = true
     var out = 0
+    /// Inside one team's schedule the day leads; the team is already known.
+    var inTeam = false
 
     var body: some View {
         let team = store.team(practice.teamId)
         let tz = team?.timeZone ?? .current
         let planned = store.activityCount(practice.id) > 0
         HStack(spacing: 12) {
-            if let team { TeamBadge(team: team) }
+            if let team, !inTeam { TeamBadge(team: team) }
             VStack(alignment: .leading, spacing: 2) {
-                Text(team?.name ?? "Team").font(.condensed(18, .bold)).foregroundStyle(ROP.ink).lineLimit(1)
+                Text(inTeam ? practice.date.map { PracticeFormat.day($0, in: tz) } ?? "No date" : team?.name ?? "Team").font(.condensed(18, .bold)).foregroundStyle(ROP.ink).lineLimit(1)
                 Text(subtitle(tz: tz, planned: planned)).font(.barlow(14)).foregroundStyle(ROP.textMuted).lineLimit(2)
             }
             Spacer(minLength: 8)
@@ -562,8 +715,10 @@ struct PracticeRow: View {
 
     private func subtitle(tz: TimeZone, planned: Bool) -> String {
         var parts: [String] = []
-        if let date = practice.date { parts.append("\(PracticeFormat.day(date, in: tz)) · \(PracticeFormat.time(date, in: tz))") }
-        else { parts.append("No date") }
+        if let date = practice.date {
+            let time = PracticeFormat.time(date, in: tz)
+            parts.append(inTeam ? time : "\(PracticeFormat.day(date, in: tz)) · \(time)")
+        } else if !inTeam { parts.append("No date") }
         if let place = practice.locationNameSnapshot, !place.isEmpty { parts.append(place) }
         if practice.status == "cancelled" { parts.append("Cancelled") }
         else if showPlanStatus && !planned && !practice.isCompleted && !practice.isCancelled { parts.append("Needs plan") }

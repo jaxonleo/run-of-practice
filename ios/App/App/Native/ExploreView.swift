@@ -189,13 +189,12 @@ struct ExploreSportView: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 8) {
+                ROPSearchField(prompt: "Search \(sport) drills", text: $query)
                 HStack {
                     Text("\(visible.count) of \(drills.count) drills").font(.barlow(14)).foregroundStyle(ROP.textDim)
                     Spacer()
-                    Button { showFilter = true } label: {
-                        Label(tagFilter.isEmpty ? "Filter" : "Filter (\(tagFilter.count))", systemImage: "line.3.horizontal.decrease")
-                            .font(.condensed(15, .bold))
-                    }
+                    Button(tagFilter.isEmpty ? "Filter" : "Filter (\(tagFilter.count))") { showFilter = true }
+                        .buttonStyle(ROPButtonStyle(kind: tagFilter.isEmpty ? .ghost : .primary, fullWidth: false, size: .small))
                 }
                 if visible.isEmpty {
                     Card { EmptyState(icon: "magnifyingglass", title: "No matches", message: "No drills match.") }
@@ -216,7 +215,6 @@ struct ExploreSportView: View {
         }
         .background(ROP.canvas)
         .navigationTitle(sport)
-        .searchable(text: $query, prompt: "Search \(sport) drills")
         .sheet(isPresented: $showFilter) {
             let available = tagCounts.keys.compactMap { id in lib.tags.first { $0.id == id } }
                 .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }

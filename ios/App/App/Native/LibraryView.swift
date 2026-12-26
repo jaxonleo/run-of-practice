@@ -171,12 +171,7 @@ struct LibraryView: View {
     // MARK: Body
 
     var body: some View {
-        VStack(spacing: 0) {
-            Picker("Library", selection: $tabRaw) {
-                ForEach(LibraryTab.allCases, id: \.self) { Text($0.label).tag($0.rawValue) }
-            }
-            .pickerStyle(.segmented)
-            .padding(.horizontal, 16).padding(.top, 4).padding(.bottom, 6)
+        Group {
             switch tab {
             case .drills: drillsTab
             case .explore: ExploreView(store: store, model: explore, query: query)
@@ -186,20 +181,19 @@ struct LibraryView: View {
         }
         .background(ROP.canvas)
         .navigationTitle("Library")
-        .navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $query, prompt: tab.searchPrompt)
+        .screenHeader {
+            ScreenHeader(title: "Library") {
+                if tab == .drills { Button("+ Add drill") { startAdd() }.buttonStyle(.ropSmall) }
+            }
+            ROPTabStrip(items: LibraryTab.allCases.map { ($0.rawValue, $0.label) }, selection: $tabRaw, uppercase: true)
+            ROPSearchField(prompt: tab.searchPrompt, text: $query)
+                .padding(.horizontal, 16).padding(.top, 10).padding(.bottom, 6)
+        }
         .navigationDestination(for: Drill.self) { DrillDetailView(drill: $0, store: store, benchmarks: benchmarks) }
         .navigationDestination(for: TemplateRoute.self) { r in
             TemplateDetailView(store: store, templateId: r.id) { Task { await templates.load(store) } }
         }
         .navigationDestination(for: BenchmarkRoute.self) { BenchmarkDetailView(store: store, model: benchmarks, benchmarkId: $0.id) }
-        .toolbar {
-            if tab == .drills {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { startAdd() } label: { Image(systemName: "plus") }.accessibilityLabel("Add drill")
-                }
-            }
-        }
         .sheet(isPresented: $addingDrill) { DrillEditor(store: store, drill: nil, sport: sports.first) }
         .sheet(isPresented: $reordering) {
             ReorderDrillsSheet(store: store, groups: Dictionary(grouping: lib.drills, by: \.sport)
@@ -250,7 +244,7 @@ struct LibraryView: View {
                     Card {
                         EmptyState(icon: "books.vertical",
                                    title: lib.drills.isEmpty ? "No drills yet" : "No matches",
-                                   message: lib.drills.isEmpty ? "Tap + to add a drill, or copy one from Explore."
+                                   message: lib.drills.isEmpty ? "Add a drill, or copy one from Explore."
                                        : !query.isEmpty ? "No drills match \"\(query)\"." : "No drills match the selected filters.")
                     }
                 }
@@ -413,12 +407,12 @@ struct LibraryView: View {
     private func pill(_ title: String, icon: String, on: Bool) -> some View {
         HStack(spacing: 5) {
             Image(systemName: icon).font(.system(size: 12, weight: .semibold))
-            Text(title).font(.condensed(15, .bold)).lineLimit(1)
+            Text(title.uppercased()).font(.condensed(14, .bold)).tracking(0.7).lineLimit(1)
         }
-        .padding(.horizontal, 12).padding(.vertical, 8)
+        .padding(.horizontal, 12).frame(minHeight: 38)
         .foregroundStyle(on ? .white : ROP.inkSoft)
-        .background(on ? ROP.buttonFill : ROP.surface, in: Capsule())
-        .overlay(Capsule().stroke(on ? .clear : ROP.border, lineWidth: 1))
+        .background(on ? ROP.buttonFill : ROP.surfaceSoft, in: RoundedRectangle(cornerRadius: ROP.radiusMedium))
+        .overlay(RoundedRectangle(cornerRadius: ROP.radiusMedium).stroke(on ? .clear : ROP.border, lineWidth: 1))
     }
 
     private func removable(_ title: String, color: Color, remove: @escaping () -> Void) -> some View {
@@ -456,15 +450,17 @@ struct GroupHeaderRow: View {
             HStack(spacing: 8) {
                 Text(label.uppercased())
                     .font(.condensed(tint ? 14 : 16, .black))
-                    .tracking(1.2)
-                    .foregroundStyle(muted ? ROP.textDim : tint ? ROP.field : ROP.ink)
+                    .tracking(tint ? 1.2 : 0.8)
+                    .foregroundStyle(muted ? ROP.textDim : ROP.field)
                 Text("\(count) drill\(count == 1 ? "" : "s")").font(.barlow(13)).foregroundStyle(ROP.textDim)
                 Spacer()
                 Image(systemName: collapsed ? "chevron.down" : "chevron.up")
                     .font(.system(size: 12, weight: .semibold)).foregroundStyle(ROP.textDim)
             }
-            .padding(.horizontal, tint ? 10 : 2).padding(.vertical, tint ? 7 : 6)
-            .background(tint ? (muted ? ROP.surfaceSoft : ROP.fieldTint) : .clear, in: RoundedRectangle(cornerRadius: ROP.radiusMedium))
+            .padding(.horizontal, tint ? 10 : 14).padding(.vertical, tint ? 7 : 12)
+            .background(tint ? (muted ? ROP.surfaceSoft : ROP.fieldTint) : ROP.surface,
+                        in: RoundedRectangle(cornerRadius: tint ? ROP.radiusMedium : ROP.radiusLarge))
+            .overlay(RoundedRectangle(cornerRadius: ROP.radiusLarge).strokeBorder(tint ? .clear : ROP.border, lineWidth: 1))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -812,7 +808,7 @@ struct ReorderDrillsSheet: View {
         NavigationStack {
             List {
                 ForEach(groups.indices, id: \.self) { i in
-                    Section(groups[i].sport) {
+                    ROPSection(groups[i].sport) {
                         ForEach(groups[i].drills) { d in
                             Text(d.name).font(.condensed(18, .bold)).foregroundStyle(ROP.ink)
                         }
@@ -824,6 +820,7 @@ struct ReorderDrillsSheet: View {
                 }
             }
             .environment(\.editMode, .constant(.active))
+            .ropForm()
             .navigationTitle("Reorder drills")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

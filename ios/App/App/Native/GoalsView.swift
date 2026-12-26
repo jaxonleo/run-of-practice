@@ -274,12 +274,8 @@ struct GoalsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 OfflineBanner(store: store)
-                Picker("View", selection: $view) {
-                    Text("Overview").tag(0)
-                    if !model.locked.contains("goals.trends") { Text("Trends").tag(1) }
-                    Text(anyUnviewed ? "History •" : "History").tag(2)
-                }
-                .pickerStyle(.segmented)
+                ROPSegmented(items: [(0, "Overview")] + (model.locked.contains("goals.trends") ? [] : [(1, "Trends")])
+                                + [(2, anyUnviewed ? "History •" : "History")], selection: $view)
                 if model.failed {
                     Card { EmptyState(icon: "wifi.exclamationmark", title: "Couldn't load Goals & Insights", message: "Pull to try again.") }
                 } else if model.report == nil {
@@ -295,8 +291,6 @@ struct GoalsView: View {
             .padding(16)
         }
         .background(ROP.canvas)
-        .navigationTitle("Goals & Insights")
-        .navigationBarTitleDisplayMode(.inline)
         .task { await model.load(store); await model.loadHistory(store) }
         .refreshable {
             await model.load(store)

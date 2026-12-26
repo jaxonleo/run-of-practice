@@ -12,7 +12,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         AuthModel.shared.start()
 
         let window = UIWindow(windowScene: windowScene)
-        let root = UIHostingController(rootView: RootView(auth: .shared))
+        let root = RootHostingController(rootView: RootView(auth: .shared))
         root.view.backgroundColor = UIColor(hex: 0x0A1D15)
         window.rootViewController = root
         window.makeKeyAndVisible()
@@ -50,7 +50,8 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         let appearance = UINavigationBar.appearance()
         appearance.largeTitleTextAttributes = [.font: UIFontMetrics(forTextStyle: .largeTitle).scaledFont(for: large)]
         appearance.titleTextAttributes = [.font: UIFontMetrics(forTextStyle: .headline).scaledFont(for: inline)]
-        let tab = UIFont(name: "BarlowCondensed-Bold", size: 11) ?? .systemFont(ofSize: 10, weight: .bold)
-        UITabBarItem.appearance().setTitleTextAttributes([.font: tab], for: .normal)
+        // Segmented choices inside forms.
+        let segment = UIFont(name: "BarlowCondensed-Bold", size: 15) ?? .systemFont(ofSize: 14, weight: .bold)
+        UISegmentedControl.appearance().setTitleTextAttributes([.font: segment], for: .normal)
     }
 }

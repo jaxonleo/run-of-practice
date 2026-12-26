@@ -98,7 +98,7 @@ struct AbsencePicker: View {
             return a != b ? a < b : $0.name < $1.name
         }
         return List {
-            Section("Which team?") {
+            ROPSection("Which team?") {
                 ForEach(teams) { t in
                     NavigationLink(value: Step.players(teamId: t.id)) {
                         HStack(spacing: 10) {
@@ -112,6 +112,7 @@ struct AbsencePicker: View {
                 }
             }
         }
+        .ropForm()
         .navigationTitle("Who's out?")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
@@ -120,17 +121,20 @@ struct AbsencePicker: View {
     private func playerList(teamId: String?) -> some View {
         let players = teamId.map { store.players(of: $0) } ?? []
         return List {
-            if players.isEmpty { Text("No players yet.").foregroundStyle(ROP.textMuted) }
-            ForEach(players) { p in
-                NavigationLink(value: Step.practices(p)) {
-                    HStack {
-                        Text(p.name).foregroundStyle(ROP.ink)
-                        Spacer()
-                        if let j = p.jerseyNumber, !j.isEmpty { Text("#\(j)").font(.mono(13)).foregroundStyle(ROP.textDim) }
+            ROPSection {
+                if players.isEmpty { Text("No players yet.").foregroundStyle(ROP.textMuted) }
+                ForEach(players) { p in
+                    NavigationLink(value: Step.practices(p)) {
+                        HStack {
+                            Text(p.name).foregroundStyle(ROP.ink)
+                            Spacer()
+                            if let j = p.jerseyNumber, !j.isEmpty { Text("#\(j)").font(.mono(13)).foregroundStyle(ROP.textDim) }
+                        }
                     }
                 }
             }
         }
+        .ropForm()
         .navigationTitle("Who's out?")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -156,9 +160,9 @@ private struct PlayersForPractice: View {
         List {
             if let date = practice.date {
                 let tz = store.team(practice.teamId)?.timeZone ?? .current
-                Section { Text("\(PracticeFormat.day(date, in: tz)) · \(PracticeFormat.time(date, in: tz))").foregroundStyle(ROP.textMuted) }
+                ROPSection { Text("\(PracticeFormat.day(date, in: tz)) · \(PracticeFormat.time(date, in: tz))").foregroundStyle(ROP.textMuted) }
             }
-            Section {
+            ROPSection {
                 if roster.isEmpty { Text("No players on this team.").foregroundStyle(ROP.textMuted) }
                 ForEach(roster) { p in
                     CheckRow(title: p.name, detail: p.jerseyNumber.map { "#\($0)" }, on: selected.contains(p.id)) {
@@ -166,8 +170,9 @@ private struct PlayersForPractice: View {
                     }
                 }
             } footer: { Text("Players marked out start as absent when the practice begins.") }
-            if let error { Section { Text(error).foregroundStyle(ROP.danger) } }
+            if let error { ROPSection { Text(error).foregroundStyle(ROP.danger) } }
         }
+        .ropForm()
         .navigationTitle("Who's out?")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -213,7 +218,7 @@ private struct PracticesForPlayer: View {
         let practices = store.absenceCandidates(teamId: player.teamId)
         let tz = store.team(player.teamId)?.timeZone ?? .current
         List {
-            Section {
+            ROPSection {
                 if practices.isEmpty { Text("No upcoming practices scheduled.").foregroundStyle(ROP.textMuted) }
                 ForEach(practices) { p in
                     CheckRow(title: p.date.map { PracticeFormat.day($0, in: tz) } ?? PracticeFormat.title(p),
@@ -221,9 +226,10 @@ private struct PracticesForPlayer: View {
                         if selected.contains(p.id) { selected.remove(p.id) } else { selected.insert(p.id) }
                     }
                 }
-            } header: { Text(player.name) }
-            if let error { Section { Text(error).foregroundStyle(ROP.danger) } }
+            } header: { SectionLabel(player.name) }
+            if let error { ROPSection { Text(error).foregroundStyle(ROP.danger) } }
         }
+        .ropForm()
         .navigationTitle("Mark out for…")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

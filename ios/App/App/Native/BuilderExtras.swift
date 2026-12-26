@@ -76,7 +76,7 @@ struct BenchmarkChooser: View {
                             Button { pick(bm) } label: {
                                 HStack {
                                     VStack(alignment: .leading, spacing: 2) {
-                                        Text(bm.title).foregroundStyle(ROP.ink)
+                                        Text(bm.title).font(.barlow(16, .semibold)).foregroundStyle(ROP.ink)
                                         Text([bm.sport ?? "General", bm.isTeam ? "Team" : "Each player"].joined(separator: " · "))
                                             .font(.barlow(13)).foregroundStyle(ROP.textDim)
                                     }
@@ -85,12 +85,14 @@ struct BenchmarkChooser: View {
                                 }
                             }
                             .disabled(adopting)
+                            .ropRow()
                         }
                     }
                 } else if failed {
                     EmptyState(icon: "wifi.exclamationmark", title: "Couldn't load benchmarks")
                 } else { ProgressView() }
             }
+            .ropForm()
             .navigationTitle("Add a benchmark")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }

@@ -47,9 +47,7 @@ struct TemplatesView: View {
             LazyVStack(alignment: .leading, spacing: 8) {
                 HStack {
                     Spacer()
-                    Button { startCreate() } label: {
-                        Label("New template", systemImage: "plus").font(.condensed(16, .bold))
-                    }
+                    Button("+ New template") { startCreate() }.buttonStyle(.ropSmall)
                 }
                 if limitReached {
                     Card { Text("Your plan's template limit is reached, so a new template can't be added.")
@@ -61,7 +59,7 @@ struct TemplatesView: View {
                 } else if shown.isEmpty {
                     Card {
                         EmptyState(icon: "doc.on.doc", title: query.isEmpty ? "No templates yet" : "No matches",
-                                   message: query.isEmpty ? "Save a practice as a template on the website, or start one here."
+                                   message: query.isEmpty ? "Save a practice as a template from the Builder, or start one here."
                                        : "No templates match \"\(query)\".")
                     }
                 }
@@ -144,7 +142,7 @@ struct TemplateDetailView: View {
     var body: some View {
         List {
             if let t = template {
-                Section {
+                ROPSection {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(t.name).font(.condensed(26, .black)).foregroundStyle(ROP.ink)
                         Text("\(t.sport ?? "General") · \(activities.count) activit\(activities.count == 1 ? "y" : "ies") · \(minutes) min")
@@ -155,13 +153,13 @@ struct TemplateDetailView: View {
                     .listRowBackground(Color.clear)
                 }
                 if let error { Text(error).foregroundStyle(ROP.danger) }
-                Section {
+                ROPSection {
                     if activities.isEmpty { Text("No activities yet.").foregroundStyle(ROP.textDim) }
                     ForEach(activities) { a in activityRow(a) }
                         .onMove(perform: move)
                         .onDelete(perform: remove)
                     Button { adding = true } label: { Label("Add a drill", systemImage: "plus") }
-                } header: { Text("Activities") } footer: {
+                } header: { SectionLabel("Activities") } footer: {
                     Text("Stations, scrimmages and benchmarks are edited on the website.")
                 }
             } else if let error {
@@ -170,8 +168,7 @@ struct TemplateDetailView: View {
                 ProgressView()
             }
         }
-        .scrollContentBackground(.hidden)
-        .background(ROP.canvas)
+        .ropForm()
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
@@ -308,14 +305,16 @@ struct DrillChooser: View {
                 Button { onPick(d); dismiss() } label: {
                     HStack {
                         VStack(alignment: .leading) {
-                            Text(d.name).foregroundStyle(ROP.ink)
+                            Text(d.name).font(.barlow(16, .semibold)).foregroundStyle(ROP.ink)
                             Text(d.sport).font(.barlow(13)).foregroundStyle(ROP.textDim)
                         }
                         Spacer()
                         if let m = d.durationMinutes { Text("\(m) min").font(.mono(13)).foregroundStyle(ROP.field) }
                     }
                 }
+                .ropRow()
             }
+            .ropForm()
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search my drills")
             .navigationTitle("Add a drill")
             .navigationBarTitleDisplayMode(.inline)

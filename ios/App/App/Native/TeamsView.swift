@@ -4,6 +4,7 @@ import SwiftUI
 // edits and removes players, invites and manages coaches (TeamEditing.swift).
 struct TeamsView: View {
     @ObservedObject var store: AppStore
+    @ObservedObject var live: LivePresenter
     @State private var creating = false
 
     var body: some View {
@@ -20,18 +21,17 @@ struct TeamsView: View {
                 ForEach(store.data.teams) { team in
                     NavigationLink(value: team) {
                         HStack(spacing: 12) {
-                            TeamBadge(team: team, size: 44)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(team.name).font(.condensed(20, .bold)).foregroundStyle(ROP.ink)
                                 Text(summary(team)).font(.barlow(14)).foregroundStyle(ROP.textMuted)
+                                if let role = store.myRoleLabel(teamId: team.id) {
+                                    Text(role.uppercased()).font(.barlow(11, .semibold)).tracking(0.4).foregroundStyle(ROP.textMuted)
+                                }
                             }
                             Spacer()
-                            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(ROP.textDim)
+                            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(ROP.field)
                         }
-                        .padding(12)
-                        .background(ROP.surface, in: RoundedRectangle(cornerRadius: ROP.radiusLarge))
-                        .overlay(RoundedRectangle(cornerRadius: ROP.radiusLarge).stroke(ROP.border, lineWidth: 1))
-                        .contentShape(Rectangle())
+                        .teamCard(team)
                     }
                     .buttonStyle(.plain)
                 }
@@ -40,13 +40,10 @@ struct TeamsView: View {
         }
         .background(ROP.canvas)
         .navigationTitle("Teams")
-        .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                Button { creating = true } label: { Label("New team", systemImage: "plus") }
-            }
-        }
+        .screenHeader { ScreenHeader(title: "Teams") { Button("+ Team") { creating = true }.buttonStyle(.ropSmall) } }
         .sheet(isPresented: $creating) { TeamEditor(store: store, team: nil) }
-        .navigationDestination(for: Team.self) { TeamDetailView(store: store, team: $0) }
+        .navigationDestination(for: Team.self) { TeamDetailView(store: store, live: live, team: $0) }
+        .navigationDestination(for: Practice.self) { PracticeDetailView(store: store, live: live, practice: $0) }
         .refreshable { await store.refresh() }
     }
 
@@ -56,13 +53,19 @@ struct TeamsView: View {
     }
 }
 
+/// A team's workspace, as on the website: a header in the team's color, then
+/// Schedule, Roster and Goals & Insights tabs.
 struct TeamDetailView: View {
+    enum Tab: Hashable { case schedule, roster, goals }
+
     @ObservedObject var store: AppStore
+    @ObservedObject var live: LivePresenter
     private let initial: Team
     /// The live copy, so a rename or color change shows right away.
     private var team: Team { store.team(initial.id) ?? initial }
     @Environment(\.dismiss) private var dismiss
     @State private var editingTeam = false
+    @State private var tab: Tab
     @State private var section = 0
     @State private var sort: RosterSort = .firstName
     @State private var invites: [TeamInvite] = []
@@ -72,61 +75,45 @@ struct TeamDetailView: View {
     @State private var removeCoach: StaffMember?
     @State private var actionError: String?
 
-    init(store: AppStore, team: Team) {
+    init(store: AppStore, live: LivePresenter, team: Team, tab: Tab = .schedule) {
+        _tab = State(initialValue: tab)
         self.store = store
+        self.live = live
         self.initial = team
     }
 
     private var canManage: Bool { store.canManage(teamId: team.id) }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                OfflineBanner(store: store)
-                HStack(spacing: 12) {
-                    TeamBadge(team: team, size: 52)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(team.name).font(.condensed(28, .black)).foregroundStyle(ROP.ink)
-                        if let sport = team.sport { Text(sport.capitalized).font(.barlow(15)).foregroundStyle(ROP.textMuted) }
-                    }
-                }
-                NavigationLink { GoalsView(store: store, team: team) } label: {
-                        HStack(spacing: 12) {
-                            Image(systemName: "target").font(.title3.weight(.semibold)).foregroundStyle(ROP.field)
-                                .frame(width: 36, height: 36).background(ROP.fieldTint, in: RoundedRectangle(cornerRadius: ROP.radiusMedium))
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text("Goals & Insights").font(.condensed(19, .bold)).foregroundStyle(ROP.ink)
-                                Text("Targets, trends and practice history").font(.barlow(13)).foregroundStyle(ROP.textMuted)
-                            }
-                            Spacer()
-                            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(ROP.textDim)
-                        }
-                        .padding(12)
-                        .background(ROP.surface, in: RoundedRectangle(cornerRadius: ROP.radiusLarge))
-                        .overlay(RoundedRectangle(cornerRadius: ROP.radiusLarge).stroke(ROP.border, lineWidth: 1))
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                Picker("Section", selection: $section) {
-                    Text("Roster").tag(0)
-                    Text("Coaches").tag(1)
-                }
-                .pickerStyle(.segmented)
-                if section == 0 { roster } else { coaches }
+        let color = Color(hexString: team.colorPrimary) ?? ROP.buttonFill
+        VStack(spacing: 0) {
+            ROPTabStrip(items: [(.schedule, "Schedule"), (.roster, "Roster"), (.goals, "Goals & Insights")], selection: $tab)
+                .padding(.top, 4)
+            switch tab {
+            case .schedule: ScheduleList(store: store, live: live, teamId: team.id)
+            case .roster: rosterTab
+            case .goals: GoalsView(store: store, team: team)
             }
-            .padding(16)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(ROP.canvas)
+        .navigationTitle(team.name)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(color, for: .navigationBar)
+        .toolbarBackground(.visible, for: .navigationBar)
+        .toolbarColorScheme(.dark, for: .navigationBar)
+        .lightStatusBar()
         .toolbar {
+            ToolbarItem(placement: .principal) {
+                Text(team.name).font(.condensed(21, .black)).foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.7)
+                    .accessibilityAddTraits(.isHeader)
+            }
             if canManage {
                 ToolbarItem(placement: .primaryAction) {
-                    Button { editingTeam = true } label: { Label("Edit team", systemImage: "pencil") }
-                }
-                ToolbarItem(placement: .primaryAction) {
-                    Button {
-                        if section == 0 { editingPlayer = PlayerSheet(player: nil) } else { coachEditor = .add(teamId: team.id) }
-                    } label: { Label(section == 0 ? "Add player" : "Invite coach", systemImage: "plus") }
+                    Menu {
+                        Button { editingTeam = true } label: { Label("Edit team", systemImage: "pencil") }
+                    } label: { Image(systemName: "ellipsis").foregroundStyle(.white) }
+                    .accessibilityLabel("Team options")
                 }
             }
         }
@@ -159,6 +146,18 @@ struct TeamDetailView: View {
 
     // MARK: Roster
 
+    private var rosterTab: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                OfflineBanner(store: store)
+                ROPSegmented(items: [(0, "Players (\(store.players(of: team.id).count))"), (1, "Coaches (\(store.staff(of: team.id).count))")],
+                             selection: $section)
+                if section == 0 { roster } else { coaches }
+            }
+            .padding(16)
+        }
+    }
+
     private var roster: some View {
         let players = store.players(of: team.id)
         return VStack(alignment: .leading, spacing: 8) {
@@ -171,12 +170,14 @@ struct TeamDetailView: View {
                             ForEach(RosterSort.allCases) { Text($0.label).tag($0) }
                         }
                     } label: {
-                        Label(sort.label, systemImage: "arrow.up.arrow.down").font(.barlow(14, .semibold)).foregroundStyle(ROP.field)
+                        Text(sort.label)
                     }
+                    .buttonStyle(.ropSmallGhost)
                 }
+                if canManage { Button("+ Add") { editingPlayer = PlayerSheet(player: nil) }.buttonStyle(.ropSmallOutline) }
             }
             if players.isEmpty {
-                Card { EmptyState(icon: "person", title: "No players yet", message: canManage ? "Tap + to add your first player." : nil) }
+                Card { EmptyState(icon: "person", title: "No players yet", message: canManage ? "Add your first player to get started." : nil) }
             } else if sort == .position {
                 ForEach(positionGroups(players), id: \.title) { group in
                     SectionLabel("\(group.title) (\(group.players.count))", color: group.title == "No position" ? ROP.textDim : ROP.fieldAccent)
@@ -190,16 +191,17 @@ struct TeamDetailView: View {
     }
 
     private func playerList(_ players: [Player]) -> some View {
-        VStack(spacing: 0) {
-            ForEach(Array(players.enumerated()), id: \.element.id) { i, p in
+        VStack(spacing: 8) {
+            ForEach(players) { p in
                 // Every coach can open a player's profile; the head coach edits from there.
-                NavigationLink { PlayerProfileView(store: store, teamId: team.id, player: p) } label: { playerRow(p) }
-                    .buttonStyle(.plain)
-                if i < players.count - 1 { Divider().overlay(ROP.border).padding(.leading, 14) }
+                NavigationLink { PlayerProfileView(store: store, teamId: team.id, player: p) } label: {
+                    playerRow(p)
+                        .background(ROP.surface, in: RoundedRectangle(cornerRadius: ROP.radiusLarge))
+                        .overlay(RoundedRectangle(cornerRadius: ROP.radiusLarge).stroke(ROP.border, lineWidth: 1))
+                }
+                .buttonStyle(.plain)
             }
         }
-        .background(ROP.surface, in: RoundedRectangle(cornerRadius: ROP.radiusLarge))
-        .overlay(RoundedRectangle(cornerRadius: ROP.radiusLarge).stroke(ROP.border, lineWidth: 1))
     }
 
     private func playerRow(_ p: Player) -> some View {
@@ -208,7 +210,7 @@ struct TeamDetailView: View {
                 .font(.mono(15, .medium)).foregroundStyle(ROP.field)
                 .frame(width: 40, alignment: .leading)
             VStack(alignment: .leading, spacing: 2) {
-                Text(p.name).font(.barlow(17, .medium)).foregroundStyle(ROP.ink)
+                Text(p.name).font(.barlow(17, .semibold)).foregroundStyle(ROP.ink)
                 if let notes = p.notes, !notes.isEmpty {
                     Text(notes).font(.barlow(13)).foregroundStyle(ROP.textMuted).lineLimit(1)
                 }
@@ -255,7 +257,11 @@ struct TeamDetailView: View {
             .sorted { ($0.element.role == "head_coach" ? 0 : 1, $0.offset) < ($1.element.role == "head_coach" ? 0 : 1, $1.offset) }
             .map(\.element)
         return VStack(alignment: .leading, spacing: 8) {
-            SectionLabel("\(staff.count) \(staff.count == 1 ? "coach" : "coaches")")
+            HStack {
+                SectionLabel("\(staff.count) \(staff.count == 1 ? "coach" : "coaches")")
+                Spacer()
+                if canManage { Button("+ Invite") { coachEditor = .add(teamId: team.id) }.buttonStyle(.ropSmallOutline) }
+            }
             VStack(spacing: 0) {
                 if staff.isEmpty { EmptyState(icon: "person.2", title: "No coaches listed") }
                 ForEach(Array(staff.enumerated()), id: \.element.id) { i, s in

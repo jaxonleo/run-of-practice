@@ -197,8 +197,8 @@ struct PlayerEditor: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section {
+            List {
+                ROPSection {
                     TextField("First name", text: $f.firstName).textContentType(.givenName)
                     TextField("Last name", text: $f.lastName).textContentType(.familyName)
                     TextField("Jersey #", text: $f.jersey).keyboardType(.numberPad)
@@ -206,7 +206,7 @@ struct PlayerEditor: View {
                 positionsSection
                 let hands = RosterRules.handFields(team.sport)
                 if !hands.isEmpty {
-                    Section("Handedness") {
+                    ROPSection("Handedness") {
                         ForEach(hands, id: \.key) { field in
                             Picker(field.label, selection: field.key == "bats" ? $f.bats : $f.throwHand) {
                                 Text("Not set").tag("")
@@ -215,16 +215,17 @@ struct PlayerEditor: View {
                         }
                     }
                 }
-                Section("Notes") {
+                ROPSection("Notes") {
                     TextField("Anything coaches should know", text: $f.notes, axis: .vertical).lineLimit(2...6)
                 }
-                if let error { Section { Text(error).foregroundStyle(ROP.caution) } }
+                if let error { ROPSection { Text(error).foregroundStyle(ROP.caution) } }
                 if player != nil {
-                    Section {
+                    ROPSection {
                         Button("Remove from roster", role: .destructive) { confirmRemove = true }
                     }
                 }
             }
+            .ropForm()
             .navigationTitle(player == nil ? "Add player" : "Edit player")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -247,7 +248,7 @@ struct PlayerEditor: View {
 
     @ViewBuilder private var positionsSection: some View {
         let options = RosterRules.positions(team.sport)
-        Section("Positions") {
+        ROPSection("Positions") {
             if options.isEmpty {
                 TextField("e.g. Forward, Midfielder", text: Binding(
                     get: { f.positions.joined(separator: ", ") },
@@ -345,15 +346,15 @@ struct CoachEditor: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            List {
                 if sent {
-                    Section {
+                    ROPSection {
                         Label("Invite sent", systemImage: "paperplane.fill").font(.barlow(17, .semibold)).foregroundStyle(ROP.field)
                         Text("\(name) gets an email to join. They're added to the team once they accept, and you'll see them under Pending Invites until then.")
                             .font(.barlow(15)).foregroundStyle(ROP.inkSoft)
                     }
                 } else {
-                    Section {
+                    ROPSection {
                         TextField("Name", text: $name).textContentType(.name)
                         Picker("Role", selection: $role) {
                             Text("Assistant Coach").tag("assistant_coach")
@@ -367,9 +368,10 @@ struct CoachEditor: View {
                     } footer: {
                         if showsEmail { Text("Needed to send the invite and link their account.") }
                     }
-                    if let error { Section { Text(error).foregroundStyle(ROP.caution) } }
+                    if let error { ROPSection { Text(error).foregroundStyle(ROP.caution) } }
                 }
             }
+            .ropForm()
             .navigationTitle(sent ? "Invite sent" : title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -435,16 +437,17 @@ struct PermissionsSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            List {
                 if let coach {
                     let isOwnRow = coach.userId?.lowercased() == store.userId
                     let managerView = store.canManage(teamId: team.id) && !isOwnRow
                     if managerView { managerRows(coach) } else if isOwnRow { ownRows(coach) }
-                    if let error { Section { Text(error).foregroundStyle(ROP.caution) } }
+                    if let error { ROPSection { Text(error).foregroundStyle(ROP.caution) } }
                 } else {
                     Text("This coach is no longer on the team.").foregroundStyle(ROP.textMuted)
                 }
             }
+            .ropForm()
             .navigationTitle("Permissions")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
@@ -455,28 +458,28 @@ struct PermissionsSheet: View {
 
     @ViewBuilder private func managerRows(_ c: StaffMember) -> some View {
         let name = c.name.isEmpty ? "this coach" : c.name
-        Section {
+        ROPSection {
             toggle("Share Drill Library", on: c.headCoachSharesLibrary != false) { try await store.setManagerLibraryShare(c.id, $0) }
-        } header: { Text(name) } footer: {
+        } header: { SectionLabel(name) } footer: {
             Text("Let \(name) see your non-private drills in Explore and use them when building practices, including for their own teams. This doesn't give them your equipment or templates. Applies everywhere you and \(name) share a team.")
         }
-        Section {
+        ROPSection {
             toggle("Share Practice Planning", on: c.canBuildPractices == true) { try await store.setPracticeDelegate(c.id, $0) }
         } footer: {
             Text("Let \(name) build and edit this team's scheduled practices, the same as you can, and be assignable to individual stations.")
         }
-        Section {
+        ROPSection {
             LabeledContent("\(name)'s Library", value: c.assistantSharesLibrary != false ? "Shared with you" : "Not shared")
         } footer: { Text("\(name) controls this from their own Permissions screen.") }
     }
 
     @ViewBuilder private func ownRows(_ c: StaffMember) -> some View {
-        Section {
+        ROPSection {
             toggle("Share Drill Library", on: c.assistantSharesLibrary != false) { try await store.setOwnLibraryShare(c.id, $0) }
-        } header: { Text(team.name) } footer: {
+        } header: { SectionLabel(team.name) } footer: {
             Text("Let your head coach on this team see your non-private drills in Explore and use them when building practices. Applies everywhere you and this head coach share a team.")
         }
-        Section {
+        ROPSection {
             LabeledContent("Head Coach's Library", value: c.headCoachSharesLibrary != false ? "Shared with you" : "Not shared")
             LabeledContent("Practice Planning", value: c.canBuildPractices == true ? "You can build practices" : "Not shared")
         } footer: { Text("Your head coach controls these.") }

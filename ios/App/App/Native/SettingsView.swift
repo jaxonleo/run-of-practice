@@ -9,7 +9,7 @@ struct SettingsView: View {
 
     var body: some View {
         List {
-            Section {
+            ROPSection {
                 HStack(spacing: 14) {
                     Circle().fill(ROP.buttonFill).frame(width: 48, height: 48)
                         .overlay(Text(initials).font(.condensed(20, .black)).foregroundStyle(.white))
@@ -23,12 +23,12 @@ struct SettingsView: View {
                 }
                 .padding(.vertical, 4)
             }
-            Section {
+            ROPSection {
                 NavigationLink { RemindersSettingsView(store: store) } label: {
                     Label("Reminders", systemImage: "bell.badge")
                 }
             }
-            Section("About") {
+            ROPSection("About") {
                 LabeledContent("Version", value: version)
                 #if DEBUG
                 LabeledContent("Server", value: AppConfig.environmentName)
@@ -36,14 +36,11 @@ struct SettingsView: View {
                 Link("Terms", destination: AppConfig.websiteURL.appendingPathComponent("terms"))
                 Link("Privacy Policy", destination: AppConfig.websiteURL.appendingPathComponent("privacy"))
             }
-            Section {
+            ROPSection {
                 Button("Sign Out", role: .destructive) { confirmSignOut = true }
             }
         }
-        .font(.barlow(16))
-        .tint(ROP.field)
-        .scrollContentBackground(.hidden)
-        .background(ROP.canvas)
+        .ropForm()
         .navigationTitle("Settings")
         .confirmationDialog("Sign out of Run of Practice?", isPresented: $confirmSignOut, titleVisibility: .visible) {
             Button("Sign Out", role: .destructive) {

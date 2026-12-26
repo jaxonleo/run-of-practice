@@ -82,8 +82,7 @@ struct PlayerProfileView: View {
             .padding(16)
         }
         .background(ROP.canvas)
-        .navigationTitle(player.firstName ?? "Player")
-        .navigationBarTitleDisplayMode(.inline)
+        .ropInlineTitle(player.firstName ?? "Player")
         .toolbar {
             if canManage {
                 ToolbarItem(placement: .primaryAction) { Button("Edit") { editing = true } }

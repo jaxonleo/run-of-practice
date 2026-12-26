@@ -81,13 +81,14 @@ struct TeamEditor: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            List {
                 if team == nil, let limit = atLimit {
-                    Section { Text(TeamRules.limitMessage(limit)).foregroundStyle(ROP.inkSoft) }
+                    ROPSection { Text(TeamRules.limitMessage(limit)).foregroundStyle(ROP.inkSoft) }
                 } else {
                     fields
                 }
             }
+            .ropForm()
             .navigationTitle(team == nil ? "New team" : "Edit team")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -111,13 +112,13 @@ struct TeamEditor: View {
     }
 
     @ViewBuilder private var fields: some View {
-        Section {
+        ROPSection {
             TextField("Team name, e.g. Peoria Eagles 10U", text: $name)
             Picker("Sport", selection: $sport) {
                 ForEach(sportOptions, id: \.self) { Text($0).tag($0) }
             }
         }
-        Section("Team color") {
+        ROPSection("Team color") {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 38), spacing: 10)], spacing: 10) {
                 ForEach(TeamRules.colors, id: \.self) { c in
                     Button { color = c } label: {
@@ -134,7 +135,7 @@ struct TeamEditor: View {
             .padding(.vertical, 4)
         }
         if let team, locationsLoaded {
-            Section {
+            ROPSection {
                 if locations.isEmpty {
                     Text("No locations yet. Add them on the website under Locations.").foregroundStyle(ROP.textMuted)
                 }
@@ -149,15 +150,15 @@ struct TeamEditor: View {
                         }
                     }
                 }
-            } header: { Text("Locations this team uses") } footer: {
+            } header: { SectionLabel("Locations this team uses") } footer: {
                 Text(selectedLocations.isEmpty
                      ? "No restriction set. Every location shows when building a practice for \(team.name)."
                      : "Only the selected locations show when building a practice for \(team.name).")
             }
         }
-        if let error { Section { Text(error).foregroundStyle(ROP.caution) } }
+        if let error { ROPSection { Text(error).foregroundStyle(ROP.caution) } }
         if team != nil {
-            Section { Button("Delete team", role: .destructive) { confirmDelete = true } }
+            ROPSection { Button("Delete team", role: .destructive) { confirmDelete = true } }
         }
     }
 

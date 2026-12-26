@@ -112,42 +112,63 @@ struct Card<Content: View>: View {
 /// The website's .btn: condensed, upper-case. Primary is solid green.
 struct ROPButtonStyle: ButtonStyle {
     enum Kind { case primary, outline, ghost, danger }
+    /// The website's .bsm and .blg. Small ones are drawn short but keep a 44pt touch area.
+    enum Size { case small, large }
     var kind: Kind = .primary
     var fullWidth = true
+    var size: Size = .large
     @Environment(\.isEnabled) private var enabled
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.condensed(17, .bold, relativeTo: .headline))
+            .font(.condensed(size == .small ? 15 : 17, .bold, relativeTo: .headline))
             .tracking(0.9)
             .textCase(.uppercase)
             .lineLimit(1)
-            .padding(.horizontal, 18)
-            .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: 48)
+            .minimumScaleFactor(0.8)
+            .padding(.horizontal, size == .small ? 13 : 16)
+            .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: size == .small ? 36 : 48)
             .foregroundStyle(foreground)
             .background(background, in: RoundedRectangle(cornerRadius: ROP.radiusMedium))
-            .overlay(RoundedRectangle(cornerRadius: ROP.radiusMedium).stroke(kind == .outline ? ROP.field : .clear, lineWidth: 1.5))
+            .overlay(RoundedRectangle(cornerRadius: ROP.radiusMedium).strokeBorder(borderColor, lineWidth: kind == .outline ? 1.5 : 1))
+            .padding(.vertical, size == .small ? 4 : 0)
             .opacity(enabled ? (configuration.isPressed ? 0.7 : 1) : 0.4)
             .contentShape(Rectangle())
     }
 
     private var foreground: Color {
         switch kind {
-        case .primary, .danger: return .white
-        case .outline, .ghost: return ROP.field
+        case .primary: return .white
+        case .danger: return ROP.danger
+        case .outline: return ROP.field
+        case .ghost: return ROP.inkSoft
         }
     }
 
     private var background: Color {
         switch kind {
         case .primary: return ROP.buttonFill
-        case .danger: return Color(hex: 0xC0392B)
-        case .outline, .ghost: return .clear
+        case .danger: return ROP.dangerTint
+        case .outline: return ROP.surface
+        case .ghost: return ROP.surfaceSoft
+        }
+    }
+
+    private var borderColor: Color {
+        switch kind {
+        case .primary: return .clear
+        case .outline: return ROP.field
+        case .ghost: return ROP.border
+        case .danger: return ROP.danger.opacity(0.3)
         }
     }
 }
 
 extension ButtonStyle where Self == ROPButtonStyle {
+    /// Header and toolbar-row buttons ("+ Team", "Filter").
+    static var ropSmall: ROPButtonStyle { ROPButtonStyle(kind: .primary, fullWidth: false, size: .small) }
+    static var ropSmallOutline: ROPButtonStyle { ROPButtonStyle(kind: .outline, fullWidth: false, size: .small) }
+    static var ropSmallGhost: ROPButtonStyle { ROPButtonStyle(kind: .ghost, fullWidth: false, size: .small) }
     static var ropPrimary: ROPButtonStyle { ROPButtonStyle(kind: .primary) }
     static var ropOutline: ROPButtonStyle { ROPButtonStyle(kind: .outline) }
     static var ropGhost: ROPButtonStyle { ROPButtonStyle(kind: .ghost) }

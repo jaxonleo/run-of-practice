@@ -42,8 +42,8 @@ struct DrillEditor: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section {
+            List {
+                ROPSection {
                     TextField("Drill name", text: $form.name)
                         .font(.condensed(20, .bold))
                     Picker("Sport", selection: $form.sport) {
@@ -53,13 +53,13 @@ struct DrillEditor: View {
                         HStack { Text("Duration"); Spacer(); Text("\(form.duration) min").font(.mono(15)).foregroundStyle(ROP.field) }
                     }
                 }
-                Section("Description") {
+                ROPSection("Description") {
                     TextField("What players do", text: $form.description, axis: .vertical).lineLimit(3...8)
                 }
-                Section("Coaching focus") {
+                ROPSection("Coaching focus") {
                     TextField("What you're watching for", text: $form.coachingPoints, axis: .vertical).lineLimit(2...8)
                 }
-                Section("Grouping") {
+                ROPSection("Grouping") {
                     Picker("Grouping", selection: $form.grouping) {
                         Text("Whole team").tag("whole")
                         Text("Partners").tag("partners")
@@ -70,7 +70,7 @@ struct DrillEditor: View {
                         Stepper("\(form.numGroups) groups", value: $form.numGroups, in: 2...6)
                     }
                 }
-                Section("Needs") {
+                ROPSection("Needs") {
                     NavigationLink {
                         AssetPicker(store: store, type: "team_equipment", sport: form.sport, selected: $form.equipmentIds)
                     } label: {
@@ -82,20 +82,20 @@ struct DrillEditor: View {
                         pickerRow("Player gear", names(form.equipmentIds, gear: true))
                     }
                 }
-                Section("Skill tags") {
+                ROPSection("Skill tags") {
                     NavigationLink {
                         SkillTagPicker(store: store, sport: form.sport, selected: $form.skillTagIds)
                     } label: {
                         pickerRow("Skill tags", form.skillTagIds.compactMap { id in lib.tags.first { $0.id == id }?.name })
                     }
                 }
-                Section {
+                ROPSection {
                     Toggle("Private", isOn: $form.isPrivate)
                 } footer: {
                     Text("Private drills are hidden from coaches you share your library with.")
                 }
                 if !lib.myOrgs.isEmpty {
-                    Section("Share with") {
+                    ROPSection("Share with") {
                         ForEach(lib.myOrgs, id: \.id) { org in
                             Toggle(org.name ?? "Organization", isOn: Binding(
                                 get: { form.sharedOrgIds.contains(org.id) },
@@ -107,13 +107,12 @@ struct DrillEditor: View {
                     }
                 }
                 if drill != nil {
-                    Section {
+                    ROPSection {
                         Button("Delete drill", role: .destructive) { confirmDelete = true }
                     }
                 }
             }
-            .scrollContentBackground(.hidden)
-            .background(ROP.canvas)
+            .ropForm()
             .navigationTitle(drill == nil ? "Add drill" : "Edit drill")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -195,7 +194,7 @@ struct AssetPicker: View {
 
     var body: some View {
         List {
-            Section {
+            ROPSection {
                 HStack {
                     TextField(type == "player_gear" ? "New gear (e.g. Gloves)" : "New equipment (e.g. Cones)", text: $newName)
                         .onSubmit(add)
@@ -205,7 +204,7 @@ struct AssetPicker: View {
                 }
                 if let error { Text(error).font(.barlow(14)).foregroundStyle(ROP.danger) }
             }
-            Section {
+            ROPSection {
                 if options.isEmpty {
                     Text("Nothing here yet. Add one above.").foregroundStyle(ROP.textDim)
                 }
@@ -220,8 +219,7 @@ struct AssetPicker: View {
                 }
             }
         }
-        .scrollContentBackground(.hidden)
-        .background(ROP.canvas)
+        .ropForm()
         .navigationTitle(type == "player_gear" ? "Player gear" : "Team equipment")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -286,7 +284,7 @@ struct SkillTagPicker: View {
             ForEach(categories) { cat in
                 let list = tags(cat)
                 if !list.isEmpty || query.isEmpty {
-                    Section {
+                    ROPSection {
                         ForEach(list) { t in
                             Button { toggle(t.id) } label: {
                                 HStack {
@@ -300,12 +298,11 @@ struct SkillTagPicker: View {
                         Button { newTag = ""; addingTo = cat } label: {
                             Label("New tag in \(cat.name)", systemImage: "plus").font(.barlow(15))
                         }
-                    } header: { Text(cat.name) }
+                    } header: { SectionLabel(cat.name) }
                 }
             }
         }
-        .scrollContentBackground(.hidden)
-        .background(ROP.canvas)
+        .ropForm()
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search skill tags")
         .navigationTitle("Skill tags (\(selected.count))")
         .navigationBarTitleDisplayMode(.inline)

@@ -241,9 +241,7 @@ enum PulseEngine {
     }
 }
 
-/// The card's copy, per presentState in DevelopmentPulseCard.jsx. A call to
-/// action that needs a screen the app doesn't have yet (Goals & Insights)
-/// is left off rather than leading nowhere.
+/// The card's copy, per presentState in DevelopmentPulseCard.jsx.
 struct PulseCopy {
     enum Action { case planPractice(String), goals }
     let headline: String
@@ -273,16 +271,19 @@ struct PulseCopy {
             headline = "Goals & Insights isn't available for this sport yet"; body = nil; low = true
         case .goalsNotConfigured:
             headline = "Give every practice a purpose"
-            body = "Set development targets and compare them with what you plan and run. Team goals are set on the website for now."
+            body = "Set development targets and compare them with what you plan and run."
+            label = canManage ? "Set team goals" : "View Goals & Insights"; action = .goals
         case .insufficientHistory:
             headline = "Your development goals are ready"
             body = r.remaining == 1 ? "Run 1 more practice live to unlock development trends and recommendations."
                                     : "Run \(r.remaining) practices live to unlock development trends and recommendations."
             if r.hasPlannedFallback { note = "Based on planned practice time until actual timing is available." }
             if r.hasPlannedFallback, r.nextPracticePlanned, let id = r.practiceId { label = "Review the plan"; action = .planPractice(id) }
+            else { label = canManage ? "Review team goals" : "View Goals & Insights"; action = .goals }
         case .dataQuality:
             headline = "Some practice time is hiding your trends"
             body = "\(pct(r.untaggedPct)) of recent activity time is untagged. Add skill tags to your drills in the Library to improve goal guidance."
+            label = canManage ? "Review untagged time" : "View untagged time"; action = .goals
         case .missingFromNextPlan:
             headline = "Your largest gap is not in the plan yet"
             if r.closable == false { body = "This gap will take more than one practice to close." }
@@ -301,12 +302,13 @@ struct PulseCopy {
                 body = b
             }
             planAction("Plan the next practice")
+            if action == nil { label = canManage ? "View recommended focus" : "View Goals & Insights"; action = .goals }
         case .aligned:
             headline = "Your practice balance is on track"
             body = "Every skill category is within a few points of \(r.teamName)'s current goals."
             positive = true
+            label = "View Goals & Insights"; action = .goals
         }
-        _ = canManage
         self.headline = headline; self.body = body; self.note = note
         self.actionLabel = label; self.action = action; self.positive = positive; self.lowEmphasis = low
     }
@@ -318,6 +320,7 @@ struct DevelopmentPulseCard: View {
     let canManage: Bool
     let isLiveNow: Bool
     var onPlan: (String) -> Void
+    var onGoals: () -> Void
     @AppStorage("devPulseCollapsed") private var collapsed = false
 
     var body: some View {
@@ -355,8 +358,14 @@ struct DevelopmentPulseCard: View {
         if let n = copy.note { Text(n).font(.barlow(12)).foregroundStyle(ROP.caution) }
         graphic(r)
         if isLiveNow { Text("Insights will update after the practice is completed.").font(.barlow(12)).foregroundStyle(ROP.textDim) }
-        if let label = copy.actionLabel, case .planPractice(let id) = copy.action {
-            Button(label) { onPlan(id) }.buttonStyle(.ropPrimary).padding(.top, 4)
+        if let label = copy.actionLabel, let action = copy.action {
+            Button(label) {
+                switch action {
+                case .planPractice(let id): onPlan(id)
+                case .goals: onGoals()
+                }
+            }
+            .buttonStyle(ROPButtonStyle(kind: .primary, size: .small)).padding(.top, 4)
         }
     }
 

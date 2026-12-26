@@ -5,33 +5,58 @@ import SwiftUI
 struct ScheduleView: View {
     @ObservedObject var store: AppStore
     @ObservedObject var live: LivePresenter
+
+    var body: some View {
+        ScheduleList(store: store, live: live)
+            .navigationTitle("Schedule")
+            .screenHeader { ScreenHeader(title: "Schedule") { EmptyView() } }
+            .navigationDestination(for: Practice.self) { PracticeDetailView(store: store, live: live, practice: $0) }
+    }
+}
+
+/// The list itself: the Schedule tab shows every team, a team's Schedule tab
+/// just its own (teamId).
+struct ScheduleList: View {
+    @ObservedObject var store: AppStore
+    @ObservedObject var live: LivePresenter
+    var teamId: String?
     @State private var teamFilter: String?
     @State private var showPast = false
     @State private var builder: BuilderRoute?
     @State private var settingUpSeries = false
 
+    private var team: String? { teamId ?? teamFilter }
+    private var canPlan: Bool {
+        if let teamId { return store.canPlan(teamId: teamId) }
+        return store.data.teams.contains { store.canPlan(teamId: $0.id) }
+    }
     private var practices: [Practice] {
-        (showPast ? store.past : store.upcoming).filter { teamFilter == nil || $0.teamId == teamFilter }
+        (showPast ? store.past : store.upcoming).filter { team == nil || $0.teamId == team }
     }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 OfflineBanner(store: store)
-                Picker("Show", selection: $showPast) {
-                    Text("Upcoming").tag(false)
-                    Text("History").tag(true)
+                if canPlan {
+                    HStack(spacing: 8) {
+                        Button("+ Practice") { builder = BuilderRoute(teamId: team) }.buttonStyle(.ropPrimary)
+                        Button("+ Series") { settingUpSeries = true }.buttonStyle(.ropOutline)
+                    }
                 }
-                .pickerStyle(.segmented)
-                if store.data.teams.count > 1 { teamChips }
+                ROPSegmented(items: [(false, "Upcoming"), (true, "History")], selection: $showPast)
+                if teamId == nil && store.data.teams.count > 1 { teamChips }
                 if practices.isEmpty {
-                    Card { EmptyState(icon: "calendar", title: showPast ? "No past practices" : "Nothing scheduled") }
+                    Card {
+                        EmptyState(icon: "calendar", title: showPast ? "No past practices" : "Nothing scheduled",
+                                   message: !showPast && canPlan ? "Plan a practice so your team knows when and where to show up." : nil)
+                    }
                 }
                 ForEach(groupedByDay, id: \.title) { group in
                     SectionLabel(group.title).padding(.top, 6)
                     VStack(spacing: 8) {
                         ForEach(group.items) { p in
-                            NavigationLink(value: p) { PracticeRow(store: store, practice: p, showPlanStatus: !showPast) }
+                            NavigationLink(value: p) { PracticeRow(store: store, practice: p, showPlanStatus: !showPast, inTeam: teamId != nil) }
                                 .buttonStyle(.plain)
                         }
                     }
@@ -40,20 +65,8 @@ struct ScheduleView: View {
             .padding(16)
         }
         .background(ROP.canvas)
-        .navigationTitle("Schedule")
-        .toolbar {
-            if store.data.teams.contains(where: { store.canPlan(teamId: $0.id) }) {
-                ToolbarItem(placement: .primaryAction) {
-                    Menu {
-                        Button { builder = BuilderRoute(teamId: teamFilter) } label: { Label("New practice", systemImage: "plus") }
-                        Button { settingUpSeries = true } label: { Label("Set up a schedule", systemImage: "calendar.badge.plus") }
-                    } label: { Label("Add", systemImage: "plus") }
-                }
-            }
-        }
         .fullScreenCover(item: $builder) { BuilderView(store: store, route: $0) }
-        .sheet(isPresented: $settingUpSeries) { SeriesWizard(store: store, presetTeamId: teamFilter) }
-        .navigationDestination(for: Practice.self) { PracticeDetailView(store: store, live: live, practice: $0) }
+        .sheet(isPresented: $settingUpSeries) { SeriesWizard(store: store, presetTeamId: team) }
         .refreshable { await store.refresh() }
     }
 
@@ -73,8 +86,8 @@ struct ScheduleView: View {
             Text(title).font(.condensed(15, .bold))
                 .padding(.horizontal, 12).padding(.vertical, 7)
                 .foregroundStyle(selected ? .white : ROP.inkSoft)
-                .background(selected ? ROP.buttonFill : ROP.surface, in: Capsule())
-                .overlay(Capsule().stroke(selected ? .clear : ROP.border, lineWidth: 1))
+                .background(selected ? ROP.buttonFill : ROP.surface, in: RoundedRectangle(cornerRadius: ROP.radiusMedium))
+                .overlay(RoundedRectangle(cornerRadius: ROP.radiusMedium).stroke(selected ? .clear : ROP.border, lineWidth: 1))
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])
@@ -215,8 +228,7 @@ struct PracticeDetailView: View {
             .padding(16)
         }
         .background(ROP.canvas)
-        .navigationTitle(PracticeFormat.title(practice))
-        .navigationBarTitleDisplayMode(.inline)
+        .ropInlineTitle(PracticeFormat.title(practice))
         .toolbar {
             if !practice.isCompleted, !current.isCancelled, store.canPlan(teamId: practice.teamId) {
                 ToolbarItem(placement: .primaryAction) {

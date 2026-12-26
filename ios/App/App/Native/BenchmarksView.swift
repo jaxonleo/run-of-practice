@@ -152,9 +152,9 @@ struct BenchmarksView: View {
                 Divider()
                 Toggle("Show archived", isOn: $showArchived)
             } label: {
-                Label(sportFilter.isEmpty ? "All sports" : sportFilter, systemImage: "line.3.horizontal.decrease")
-                    .font(.condensed(15, .bold))
+                Text(sportFilter.isEmpty ? "All sports" : sportFilter)
             }
+            .buttonStyle(.ropSmallGhost)
             Spacer()
             if !locked {
                 Menu {
@@ -162,7 +162,8 @@ struct BenchmarksView: View {
                     Section("Start from an example") {
                         ForEach(BenchmarkMeta.starters, id: \.title) { s in Button("\(s.title) (\(s.hint))") { editor = .create(s) } }
                     }
-                } label: { Label("Create", systemImage: "plus").font(.condensed(16, .bold)) }
+                } label: { Text("+ Create") }
+                .buttonStyle(.ropSmall)
             }
         }
     }
@@ -443,9 +444,9 @@ struct BenchmarkEditor: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            List {
                 if !versioning {
-                    Section {
+                    ROPSection {
                         TextField("Benchmark name", text: $title).font(.condensed(20, .bold))
                         Picker("Sport", selection: $sport) {
                             ForEach(Sports.ordered(teams: store.data.teams), id: \.self) { Text($0).tag($0) }
@@ -457,7 +458,7 @@ struct BenchmarkEditor: View {
                         .pickerStyle(.segmented)
                     }
                 }
-                Section("Measurement") {
+                ROPSection("Measurement") {
                     Picker("Metric", selection: Binding(get: { metric }, set: pickMetric)) {
                         ForEach(BenchmarkMeta.metrics, id: \.key) { Text($0.label).tag($0.key) }
                     }
@@ -482,24 +483,24 @@ struct BenchmarkEditor: View {
                     }
                 }
                 if metric == "score_numeric" {
-                    Section("Score range") {
+                    ROPSection("Score range") {
                         number("Minimum", $scoreMin)
                         number("Maximum", $scoreMax)
                         number("Step", $scoreStep)
                     }
                 }
                 if metric == "score_rubric" {
-                    Section("Levels (lowest first)") {
+                    ROPSection("Levels (lowest first)") {
                         ForEach($levels) { $l in TextField("Level label", text: $l.label) }
                             .onDelete { levels.remove(atOffsets: $0) }
                             .onMove { levels.move(fromOffsets: $0, toOffset: $1) }
                         Button { levels.append(EditableLevel(label: "")) } label: { Label("Add a level", systemImage: "plus") }
                     }
                 }
-                Section("Instructions") {
+                ROPSection("Instructions") {
                     TextField("How to run it, so anyone runs it the same way", text: $instructions, axis: .vertical).lineLimit(3...10)
                 }
-                Section("Conditions (optional)") {
+                ROPSection("Conditions (optional)") {
                     TextField("Distance / layout", text: $pcDistance)
                     TextField("Timed window (seconds)", text: $pcWindow).keyboardType(.decimalPad)
                     TextField("Setup", text: $pcSetup)
@@ -507,7 +508,7 @@ struct BenchmarkEditor: View {
                     TextField("What makes an attempt invalid", text: $invalidGuidance, axis: .vertical)
                     TextField("Planned minutes", text: $plannedMinutes).keyboardType(.numberPad)
                 }
-                Section("Skill tags") {
+                ROPSection("Skill tags") {
                     NavigationLink {
                         SkillTagPicker(store: store, sport: sport, selected: $tagIds)
                     } label: {
@@ -515,10 +516,9 @@ struct BenchmarkEditor: View {
                         Text(names.isEmpty ? "None" : names.joined(separator: ", ")).foregroundStyle(names.isEmpty ? ROP.textDim : ROP.field)
                     }
                 }
-                if let error { Section { Text(error).foregroundStyle(ROP.danger) } }
+                if let error { ROPSection { Text(error).foregroundStyle(ROP.danger) } }
             }
-            .scrollContentBackground(.hidden)
-            .background(ROP.canvas)
+            .ropForm()
             .navigationTitle(versioning ? "New version" : "Create benchmark")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -668,17 +668,16 @@ struct WordingForm: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section {
+            List {
+                ROPSection {
                     TextField("Instructions", text: $instructions, axis: .vertical).lineLimit(4...12)
                 } footer: {
                     Text("For wording only. If how the test is run changes, make a new version instead so results stay comparable.")
                 }
-                Section("Note (optional)") { TextField("What you clarified", text: $note) }
-                if let error { Section { Text(error).foregroundStyle(ROP.danger) } }
+                ROPSection("Note (optional)") { TextField("What you clarified", text: $note) }
+                if let error { ROPSection { Text(error).foregroundStyle(ROP.danger) } }
             }
-            .scrollContentBackground(.hidden)
-            .background(ROP.canvas)
+            .ropForm()
             .navigationTitle("Clarify wording")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

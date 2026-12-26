@@ -78,13 +78,13 @@ struct SeriesWizard: View {
     // MARK: Details
 
     private var details: some View {
-        Form {
-            Section {
+        List {
+            ROPSection {
                 Picker("Team", selection: $teamId) {
                     ForEach(myTeams) { Text($0.name).tag($0.id) }
                 }
             }
-            Section("Days") {
+            ROPSection("Days") {
                 HStack(spacing: 4) {
                     ForEach(0..<7, id: \.self) { i in
                         let on = days.contains(i)
@@ -100,13 +100,13 @@ struct SeriesWizard: View {
                     }
                 }
             }
-            Section {
+            ROPSection {
                 DatePicker("Start time", selection: $startTime, displayedComponents: .hourAndMinute)
                 Stepper("Length: \(duration) min", value: $duration, in: 15...300, step: 15)
                 DatePicker("Start date", selection: $rangeStart, displayedComponents: .date)
                 DatePicker("End date", selection: $rangeEnd, in: rangeStart..., displayedComponents: .date)
             }
-            Section("Location (optional)") {
+            ROPSection("Location (optional)") {
                 Picker("Location", selection: $locationId) {
                     Text("None").tag(String?.none)
                     ForEach(locations) { Text($0.name).tag(Optional($0.id)) }
@@ -120,8 +120,9 @@ struct SeriesWizard: View {
                     Button("Add a location") { addingLocation = true }
                 }
             }
-            if let error { Section { Text(error).foregroundStyle(ROP.danger) } }
+            if let error { ROPSection { Text(error).foregroundStyle(ROP.danger) } }
         }
+        .ropForm()
         .navigationTitle("Set up a schedule")
         .toolbar {
             ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
@@ -169,7 +170,7 @@ struct SeriesWizard: View {
         let all = occurrences
         let count = all.filter { !deselected.contains(ymd($0)) }.count
         return List {
-            Section {
+            ROPSection {
                 Text("This will create \(count) practice\(count == 1 ? "" : "s").").foregroundStyle(ROP.inkSoft)
                 if count > 60 {
                     Text("That's a lot. Youth seasons typically run 20-60 practices. Double-check your date range.").foregroundStyle(ROP.caution)
@@ -179,7 +180,7 @@ struct SeriesWizard: View {
                 }
                 if let error { Text(error).foregroundStyle(ROP.danger) }
             }
-            Section {
+            ROPSection {
                 ForEach(all, id: \.self) { d in
                     let key = ymd(d), off = deselected.contains(key)
                     Button { if off { deselected.remove(key) } else { deselected.insert(key) } } label: {
@@ -200,6 +201,7 @@ struct SeriesWizard: View {
                 }
             }
         }
+        .ropForm()
         .navigationTitle("Review")
         .toolbar {
             ToolbarItem(placement: .cancellationAction) { Button("Back") { reviewing = false }.disabled(saving) }

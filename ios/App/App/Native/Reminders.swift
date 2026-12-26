@@ -138,7 +138,7 @@ struct RemindersSettingsView: View {
     var body: some View {
         List {
             if systemDenied {
-                Section {
+                ROPSection {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Notifications are off for Run of Practice in iOS Settings, so reminders can't reach this iPhone.")
                             .font(.barlow(15)).foregroundStyle(ROP.inkSoft)
@@ -151,11 +151,11 @@ struct RemindersSettingsView: View {
                 }
             }
             if failed {
-                Section { Text("Couldn't load your reminder settings. Pull to try again.").foregroundStyle(ROP.textMuted) }
+                ROPSection { Text("Couldn't load your reminder settings. Pull to try again.").foregroundStyle(ROP.textMuted) }
             }
             if loaded {
                 ForEach(ReminderKind.all, id: \.kind) { k in
-                    Section {
+                    ROPSection {
                         Toggle(isOn: binding(k).enabled) {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(k.title).font(.barlow(16, .semibold)).foregroundStyle(ROP.ink)
@@ -169,7 +169,7 @@ struct RemindersSettingsView: View {
                         }
                     }
                 }
-                Section {
+                ROPSection {
                     Text("Reminders apply to every device you're signed in on. Two-minute and Time alerts during a live practice are always on.")
                         .font(.barlow(13)).foregroundStyle(ROP.textDim)
                 }
@@ -178,10 +178,7 @@ struct RemindersSettingsView: View {
                 ProgressView().frame(maxWidth: .infinity)
             }
         }
-        .font(.barlow(16))
-        .tint(ROP.field)
-        .scrollContentBackground(.hidden)
-        .background(ROP.canvas)
+        .ropForm()
         .navigationTitle("Reminders")
         .navigationBarTitleDisplayMode(.inline)
         .task { await load() }

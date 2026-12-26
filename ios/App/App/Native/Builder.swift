@@ -516,14 +516,12 @@ struct BuilderView: View {
                 planSection
                 addSection
                 if !model.isNew {
-                    Section {
+                    ROPSection {
                         Button("Delete practice", role: .destructive) { confirmDelete = true }
                     }
                 }
             }
-            .listStyle(.insetGrouped)
-            .scrollContentBackground(.hidden)
-            .background(ROP.canvas)
+            .ropForm()
             .environment(\.editMode, $editMode)
             .navigationTitle(model.isNew ? "New practice" : "Edit practice")
             .navigationBarTitleDisplayMode(.inline)
@@ -592,7 +590,7 @@ struct BuilderView: View {
     // MARK: Sections
 
     private var detailsSection: some View {
-        Section("Details") {
+        ROPSection("Details") {
             if model.isNew {
                 Picker("Team", selection: $model.teamId) {
                     ForEach(store.data.teams.filter { store.canPlan(teamId: $0.id) }) { Text($0.name).tag($0.id) }
@@ -618,7 +616,7 @@ struct BuilderView: View {
     }
 
     private var planSection: some View {
-        Section {
+        ROPSection {
             if model.activities.isEmpty && !model.loading {
                 Text("Nothing planned yet. Add a drill, a template, or your own activity below.")
                     .font(.barlow(15)).foregroundStyle(ROP.textMuted)
@@ -631,9 +629,9 @@ struct BuilderView: View {
             .onDelete { model.activities.remove(atOffsets: $0) }
         } header: {
             HStack {
-                Text("Run of practice")
+                SectionLabel("Run of practice")
                 Spacer()
-                Text(totalLabel).foregroundStyle(overPlan ? ROP.caution : ROP.textDim)
+                Text(totalLabel).font(.mono(13)).textCase(nil).foregroundStyle(overPlan ? ROP.caution : ROP.textDim)
                 if model.activities.count > 1 {
                     Button(editMode.isEditing ? "Done" : "Reorder") {
                         withAnimation { editMode = editMode.isEditing ? .inactive : .active }
@@ -647,7 +645,7 @@ struct BuilderView: View {
     }
 
     private var addSection: some View {
-        Section("Add") {
+        ROPSection("Add") {
             Button { sheet = .drill } label: { Label("Drill from My Drills", systemImage: "figure.run") }
             Button { sheet = .template } label: { Label("From a template", systemImage: "doc.on.doc") }
             Button { editing = BuilderActivity() } label: { Label("Custom activity", systemImage: "square.and.pencil") }
@@ -777,8 +775,8 @@ private struct ActivityEditor: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section {
+            List {
+                ROPSection {
                     TextField("Name", text: $activity.name)
                     if !activity.isBlock {
                         Stepper(value: $activity.minutes, in: 1...240) {
@@ -787,10 +785,10 @@ private struct ActivityEditor: View {
                     }
                 }
                 if !activity.isBlock {
-                    Section { LeadPicker(staff: staff, coachId: $activity.coachId, helperName: $activity.helperName) }
+                    ROPSection { LeadPicker(staff: staff, coachId: $activity.coachId, helperName: $activity.helperName) }
                 }
                 if activity.isBlock {
-                    Section {
+                    ROPSection {
                         Stepper(value: $activity.stationMinutes, in: 1...120) { LabeledContent("Each station", value: "\(activity.stationMinutes) min") }
                         Toggle("Groups rotate", isOn: $activity.rotate)
                         if activity.rotate {
@@ -798,7 +796,7 @@ private struct ActivityEditor: View {
                         }
                         LabeledContent("Total", value: PracticeFormat.minutes(activity.totalMinutes))
                     }
-                    Section("Stations") {
+                    ROPSection("Stations") {
                         ForEach($activity.stations) { $st in
                             VStack(alignment: .leading, spacing: 4) {
                                 TextField("Station name", text: $st.name)
@@ -814,7 +812,7 @@ private struct ActivityEditor: View {
                         }
                     }
                 } else if activity.isChecklist {
-                    Section("Checklist") {
+                    ROPSection("Checklist") {
                         ForEach(activity.items.indices, id: \.self) { i in
                             TextField("Step \(i + 1)", text: Binding(get: { activity.items.indices.contains(i) ? activity.items[i] : "" },
                                                                     set: { if activity.items.indices.contains(i) { activity.items[i] = $0 } }))
@@ -823,26 +821,27 @@ private struct ActivityEditor: View {
                         .onMove { activity.items.move(fromOffsets: $0, toOffset: $1) }
                         Button { activity.items.append("") } label: { Label("Add a step", systemImage: "plus") }
                     }
-                    Section("Notes") {
+                    ROPSection("Notes") {
                         TextField("Anything to remember", text: Binding(get: { activity.description ?? "" }, set: { activity.description = $0 }), axis: .vertical)
                             .lineLimit(2...6)
                     }
                 } else if activity.isSimple || (activity.isNew && activity.type == "activity") {
-                    Section("Description") {
+                    ROPSection("Description") {
                         TextField("What the players do", text: Binding(get: { activity.description ?? "" }, set: { activity.description = $0 }), axis: .vertical)
                             .lineLimit(2...8)
                     }
-                    Section("Coaching focus") {
+                    ROPSection("Coaching focus") {
                         TextField("Coaching points", text: Binding(get: { activity.coachingPoints ?? "" }, set: { activity.coachingPoints = $0 }), axis: .vertical)
                             .lineLimit(2...8)
                     }
                 } else {
-                    Section {
+                    ROPSection {
                         Text(setupNote)
                             .font(.barlow(14)).foregroundStyle(ROP.textMuted)
                     }
                 }
             }
+            .ropForm()
             .navigationTitle(activity.isBlock ? "Station block" : activity.label)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -903,13 +902,14 @@ private struct TemplateChooser: View {
                             Button { onPick(t); dismiss() } label: {
                                 HStack {
                                     VStack(alignment: .leading) {
-                                        Text(t.name).foregroundStyle(ROP.ink)
+                                        Text(t.name).font(.barlow(16, .semibold)).foregroundStyle(ROP.ink)
                                         Text("\(t.activities.count) activities · \(t.sport ?? "General")").font(.barlow(13)).foregroundStyle(ROP.textDim)
                                     }
                                     Spacer()
                                     Text(PracticeFormat.minutes(t.minutes)).font(.mono(13)).foregroundStyle(ROP.field)
                                 }
                             }
+                            .ropRow()
                         }
                     }
                 } else if failed {
@@ -918,6 +918,7 @@ private struct TemplateChooser: View {
                     ProgressView()
                 }
             }
+            .ropForm()
             .navigationTitle("Add a template")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
