@@ -108,8 +108,9 @@ select ok(abs((pg_temp.last_la() -> 'content-state' ->> 'phaseEnd')::float - pub
 create temporary table last_alert_id as select max(id) as id from public.live_push_outbox where push_type = 'alert';
 grant select on last_alert_id to service_role;
 set local role service_role;
--- four alerts (2:00, 2:00 again after +1m, Time, 2:00 after -1m) and one Live Activity update
-select is((select count(*) from public.live_push_claim(100)), 5::bigint, 'the sender claims everything queued');
+-- The clock has moved on since the four alerts were queued, so only the Live
+-- Activity update is still true (20261226000200).
+select is((select count(*) from public.live_push_claim(100)), 1::bigint, 'the sender claims what still fits the clock');
 select is((select count(*) from public.live_push_claim(100)), 0::bigint, 'and a second drain gets nothing');
 select public.live_push_report((select id from last_alert_id), false, 'BadDeviceToken', true);
 reset role;

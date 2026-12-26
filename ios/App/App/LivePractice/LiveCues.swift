@@ -31,10 +31,14 @@ enum CuePrefs {
     static var sound: CueSound { UserDefaults.standard.string(forKey: soundKey).flatMap(CueSound.init) ?? .whistle }
     static var voice: AnnouncerVoice { UserDefaults.standard.string(forKey: voiceKey).flatMap(AnnouncerVoice.init) ?? .daniel }
 
+    /// The live screen is on screen right now.
+    static var liveScreenOpen = false { didSet { applyToLockedPhone() } }
+
     /// Alerts on a locked phone always name beep.wav and whistle.wav, whether
     /// this app or the server sends them. iOS looks in the app's
     /// Library/Sounds before the app itself, so files there under those names
-    /// play instead: the chosen sound, or silence when sounds are off.
+    /// play instead: the chosen sound, or silence when sounds are off or the
+    /// live screen is open, which plays its own cues.
     static func applyToLockedPhone() {
         let files = FileManager.default
         guard let library = files.urls(for: .libraryDirectory, in: .userDomainMask).first else { return }
@@ -43,7 +47,7 @@ enum CuePrefs {
         let warning = folder.appendingPathComponent("beep.wav"), time = folder.appendingPathComponent("whistle.wav")
         try? files.removeItem(at: warning)
         try? files.removeItem(at: time)
-        if !isOn {
+        if !isOn || liveScreenOpen {
             try? silence.write(to: warning)
             try? silence.write(to: time)
         } else if sound != .whistle, let source = Bundle.main.url(forResource: sound.rawValue, withExtension: "wav") {
@@ -97,7 +101,6 @@ final class LiveCues: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesizerDelega
 
     func activate() {
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default, options: [.duckOthers])
-        CuePrefs.applyToLockedPhone()
     }
 
     func deactivate() { stopAll() }

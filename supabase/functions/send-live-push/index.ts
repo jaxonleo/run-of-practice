@@ -76,6 +76,7 @@ Deno.serve(async (req) => {
   }
   const supabase = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!)
   const configured = !!(KEY_P8 && KEY_ID && TEAM_ID)
+  const started = Date.now()
   let sent = 0, failed = 0
 
   // Keep draining until the queue is empty (a sweep can queue a burst).
@@ -85,7 +86,13 @@ Deno.serve(async (req) => {
       console.error('live_push_claim failed', error)
       return new Response('claim failed', { status: 500 })
     }
-    if (!rows || rows.length === 0) break
+    if (!rows || rows.length === 0) {
+      // A cue queued a few seconds early (20261226000200): wait for its time.
+      const { data: wait } = await supabase.rpc('live_push_next_wait')
+      if (typeof wait !== 'number' || Date.now() - started > 20_000) break
+      await new Promise((r) => setTimeout(r, Math.min(wait, 10_000) + 20))
+      continue
+    }
     const jwt = configured ? await providerToken() : ''
     await Promise.all((rows as Row[]).map(async (row) => {
       const result = configured ? await send(row, jwt).catch((e) => ({ ok: false, error: String(e) })) : { ok: false, error: 'apns_not_configured' }

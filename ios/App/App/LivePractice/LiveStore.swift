@@ -75,6 +75,7 @@ final class LiveStore: ObservableObject {
     func start() {
         Self.current = self
         cues.activate()
+        CuePrefs.liveScreenOpen = true
         LockedCues.requestPermission()
         // The Live Activity extension targets iOS 18 (its watch layout needs
         // it), so on iOS 17 there is no activity: alerts come as notifications.
@@ -89,6 +90,14 @@ final class LiveStore: ObservableObject {
             center.addObserver(forName: .ropDeviceToken, object: nil, queue: .main) { [weak self] note in
                 guard let token = note.object as? String else { return }
                 Task { @MainActor in self?.registerPush(kind: "alert", deviceToken: token) }
+            },
+            // Switched as the phone locks, a few seconds before the app is in
+            // the background, so a locked phone's alerts are never silent.
+            center.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { _ in
+                CuePrefs.liveScreenOpen = false
+            },
+            center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
+                CuePrefs.liveScreenOpen = true
             },
             center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
                 Task { @MainActor in self?.scheduleLockedCues() }
@@ -141,6 +150,7 @@ final class LiveStore: ObservableObject {
         pollTask?.cancel()
         pollTask = nil
         cues.deactivate()
+        CuePrefs.liveScreenOpen = false
         LockedCues.clear()
         WatchBridge.shared.clear()
         lifecycleObservers.forEach { NotificationCenter.default.removeObserver($0) }

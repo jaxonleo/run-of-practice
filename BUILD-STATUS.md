@@ -1,6 +1,8 @@
 # Run of Practice — Build Status
 
-**Last updated:** 2026-12-26 (eighth; **on `main`, app and tests only**; the app part waits for the App Store release) -- iOS stage 2: the time's-up sound and announcer voice (`LiveCues.swift`, `Native/LiveAudioView.swift`), and longer loading waits in the browser tests. See the 2026-12-26 (eighth) Session Log entry.
+**Last updated:** 2026-12-26 (ninth; **not committed; migration `20261226000200` and `send-live-push` on staging only, NOT production**) -- live practice alerts reach a locked phone on time, and no longer repeat the beep on the open live screen. See the 2026-12-26 (ninth) Session Log entry.
+
+**Previous:** 2026-12-26 (eighth; **on `main`, app and tests only**; the app part waits for the App Store release) -- iOS stage 2: the time's-up sound and announcer voice (`LiveCues.swift`, `Native/LiveAudioView.swift`), and longer loading waits in the browser tests. See the 2026-12-26 (eighth) Session Log entry.
 
 **Previous:** 2026-12-26 (seventh; **on `main`; migration `20261226000100` shipped to staging and production**; the app screens wait for the App Store release) -- iOS stage 2: Build My Station (`Native/MyStation.swift`) and asking a coach to plan a station from the Builder. Fixed: the browser tests that failed on the last two pushes (the website's team order was not fixed), and an assistant's station save dropping the head coach's unshared equipment (website too). See the 2026-12-26 (seventh) Session Log entry.
 
@@ -730,6 +732,18 @@ Every session's work gets one dated, numbered entry below, **newest first**. Whe
 4. If the session changed a known gap, a working convention, added a real gotcha, or changed the feature inventory, edit that section directly — don't rely on someone reading the whole log to find out the app now works differently.
 
 Sessions are grouped by theme rather than strictly re-sorted when a later session revisits an earlier decision — check the inline dates in each entry if exact ordering matters. Numbering is sequential per work session (a same-day follow-up is "Nth session continued," not a new number).
+
+### 2026-12-26 (ninth) -- iOS: live alerts on time, and no repeated beep
+
+Jax tested the eighth entry's build on a real iPhone. The locked phone does play the chosen sound (so Library/Sounds works for Live Activity alerts). Two problems: "it beeps, says two minutes remaining, then beeps again", and "the buzzer was 10 seconds late when the phone was locked."
+
+- **Repeated beep:** the server's alert reaches a phone with the live screen open too, and iOS plays its sound. While the live screen is on screen the app now keeps silent files in Library/Sounds (`CuePrefs.liveScreenOpen`), swapped back the moment the phone locks (`willResignActive`; the background notification comes seconds later) and at app launch, in case of a crash.
+- **Late buzzer:** the 5-second sweep queued a cue only once it was due; Jax's left the server 4.3 s late, the rest presumably Apple's delivery. Migration `20261226000200` queues cues up to 7 s early with a send time half a second before zero, `send-live-push` waits for it (`live_push_next_wait`), and `live_push_claim` drops a cue whose clock has changed since (paused, time added, moved on, ended).
+- A bug the new tests caught: `live_push_next_wait` returned 0, not null, for an empty queue, which would have kept the sender looping.
+
+**Verified** on staging with the simulator: four cues left 0.07 to 0.27 s before zero and one 0.99 s after (before: 3.6 to 5.8 s late), and arrived within half a second or so; a pause 2 s before zero stopped the cue; the sound files switch on lock and on return. 401 database tests (new: `26_live_cues_on_time`), Debug build. Jax then confirmed on a real iPhone that the locked phone's alert is on time. Apple's delivery time stays outside our control.
+
+**To ship:** migration to production, then `send-live-push` to production (either order is safe).
 
 ### 2026-12-26 (eighth) -- iOS: time's-up sound and announcer voice; more time for the browser tests
 
