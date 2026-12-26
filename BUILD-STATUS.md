@@ -1,6 +1,6 @@
 # Run of Practice — Build Status
 
-**Last updated:** 2026-12-26 (ninth; **not committed; migration `20261226000200` and `send-live-push` on staging only, NOT production**) -- live practice alerts reach a locked phone on time, and no longer repeat the beep on the open live screen. See the 2026-12-26 (ninth) Session Log entry.
+**Last updated:** 2026-12-26 (ninth; **on `main`; migration `20261226000200` and `send-live-push` shipped to staging and production**; the app part waits for the App Store release) -- live practice alerts reach a locked phone on time, and no longer repeat the beep on the open live screen. See the 2026-12-26 (ninth) Session Log entry.
 
 **Previous:** 2026-12-26 (eighth; **on `main`, app and tests only**; the app part waits for the App Store release) -- iOS stage 2: the time's-up sound and announcer voice (`LiveCues.swift`, `Native/LiveAudioView.swift`), and longer loading waits in the browser tests. See the 2026-12-26 (eighth) Session Log entry.
 
@@ -743,7 +743,7 @@ Jax tested the eighth entry's build on a real iPhone. The locked phone does play
 
 **Verified** on staging with the simulator: four cues left 0.07 to 0.27 s before zero and one 0.99 s after (before: 3.6 to 5.8 s late), and arrived within half a second or so; a pause 2 s before zero stopped the cue; the sound files switch on lock and on return. 401 database tests (new: `26_live_cues_on_time`), Debug build. Jax then confirmed on a real iPhone that the locked phone's alert is on time. Apple's delivery time stays outside our control.
 
-**To ship:** migration to production, then `send-live-push` to production (either order is safe).
+**Shipped to production 2026-12-26** (activity check SAFE, backup taken first): the migration, then `send-live-push`. No alert from production has been tested on a real phone.
 
 ### 2026-12-26 (eighth) -- iOS: time's-up sound and announcer voice; more time for the browser tests
 
