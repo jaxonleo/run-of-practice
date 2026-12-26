@@ -56,7 +56,7 @@ struct TeamsView: View {
 /// A team's workspace, as on the website: a header in the team's color, then
 /// Schedule, Roster and Goals & Insights tabs.
 struct TeamDetailView: View {
-    enum Tab: Hashable { case schedule, roster, goals }
+    enum Tab: Hashable { case schedule, roster, equipment, goals }
 
     @ObservedObject var store: AppStore
     @ObservedObject var live: LivePresenter
@@ -66,6 +66,7 @@ struct TeamDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var editingTeam = false
     @State private var tab: Tab
+    @StateObject private var equipment = EquipmentModel()
     @State private var section = 0
     @State private var sort: RosterSort = .firstName
     @State private var invites: [TeamInvite] = []
@@ -87,12 +88,13 @@ struct TeamDetailView: View {
     var body: some View {
         let color = Color(hexString: team.colorPrimary) ?? ROP.buttonFill
         VStack(spacing: 0) {
-            ROPTabStrip(items: [(.schedule, "Schedule"), (.roster, "Roster"), (.goals, "Goals & Insights")], selection: $tab)
+            ROPTabStrip(items: [(.schedule, "Schedule"), (.roster, "Roster"), (.equipment, "Equipment"), (.goals, "Goals & Insights")], selection: $tab)
                 .padding(.top, 4)
             if team.isPaused { PausedTeamBanner(store: store, team: team) }
             switch tab {
             case .schedule: ScheduleList(store: store, live: live, teamId: team.id)
             case .roster: rosterTab
+            case .equipment: EquipmentView(store: store, model: equipment, teamSport: team.sport)
             case .goals: GoalsView(store: store, team: team)
             }
         }

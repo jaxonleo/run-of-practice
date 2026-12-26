@@ -1,7 +1,7 @@
 import SwiftUI
 
 // Library, as on the website: My Drills, Explore, Templates, Benchmarks,
-// Locations.
+// Equipment, Locations.
 // My Drills is grouped by sport; sorted by custom order, most used,
 // alphabetical or suggested (against one team's goal gaps), or grouped by
 // skill category; filtered by skill tag and by where a copied drill came
@@ -9,13 +9,14 @@ import SwiftUI
 // reorder within its sport.
 
 enum LibraryTab: String, CaseIterable {
-    case drills, explore, templates, benchmarks, locations
+    case drills, explore, templates, benchmarks, equipment, locations
     var label: String {
         switch self {
         case .drills: return "My Drills"
         case .explore: return "Explore"
         case .templates: return "Templates"
         case .benchmarks: return "Benchmarks"
+        case .equipment: return "Equipment"
         case .locations: return "Locations"
         }
     }
@@ -25,6 +26,7 @@ enum LibraryTab: String, CaseIterable {
         case .explore: return "Search drills"
         case .templates: return "Search templates"
         case .benchmarks: return "Search benchmarks"
+        case .equipment: return "Search equipment"
         case .locations: return "Search locations"
         }
     }
@@ -52,6 +54,7 @@ struct LibraryView: View {
     @StateObject private var explore = ExploreModel()
     @StateObject private var templates = TemplatesModel()
     @StateObject private var benchmarks = BenchmarksModel()
+    @StateObject private var equipment = EquipmentModel()
     @StateObject private var locations = LocationsModel()
     @State private var addingDrill = false
     @State private var reordering = false
@@ -181,6 +184,7 @@ struct LibraryView: View {
             case .explore: ExploreView(store: store, model: explore, query: query)
             case .templates: TemplatesView(store: store, model: templates, query: query)
             case .benchmarks: BenchmarksView(store: store, model: benchmarks, query: query)
+            case .equipment: EquipmentView(store: store, model: equipment, query: query)
             case .locations: LocationsView(store: store, model: locations, query: query)
             }
         }

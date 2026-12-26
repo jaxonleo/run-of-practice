@@ -26,6 +26,12 @@ struct BuilderStation: Identifiable, Equatable {
     /// Part of the practice's location, and its name as last saved.
     var areaId: String?
     var areaName: String?
+    /// How players split up inside this station, and who starts here.
+    var grouping = "whole"
+    var numGroups: Int?
+    var assignments: [String] = []
+    /// What the players here share ("Lefties"), when grouped by it.
+    var groupLabel = ""
     var isNew: Bool { id.hasPrefix("new:") }
 }
 
@@ -42,6 +48,10 @@ struct BuilderActivity: Identifiable, Equatable {
     var helperName: String?
     var areaId: String?
     var areaName: String?
+    /// Whole team, partners or groups; and, if chosen ahead, who's in each.
+    var grouping = "whole"
+    var numGroups: Int?
+    var groupAssignments: [[String]] = []
     /// Checklist steps (Intro, Closer, Stretch, Water Break, Checklist).
     var items: [String] = []
     var benchmarkId: String?
@@ -83,7 +93,8 @@ struct BuilderActivity: Identifiable, Equatable {
 
     static func from(_ d: Drill) -> BuilderActivity {
         BuilderActivity(name: d.name, minutes: d.durationMinutes ?? 10, description: d.description,
-                        coachingPoints: d.coachingPoints, libraryId: d.id, equipment: d.equipmentIds)
+                        coachingPoints: d.coachingPoints, libraryId: d.id, equipment: d.equipmentIds,
+                        grouping: d.grouping ?? "whole", numGroups: d.numGroups)
     }
 }
 
@@ -99,6 +110,12 @@ private struct LoadedPractice: Decodable {
 }
 
 private struct LoadedActivity: Decodable {
+    struct Equip: Decodable { let assetId: String }
+    /// Free-form JSON in the database, so anything unexpected reads as none.
+    struct Groups: Decodable {
+        let ids: [[String]]
+        init(from decoder: Decoder) throws { ids = (try? decoder.singleValueContainer().decode([[String]].self)) ?? [] }
+    }
     struct Station: Decodable {
         let id: String
         let position: Int?
@@ -111,6 +128,11 @@ private struct LoadedActivity: Decodable {
         let helperName: String?
         let sublocationId: String?
         let sublocationNameSnapshot: String?
+        let grouping: String?
+        let numGroups: Int?
+        let assignments: [String]?
+        let groupLabel: String?
+        let stationEquipment: [Equip]?
     }
     struct Item: Decodable { let position: Int?; let text: String? }
     struct Block: Decodable {
@@ -134,13 +156,19 @@ private struct LoadedActivity: Decodable {
     let sublocationNameSnapshot: String?
     let benchmarkId: String?
     let benchmarkVersionId: String?
+    let grouping: String?
+    let numGroups: Int?
+    let groupAssignments: Groups?
+    let practiceActivityEquipment: [Equip]?
     let practiceActivityChecklistItems: [Item]?
     let stationBlocks: Block?
 
     static let select = "id,position,type,name,duration_minutes,description,coaching_points,library_activity_id,"
-        + "team_staff_id,helper_name,sublocation_id,sublocation_name_snapshot,benchmark_id,benchmark_version_id,practice_activity_checklist_items(position,text),"
+        + "team_staff_id,helper_name,sublocation_id,sublocation_name_snapshot,benchmark_id,benchmark_version_id,grouping,num_groups,group_assignments,"
+        + "practice_activity_equipment(asset_id),practice_activity_checklist_items(position,text),"
         + "station_blocks(id,rotate,station_duration_seconds,transition_duration_seconds,"
-        + "stations(id,position,name,description,coaching_points,library_activity_id,archived_at,team_staff_id,helper_name,sublocation_id,sublocation_name_snapshot))"
+        + "stations(id,position,name,description,coaching_points,library_activity_id,archived_at,team_staff_id,helper_name,sublocation_id,sublocation_name_snapshot,"
+        + "grouping,num_groups,assignments,group_label,station_equipment(asset_id)))"
 
     var builder: BuilderActivity {
         func mins(_ s: Int?, _ fallback: Int) -> Int { (s ?? 0) == 0 ? fallback : max(1, Int((Double(s!) / 60).rounded())) }
@@ -152,6 +180,10 @@ private struct LoadedActivity: Decodable {
         a.areaName = sublocationNameSnapshot
         a.benchmarkId = benchmarkId
         a.benchmarkVersionId = benchmarkVersionId
+        a.equipment = (practiceActivityEquipment ?? []).map(\.assetId)
+        a.grouping = grouping ?? "whole"
+        a.numGroups = numGroups
+        a.groupAssignments = groupAssignments?.ids ?? []
         a.items = (practiceActivityChecklistItems ?? []).sorted { ($0.position ?? 0) < ($1.position ?? 0) }.compactMap(\.text)
         if let b = stationBlocks {
             a.blockId = b.id
@@ -161,8 +193,11 @@ private struct LoadedActivity: Decodable {
             a.stations = (b.stations ?? []).filter { $0.archivedAt == nil }.sorted { ($0.position ?? 0) < ($1.position ?? 0) }
                 .map { BuilderStation(id: $0.id, name: $0.name ?? "", libraryId: $0.libraryActivityId,
                                       description: $0.description, coachingPoints: $0.coachingPoints,
+                                      equipment: ($0.stationEquipment ?? []).map(\.assetId),
                                       coachId: $0.teamStaffId, helperName: $0.helperName,
-                                      areaId: $0.sublocationId, areaName: $0.sublocationNameSnapshot) }
+                                      areaId: $0.sublocationId, areaName: $0.sublocationNameSnapshot,
+                                      grouping: $0.grouping ?? "whole", numGroups: $0.numGroups,
+                                      assignments: $0.assignments ?? [], groupLabel: $0.groupLabel ?? "") }
         }
         return a
     }
@@ -181,6 +216,9 @@ final class BuilderModel: ObservableObject {
     @Published var activities: [BuilderActivity] = []
     @Published var locations: [CoachLocation] = []
     @Published var teamLocations: [TeamLocationLink] = []
+    @Published var assets: [PlanAsset] = []
+    /// Players already marked out for this practice.
+    @Published var out: Set<String> = []
     @Published var loading = false
     @Published var saving = false
     @Published var error: String?
@@ -237,8 +275,7 @@ final class BuilderModel: ObservableObject {
 
     private var fingerprint: String {
         "\(teamId)|\(hasDate)|\(start.timeIntervalSince1970)|\(durationMinutes)|\(locationId ?? "")|\(notes)|"
-            + activities.map { "\($0.id),\($0.name),\($0.totalMinutes),\($0.description ?? ""),\($0.coachingPoints ?? ""),\($0.coachId ?? ""),\($0.helperName ?? ""),\($0.areaId ?? ""),\($0.areaName ?? ""),\($0.items),"
-                + "\($0.stations.map { "\($0.id)/\($0.name)/\($0.coachId ?? "")/\($0.helperName ?? "")/\($0.areaId ?? "")/\($0.areaName ?? "")" })" }.joined(separator: ";")
+            + "\(activities)"
     }
 
     func load(_ store: AppStore) async {
@@ -247,7 +284,7 @@ final class BuilderModel: ObservableObject {
         guard let api = try? await store.api() else { error = "You're offline. Connect to plan a practice."; return }
         locations = (try? await store.loadLocations()) ?? []
         teamLocations = (try? await store.loadTeamLocationLinks()) ?? []
-        guard let practiceId else { return }
+        guard let practiceId else { await loadAssets(api); return }
         do {
             let rows: [LoadedPractice] = try await api.select("practices", [
                 "select": "id,team_id,scheduled_at,scheduled_duration_minutes,location_id,location_name_snapshot,pre_practice_notes", "id": "eq.\(practiceId)"])
@@ -262,6 +299,8 @@ final class BuilderModel: ObservableObject {
             let acts: [LoadedActivity] = try await api.select("practice_activities", [
                 "select": LoadedActivity.select, "practice_id": "eq.\(practiceId)", "archived_at": "is.null", "order": "position"])
             activities = acts.map(\.builder)
+            await loadAssets(api)
+            out = Set(await store.plannedAbsences(practiceIds: [practiceId]).map(\.playerId))
         } catch {
             self.error = error.localizedDescription
         }
@@ -271,9 +310,35 @@ final class BuilderModel: ObservableObject {
 
     func add(_ a: BuilderActivity) { activities.append(a) }
 
+    /// A new practice moved to another team: its coaches and players aren't on this one.
+    func teamChanged(from old: String, store: AppStore) {
+        func head(_ team: String) -> String? { store.staff(of: team).first { $0.role == "head_coach" }?.id }
+        let oldHead = head(old), newHead = head(teamId)
+        for i in activities.indices {
+            activities[i].coachId = activities[i].coachId != nil && activities[i].coachId == oldHead ? newHead : nil
+            activities[i].groupAssignments = []
+            for j in activities[i].stations.indices {
+                activities[i].stations[j].coachId = nil
+                activities[i].stations[j].assignments = []
+                activities[i].stations[j].groupLabel = ""
+            }
+        }
+    }
+
     func addTemplate(_ t: PracticeTemplate, store: AppStore) async {
-        // The parts of a scrimmage, benchmark or checklist the template list doesn't carry.
+        // What the template list doesn't carry: equipment, grouping, and the
+        // parts of a scrimmage, benchmark or checklist.
+        struct Equip: Decodable { let assetId: String }
+        struct ExtraStation: Decodable {
+            let position: Int?; let archivedAt: String?; let grouping: String?; let numGroups: Int?
+            let templateStationEquipment: [Equip]?
+        }
+        struct ExtraBlock: Decodable { let templateStations: [ExtraStation]? }
         struct Extra: Decodable {
+            let grouping: String?
+            let numGroups: Int?
+            let templateActivityEquipment: [Equip]?
+            let templateStationBlocks: ExtraBlock?
             struct Item: Decodable { let position: Int?; let text: String? }
             let id: String
             let scrimmageConfig: String?
@@ -282,21 +347,30 @@ final class BuilderModel: ObservableObject {
             let templateActivityChecklistItems: [Item]?
         }
         var extras: [String: Extra] = [:]
-        let special = t.activities.filter { ["scrimmage", "benchmark", "checklist"].contains($0.type) }.map(\.id)
-        if !special.isEmpty, let api = try? await store.api() {
+        let ids = t.activities.map(\.id)
+        if !ids.isEmpty, let api = try? await store.api() {
             let rows: [Extra] = (try? await api.select("template_activities", [
-                "select": "id,scrimmage_config:scrimmage_config::text,benchmark_id,benchmark_version_id,template_activity_checklist_items(position,text)",
-                "id": "in.(\(special.joined(separator: ",")))"])) ?? []
+                "select": "id,scrimmage_config:scrimmage_config::text,benchmark_id,benchmark_version_id,template_activity_checklist_items(position,text),"
+                    + "grouping,num_groups,template_activity_equipment(asset_id),"
+                    + "template_station_blocks(template_stations(position,archived_at,grouping,num_groups,template_station_equipment(asset_id)))",
+                "id": "in.(\(ids.joined(separator: ",")))"])) ?? []
             extras = Dictionary(rows.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         }
         let head = store.staff(of: teamId).first { $0.role == "head_coach" }?.id
         let drills = Dictionary(store.data.library.drills.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        // The template's own list, or its drill's when it has none.
+        func needs(_ own: [Equip]?, _ drill: Drill?) -> [String] {
+            let mine = (own ?? []).map(\.assetId).filter { id in assets.contains { $0.id == id } }
+            return mine.isEmpty ? drill?.equipmentIds ?? [] : mine
+        }
         for ta in t.activities {
             let drill = ta.libraryActivityId.flatMap { drills[$0] }
             var a = BuilderActivity(type: ta.type == "water_break" ? "break" : ta.type, name: ta.name ?? drill?.name ?? "",
                                     minutes: ta.durationMinutes ?? drill?.durationMinutes ?? 10,
                                     description: ta.description ?? drill?.description, coachingPoints: ta.coachingPoints ?? drill?.coachingPoints,
-                                    libraryId: ta.libraryActivityId, equipment: drill?.equipmentIds ?? [])
+                                    libraryId: ta.libraryActivityId, equipment: needs(extras[ta.id]?.templateActivityEquipment, drill),
+                                    grouping: extras[ta.id]?.grouping ?? drill?.grouping ?? "whole",
+                                    numGroups: extras[ta.id]?.numGroups ?? drill?.numGroups)
             if let x = extras[ta.id] {
                 a.scrimmageConfigJSON = x.scrimmageConfig
                 a.benchmarkId = x.benchmarkId
@@ -308,14 +382,19 @@ final class BuilderModel: ObservableObject {
             if (a.type == "scrimmage" && a.scrimmageConfigJSON == nil) || (a.type == "benchmark" && a.benchmarkVersionId == nil) { a.type = "activity" }
             if !["activity", "break", "station_block", "checklist", "scrimmage", "benchmark"].contains(a.type) { a.type = "activity" }
             if ta.type == "station_block" {
-                let block = ta.templateStationBlocks?.first
+                let block = ta.templateStationBlocks
                 a.stationMinutes = block?.stationDurationSeconds.map { max(1, $0 / 60) } ?? 10
                 a.transitionMinutes = block?.transitionDurationSeconds.map { max(0, $0 / 60) } ?? 2
                 a.rotate = block?.rotate ?? true
-                a.stations = ta.stations.map { st in
+                let more = (extras[ta.id]?.templateStationBlocks?.templateStations ?? [])
+                    .filter { $0.archivedAt == nil }.sorted { ($0.position ?? 0) < ($1.position ?? 0) }
+                a.stations = ta.stations.enumerated().map { i, st in
+                    let x = more.indices.contains(i) ? more[i] : nil
                     let d = st.libraryActivityId.flatMap { drills[$0] }
                     return BuilderStation(name: st.name ?? d?.name ?? "", libraryId: st.libraryActivityId,
-                                          description: d?.description, coachingPoints: d?.coachingPoints, equipment: d?.equipmentIds ?? [])
+                                          description: d?.description, coachingPoints: d?.coachingPoints,
+                                          equipment: needs(x?.templateStationEquipment, d),
+                                          grouping: x?.grouping ?? d?.grouping ?? "whole", numGroups: x?.numGroups ?? d?.numGroups)
                 }
             }
             activities.append(a)
@@ -392,6 +471,7 @@ final class BuilderModel: ObservableObject {
         }
 
         var keep = Set<String>()
+        var needs: [String: [String]] = [:]
         for (i, a) in activities.enumerated() {
             var values: [String: Any] = [
                 "position": i, "name": orNull(a.name.nilIfBlank),
@@ -409,6 +489,12 @@ final class BuilderModel: ObservableObject {
                 values["sublocation_id"] = orNull(a.areaId)
                 values["sublocation_name_snapshot"] = areaLabel(a.areaId, a.areaName)
             }
+            if a.type == "activity" {
+                values["grouping"] = a.grouping
+                values["num_groups"] = a.grouping == "groups" ? (a.numGroups ?? 2) as Any : NSNull()
+                let groups = a.grouping == "whole" ? [] : a.grouping == "groups" ? Array(a.groupAssignments.prefix(a.numGroups ?? 2)) : a.groupAssignments
+                values["group_assignments"] = groups.contains { !$0.isEmpty } ? groups as Any : NSNull()
+            }
             if a.isNew && a.type == "benchmark" {
                 values["benchmark_id"] = orNull(a.benchmarkId)
                 values["benchmark_version_id"] = orNull(a.benchmarkVersionId)
@@ -425,17 +511,15 @@ final class BuilderModel: ObservableObject {
             if a.isNew {
                 values["practice_id"] = practiceId
                 values["type"] = a.type
-                values["grouping"] = "whole"
+                if a.type != "activity" { values["grouping"] = "whole" }
                 let created: [IdRow] = try await api.insert("practice_activities", values, select: "id")
                 guard let id = created.first?.id else { throw LiveAPI.Failure(message: "An activity wasn't saved.") }
                 actId = id
-                if !a.equipment.isEmpty {
-                    try await api.insertRows("practice_activity_equipment", a.equipment.map { ["practice_activity_id": id, "asset_id": $0] })
-                }
             } else {
                 try await api.patch("practice_activities", filter: ["id": "eq.\(actId)"], values: values)
             }
             keep.insert(actId)
+            needs[actId] = a.equipment
             if a.isChecklist {
                 try await api.delete("practice_activity_checklist_items", filter: ["practice_activity_id": "eq.\(actId)"])
                 let items = a.items.compactMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).nilIfBlank }
@@ -446,6 +530,7 @@ final class BuilderModel: ObservableObject {
             }
             if a.isBlock { try await saveBlock(api, activityId: actId, a, snapshot: snapshot) }
         }
+        try await syncEquipment(api, table: "practice_activity_equipment", key: "practice_activity_id", wanted: needs)
         let now = ISO8601DateFormatter().string(from: Date())
         for e in existing where !keep.contains(e.id) {
             try await api.patch("practice_activities", filter: ["id": "eq.\(e.id)"], values: ["archived_at": now])
@@ -472,6 +557,7 @@ final class BuilderModel: ObservableObject {
         guard let blockId else { throw LiveAPI.Failure(message: "The stations weren't saved.") }
         let existing: [IdRow] = try await api.select("stations", ["select": "id", "station_block_id": "eq.\(blockId)", "archived_at": "is.null"])
         var keep = Set<String>()
+        var needs: [String: [String]] = [:]
         for (i, st) in a.stations.enumerated() {
             var v: [String: Any] = [
                 "position": i, "name": orNull(st.name.nilIfBlank),
@@ -481,24 +567,24 @@ final class BuilderModel: ObservableObject {
                 "helper_name": st.coachId == nil ? orNull(st.helperName?.nilIfBlank) : NSNull(),
                 "sublocation_id": orNull(st.areaId),
                 "sublocation_name_snapshot": areaLabel(st.areaId, st.areaName),
+                "grouping": st.grouping, "num_groups": st.grouping == "groups" ? (st.numGroups ?? 2) as Any : NSNull(),
+                "assignments": st.assignments, "group_label": orNull(st.groupLabel.nilIfBlank),
             ]
             // A station set up without a drill (a benchmark station) keeps its own tags.
             if st.libraryId != nil || st.isNew { v["tag_snapshot"] = snapshot(st.libraryId) }
             if st.isNew {
                 v["station_block_id"] = blockId
-                v["grouping"] = "whole"
-                v["assignments"] = [Any]()
                 let created: [IdRow] = try await api.insert("stations", v, select: "id")
                 guard let id = created.first?.id else { throw LiveAPI.Failure(message: "A station wasn't saved.") }
                 keep.insert(id)
-                if !st.equipment.isEmpty {
-                    try await api.insertRows("station_equipment", st.equipment.map { ["station_id": id, "asset_id": $0] })
-                }
+                needs[id] = st.equipment
             } else {
                 try await api.patch("stations", filter: ["id": "eq.\(st.id)"], values: v)
                 keep.insert(st.id)
+                needs[st.id] = st.equipment
             }
         }
+        try await syncEquipment(api, table: "station_equipment", key: "station_id", wanted: needs)
         let now = ISO8601DateFormatter().string(from: Date())
         for e in existing where !keep.contains(e.id) {
             try await api.patch("stations", filter: ["id": "eq.\(e.id)"], values: ["archived_at": now])
@@ -640,6 +726,7 @@ struct BuilderView: View {
         }
         .interactiveDismissDisabled(model.hasChanges)
         .task { await model.load(store) }
+        .onChange(of: model.teamId) { old, _ in if model.isNew { model.teamChanged(from: old, store: store) } }
     }
 
     // MARK: Sections
@@ -829,7 +916,6 @@ private struct ActivityEditor: View {
     var staff: [StaffMember] = []
     var onSave: (BuilderActivity) -> Void
     @Environment(\.dismiss) private var dismiss
-    @State private var choosingStation: String?
 
     var body: some View {
         NavigationStack {
@@ -845,8 +931,12 @@ private struct ActivityEditor: View {
                 if !activity.isBlock {
                     ROPSection {
                         LeadPicker(staff: staff, coachId: $activity.coachId, helperName: $activity.helperName)
-                        areaPicker($activity.areaId, $activity.areaName)
+                        PlanAreaPicker(store: store, model: model, areaId: $activity.areaId, areaName: $activity.areaName)
                     }
+                }
+                if activity.type == "activity" {
+                    ActivityGroupingSection(store: store, model: model, activity: $activity)
+                    ROPSection("Needs") { EquipmentRows(store: store, model: model, selected: $activity.equipment) }
                 }
                 if activity.isBlock {
                     ROPSection {
@@ -859,18 +949,30 @@ private struct ActivityEditor: View {
                     }
                     ROPSection("Stations") {
                         ForEach($activity.stations) { $st in
-                            VStack(alignment: .leading, spacing: 4) {
-                                TextField("Station name", text: $st.name)
-                                LeadPicker(staff: staff, coachId: $st.coachId, helperName: $st.helperName, compact: true)
-                                areaPicker($st.areaId, $st.areaName, compact: true)
-                                Button(st.libraryId == nil ? "Use a drill from My Drills" : "Change drill") { choosingStation = st.id }
-                                    .font(.barlow(14)).tint(ROP.field)
+                            NavigationLink {
+                                StationEditor(store: store, model: model, sport: sport, staff: staff, station: $st)
+                            } label: {
+                                ValueRow(title: st.name.nilIfBlank ?? "Station", value: summary(st))
                             }
                         }
                         .onDelete { activity.stations.remove(atOffsets: $0) }
                         .onMove { activity.stations.move(fromOffsets: $0, toOffset: $1) }
                         Button { activity.stations.append(BuilderStation(name: "Station \(activity.stations.count + 1)")) } label: {
                             Label("Add station", systemImage: "plus")
+                        }
+                    }
+                    if !players.isEmpty, !activity.stations.isEmpty {
+                        let coming = players.filter { !model.out.contains($0.id) }
+                        let placed = Set(activity.stations.flatMap(\.assignments)).intersection(coming.map(\.id)).count
+                        ROPSection("Players") {
+                            NavigationLink {
+                                GroupBoard(title: whoTitle, names: activity.stations.enumerated().map { "\($0.offset + 1). \($0.element.name.nilIfBlank ?? "Station")" },
+                                           players: players, out: model.out, sport: sport,
+                                           footer: "Leave everyone unassigned to have groups made at random from who's there.",
+                                           groups: stationGroups)
+                            } label: {
+                                ValueRow(title: whoTitle, value: placed == 0 ? "Random when practice starts" : "\(placed) of \(coming.count) players assigned")
+                            }
                         }
                     }
                 } else if activity.isChecklist {
@@ -913,30 +1015,28 @@ private struct ActivityEditor: View {
                         .disabled(activity.isBlock && activity.stations.isEmpty)
                 }
             }
-            .sheet(item: Binding(get: { choosingStation.map { StationKey(id: $0) } }, set: { choosingStation = $0?.id })) { key in
-                DrillChooser(store: store, sport: sport) { d in
-                    if let i = activity.stations.firstIndex(where: { $0.id == key.id }) {
-                        activity.stations[i].name = d.name
-                        activity.stations[i].libraryId = d.id
-                        activity.stations[i].description = d.description
-                        activity.stations[i].coachingPoints = d.coachingPoints
-                        activity.stations[i].equipment = d.equipmentIds
-                    }
-                }
+        }
+    }
+
+    private var players: [Player] { store.players(of: model.teamId) }
+    private var whoTitle: String { activity.rotate ? "Who starts where" : "Who's at each station" }
+
+    private var stationGroups: Binding<[GroupMaker.Result]> {
+        Binding(get: { activity.stations.map { .init(ids: $0.assignments, label: $0.groupLabel) } }, set: { groups in
+            for i in activity.stations.indices where groups.indices.contains(i) {
+                activity.stations[i].assignments = groups[i].ids
+                activity.stations[i].groupLabel = groups[i].label
             }
-        }
+        })
     }
 
-    @ViewBuilder
-    private func areaPicker(_ id: Binding<String?>, _ name: Binding<String?>, compact: Bool = false) -> some View {
-        if let location = model.location {
-            AreaPicker(location: location, areaId: id, areaName: name,
-                       onAdd: location.ownerUserId?.lowercased() == store.userId ? { try await model.addArea($0, store: store) } : nil,
-                       compact: compact)
-        }
+    /// Who leads a station, where, and what it needs.
+    private func summary(_ st: BuilderStation) -> String {
+        let lead = staff.first { $0.id == st.coachId }?.name.nilIfBlank ?? st.helperName?.nilIfBlank
+        let area = model.location?.areas.first { $0.id == st.areaId }?.name ?? st.areaName?.nilIfBlank
+        let gear = AssetKind.allCases.flatMap { model.equipmentNames(st.equipment, $0) }
+        return [lead ?? "No lead set", area, gear.isEmpty ? nil : gear.joined(separator: ", ")].compactMap { $0 }.joined(separator: " · ")
     }
-
-    private struct StationKey: Identifiable { let id: String }
 
     private var setupNote: String {
         switch activity.type {
@@ -985,6 +1085,7 @@ private struct TemplateChooser: View {
                     }
                 } else if failed {
                     EmptyState(icon: "wifi.exclamationmark", title: "Couldn't load templates")
+                        .frame(maxHeight: .infinity)
                 } else {
                     ProgressView()
                 }

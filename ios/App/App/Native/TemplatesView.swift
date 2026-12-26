@@ -137,7 +137,7 @@ struct TemplateDetailView: View {
     @State private var adding = false
     @Environment(\.dismiss) private var dismiss
 
-    private var minutes: Int { activities.reduce(0) { $0 + ($1.durationMinutes ?? 0) } }
+    private var minutes: Int { activities.reduce(0) { $0 + $1.minutes } }
 
     var body: some View {
         List {
@@ -203,11 +203,15 @@ struct TemplateDetailView: View {
                     Text(a.label == typeLabel(a.type) ? "" : typeLabel(a.type)).font(.barlow(12)).foregroundStyle(ROP.textDim)
                 }
                 Spacer()
-                Stepper(value: Binding(get: { a.durationMinutes ?? 0 }, set: { setMinutes(a, $0) }), in: 0...180) {
-                    Text("\(a.durationMinutes ?? 0) min").font(.mono(14, .medium)).foregroundStyle(ROP.field)
-                        .frame(maxWidth: .infinity, alignment: .trailing)
+                if a.type == "station_block" {
+                    Text("\(a.minutes) min").font(.mono(14, .medium)).foregroundStyle(ROP.field)
+                } else {
+                    Stepper(value: Binding(get: { a.durationMinutes ?? 0 }, set: { setMinutes(a, $0) }), in: 0...180) {
+                        Text("\(a.durationMinutes ?? 0) min").font(.mono(14, .medium)).foregroundStyle(ROP.field)
+                            .frame(maxWidth: .infinity, alignment: .trailing)
+                    }
+                    .fixedSize()
                 }
-                .fixedSize()
             }
             if !a.stations.isEmpty {
                 Text(a.stations.compactMap(\.name).joined(separator: " · ")).font(.barlow(14)).foregroundStyle(ROP.textMuted)

@@ -206,8 +206,9 @@ struct Asset: Codable, Identifiable, Hashable {
     let ownerUserId: String?
     let organizationId: String?
     let acquired: Bool?
+    var archivedAt: String?
 
-    static let select = "id,name,type,sport,owner_user_id,organization_id,acquired"
+    static let select = "id,name,type,sport,owner_user_id,organization_id,acquired,archived_at"
     var isGear: Bool { type == "player_gear" }
 }
 

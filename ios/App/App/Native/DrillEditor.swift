@@ -188,7 +188,8 @@ struct AssetPicker: View {
     private var options: [Asset] {
         let me = store.userId
         return store.data.library.assets
-            .filter { $0.type == type && $0.ownerUserId?.lowercased() == me && ($0.sport == nil || $0.sport == sport || $0.sport == "General") }
+            .filter { ($0.archivedAt == nil || selected.contains($0.id)) && $0.type == type && $0.ownerUserId?.lowercased() == me
+                && ($0.sport == nil || $0.sport == sport || $0.sport == "General") }
             .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 

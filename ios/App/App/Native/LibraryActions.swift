@@ -193,7 +193,7 @@ extension AppStore {
     /// Equipment the drill needs that I don't own yet (matched by name and
     /// type, and only counting equipment I've marked as acquired).
     func missingEquipment(_ source: [Asset]) -> [Asset] {
-        let mine = data.library.assets.filter { $0.ownerUserId?.lowercased() == userId && $0.acquired != false }
+        let mine = data.library.assets.filter { $0.ownerUserId?.lowercased() == userId && $0.acquired != false && $0.archivedAt == nil }
         return source.filter { s in !mine.contains { $0.name.lowercased() == s.name.lowercased() && $0.type == s.type } }
     }
 
@@ -214,7 +214,7 @@ extension AppStore {
         let created: [NamedRow] = try await api.insert("activity_library", row, select: "id,name")
         guard let newId = created.first?.id else { throw LiveAPI.Failure(message: "The copy wasn't saved.") }
 
-        var pool = data.library.assets.filter { $0.ownerUserId?.lowercased() == userId }
+        var pool = data.library.assets.filter { $0.ownerUserId?.lowercased() == userId && $0.archivedAt == nil }
         var assetIds: [String] = []
         for s in source {
             if let match = pool.first(where: { $0.name.lowercased() == s.name.lowercased() && $0.type == s.type && $0.acquired != false }) {
@@ -261,11 +261,18 @@ struct PracticeTemplate: Decodable, Identifiable, Hashable {
         let archivedAt: String?
         var description: String?
         var coachingPoints: String?
-        let templateStationBlocks: [Block]?
+        /// One per activity, so it comes back as an object, not a list.
+        let templateStationBlocks: Block?
 
         var stations: [Station] {
-            (templateStationBlocks ?? []).flatMap { $0.templateStations ?? [] }
+            (templateStationBlocks?.templateStations ?? [])
                 .filter { $0.archivedAt == nil }.sorted { ($0.position ?? 0) < ($1.position ?? 0) }
+        }
+        /// A station block's length comes from its stations, like actSecs in constants.js.
+        var minutes: Int {
+            guard type == "station_block", let b = templateStationBlocks else { return durationMinutes ?? 0 }
+            let n = stations.count
+            return (n * (b.stationDurationSeconds ?? 0) + (b.rotate == false ? 0 : max(0, n - 1) * (b.transitionDurationSeconds ?? 0))) / 60
         }
         var label: String {
             if let name, !name.isEmpty { return name }
@@ -289,7 +296,7 @@ struct PracticeTemplate: Decodable, Identifiable, Hashable {
     var activities: [Activity] {
         (templateActivities ?? []).filter { $0.archivedAt == nil }.sorted { $0.position < $1.position }
     }
-    var minutes: Int { activities.reduce(0) { $0 + ($1.durationMinutes ?? 0) } }
+    var minutes: Int { activities.reduce(0) { $0 + $1.minutes } }
 
     static let select = "id,name,sport,created_at,updated_at,template_activities(id,position,type,name,duration_minutes,"
         + "library_activity_id,archived_at,description,coaching_points,"
