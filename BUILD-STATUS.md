@@ -1,6 +1,6 @@
 # Run of Practice — Build Status
 
-**Last updated:** 2026-12-26 (seventh; **not committed yet; migration `20261226000100` run locally only**) -- iOS stage 2: Build My Station (`Native/MyStation.swift`) and asking a coach to plan a station from the Builder. Fixed: the browser tests that failed on the last two pushes (the website's team order was not fixed), and an assistant's station save dropping the head coach's unshared equipment (website too). See the 2026-12-26 (seventh) Session Log entry.
+**Last updated:** 2026-12-26 (seventh; **on `main`; migration `20261226000100` shipped to staging and production**; the app screens wait for the App Store release) -- iOS stage 2: Build My Station (`Native/MyStation.swift`) and asking a coach to plan a station from the Builder. Fixed: the browser tests that failed on the last two pushes (the website's team order was not fixed), and an assistant's station save dropping the head coach's unshared equipment (website too). See the 2026-12-26 (seventh) Session Log entry.
 
 **Previous:** 2026-12-26 (sixth; **on `main`, app only**; waits for the App Store release) -- iOS stage 2: the Builder can pick equipment and gear and set up groups, for activities and stations (`Native/BuilderGear.swift`). Also fixed: a template with stations stopped every template from loading in the app. See the 2026-12-26 (sixth) Session Log entry.
 
@@ -741,11 +741,11 @@ Full suite afterwards: 23 of 24. The one failure (`end-practice-speed`, mobile) 
 - **Who plans this station**, in the Builder's station screen (`stations.delegated_to`): pick a coach with Share Practice Planning, see Planned / Needs planning and when it was last saved.
 - **The app's Builder no longer rewrites stations it didn't change**, so a head coach saving the practice doesn't undo what an assistant saved meanwhile. **The website's Builder still does** (`saveActivityTree` rewrites every station).
 
-**Database bug, website too (migration `20261226000100`, pgTAP `25`, NOT on staging or production yet):** `update_station_content` cleared a station's equipment and put back only what the caller could link, so an assistant's save dropped the head coach's unshared equipment, whatever they had changed. Seen on staging. Now only what was taken off the list is removed.
+**Database bug, website too (migration `20261226000100`, pgTAP `25`; on staging and production 2026-12-26, after a SAFE `db:check:prod`):** `update_station_content` cleared a station's equipment and put back only what the caller could link, so an assistant's save dropped the head coach's unshared equipment, whatever they had changed. Seen on staging. Now only what was taken off the list is removed. After the migration, the same save in the app on staging kept the equipment. Equipment already lost this way is not restored.
 
 **Verified on staging in the simulator with database checks:** handing off two stations, both Home alerts, a push arriving by itself, planning and saving, a station taken away mid-edit, the close warning, the practice-page button, a head coach's save keeping a change made meanwhile, and a **live practice started from groups set in the app** (right players at each station, and groups moved as units on Rotate). 233 unit tests, 384 database tests, lint (no errors), web build, Debug and Release app builds. Test rows deleted.
 
-**Not checked:** the equipment fix against staging (needs the migration there), choosing a drill or area in Build My Station, the "couldn't open the plan" screen, tapping the push itself, Build My Station in dark mode, a physical iPhone. **Not built:** the website's "editing now" indicator.
+**Not checked:** choosing a drill or area in Build My Station, the "couldn't open the plan" screen, tapping the push itself, Build My Station in dark mode, a physical iPhone. **Not built:** the website's "editing now" indicator.
 
 ### 2026-12-26 (sixth) -- iOS: equipment and groups in the Builder
 
