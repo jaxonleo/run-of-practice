@@ -66,11 +66,11 @@ struct TeamEditor: View {
     @ObservedObject var store: AppStore
     /// nil creates a new team.
     let team: Team?
-    var onDeleted: () -> Void = {}
+    let onDeleted: () -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var name = ""
     @State private var sport = "Basketball"
-    @State private var color = ""
+    @State private var color: String
     @State private var locations: [TeamLocation] = []
     @State private var selectedLocations: Set<String> = []
     @State private var locationsLoaded = false
@@ -78,6 +78,14 @@ struct TeamEditor: View {
     @State private var saving = false
     @State private var error: String?
     @State private var confirmDelete = false
+
+    init(store: AppStore, team: Team?, onDeleted: @escaping () -> Void = {}) {
+        self.store = store
+        self.team = team
+        self.onDeleted = onDeleted
+        // Set before the first draw, so the starting color shows as picked.
+        _color = State(initialValue: (team?.colorPrimary ?? TeamRules.nextColor(store.data.teams)).uppercased())
+    }
 
     var body: some View {
         NavigationStack {
@@ -170,7 +178,6 @@ struct TeamEditor: View {
         if let team {
             name = team.name
             sport = team.sport ?? "Basketball"
-            color = (team.colorPrimary ?? TeamRules.nextColor(store.data.teams)).uppercased()
             guard let api = try? await store.api() else { return }
             let all: [TeamLocation] = (try? await api.select("locations", ["select": "id,name,owner_user_id,organization_id", "archived_at": "is.null", "order": "name"])) ?? []
             locations = all.filter { l in
@@ -181,7 +188,6 @@ struct TeamEditor: View {
             selectedLocations = Set(links.map(\.locationId))
             locationsLoaded = true
         } else {
-            color = TeamRules.nextColor(store.data.teams)
             // UX pre-check only (the server's cap trigger is the real gate), failing open.
             guard let api = try? await store.api(),
                   let ents: [String: Entitlement] = try? await api.rpc("get_my_entitlements", [:]),

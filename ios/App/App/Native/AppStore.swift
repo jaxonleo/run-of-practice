@@ -37,6 +37,12 @@ final class AppStore: ObservableObject {
     // MARK: Lookups
 
     func team(_ id: String) -> Team? { data.teams.first { $0.id == id } }
+    /// Teams on my Home: all but the ones I turned off in Settings.
+    var homeTeams: [Team] {
+        data.teams.filter { t in
+            staff(of: t.id).first { $0.userId?.lowercased() == userId }?.showOnHome != false
+        }
+    }
     func players(of teamId: String) -> [Player] {
         data.players.filter { $0.teamId == teamId }
             .sorted { ($0.lastName ?? "", $0.firstName ?? "") < ($1.lastName ?? "", $1.firstName ?? "") }
@@ -47,7 +53,9 @@ final class AppStore: ObservableObject {
 
     /// Head coaches, assistants and the team's owner can run a practice
     /// (can_coach_team; org admins too, which the server still allows).
+    /// A paused team can't start a new run (joining a live one still works).
     func canRun(teamId: String) -> Bool {
+        if team(teamId)?.isPaused == true { return false }
         if team(teamId)?.ownerUserId?.lowercased() == userId { return true }
         return staff(of: teamId).contains {
             $0.userId?.lowercased() == userId && ["head_coach", "assistant_coach"].contains($0.role ?? "")
@@ -185,13 +193,13 @@ final class AppStore: ObservableObject {
         do {
             let api = try await api()
             let notArchived = ["archived_at": "is.null"]
-            async let profile: [Profile] = api.select("profiles", ["select": "id,email,first_name,last_name", "id": "eq.\(userId)"])
+            async let profile: [Profile] = api.select("profiles", ["select": "id,email,first_name,last_name,deactivated_at", "id": "eq.\(userId)"])
             async let teams: [Team] = api.select("teams", notArchived.merging([
                 "select": "id,name,sport,timezone,color_primary,organization_id,owner_user_id", "order": "name"]) { $1 })
             async let players: [Player] = api.select("players", notArchived.merging([
                 "select": "id,team_id,first_name,last_name,jersey_number,positions,bats,throws,notes"]) { $1 })
             async let staff: [StaffMember] = api.select("team_staff", notArchived.merging([
-                "select": "id,team_id,user_id,first_name,last_name,role,can_build_practices,invite_email,head_coach_shares_library,assistant_shares_library"]) { $1 })
+                "select": "id,team_id,user_id,first_name,last_name,role,can_build_practices,invite_email,head_coach_shares_library,assistant_shares_library,show_on_home"]) { $1 })
             async let practices: [Practice] = api.select("practices", notArchived.merging([
                 "select": "id,team_id,name,status,scheduled_at,scheduled_duration_minutes,location_name_snapshot,series_id"]) { $1 })
             async let live: [LiveSessionSummary] = api.select("practice_live_sessions", [
@@ -203,8 +211,27 @@ final class AppStore: ObservableObject {
             let teamRows = try await teams
             let teamIds = Set(teamRows.map(\.id))
             next.teams = teamRows
+            struct AnyRow: Decodable { let id: String }
+            struct PlanRow: Decodable { let teamId: String; let planActive: Bool?; let delegationAllowed: Bool? }
+            let idList = teamRows.map(\.id)
+            async let planRows: [PlanRow] = idList.isEmpty ? [] : api.rpc("get_teams_plan_status", ["p_team_ids": idList])
+            async let inactive: [String] = idList.isEmpty ? [] : api.rpc("get_deactivated_staff_user_ids", ["p_team_ids": idList])
+            async let choice: PlanChoice = api.rpc("get_my_team_plan_status", [:])
+            // Once true these stay true, so they're only asked until then.
+            let wasPlanned = data.hasPlanned == true, wasCompleted = data.hasCompleted == true
+            async let plannedRows: [AnyRow] = wasPlanned ? [] : api.select("practice_activities", ["select": "id", "archived_at": "is.null", "limit": "1"])
+            async let completedRows: [AnyRow] = wasCompleted ? [] : api.select("practice_live_sessions", ["select": "id", "status": "eq.completed", "limit": "1"])
             next.players = try await players.filter { teamIds.contains($0.teamId) }
-            next.staff = try await staff.filter { teamIds.contains($0.teamId) }
+            let gone = Set(((try? await inactive) ?? []).map { $0.lowercased() })
+            next.staff = try await staff.filter { teamIds.contains($0.teamId) && !gone.contains($0.userId?.lowercased() ?? "") }
+            let plans = Dictionary(((try? await planRows) ?? []).map { ($0.teamId, $0) }, uniquingKeysWith: { a, _ in a })
+            for i in next.teams.indices {
+                next.teams[i].planActive = plans[next.teams[i].id]?.planActive
+                next.teams[i].delegationAllowed = plans[next.teams[i].id]?.delegationAllowed
+            }
+            next.planChoice = try? await choice
+            next.hasPlanned = wasPlanned ? true : (try? await plannedRows).map { !$0.isEmpty } ?? data.hasPlanned
+            next.hasCompleted = wasCompleted ? true : (try? await completedRows).map { !$0.isEmpty } ?? data.hasCompleted
             next.practices = try await practices.filter { teamIds.contains($0.teamId) }
             next.liveSessions = (try? await live) ?? []
             // A library that fails to load keeps the last good copy.
@@ -239,8 +266,8 @@ final class AppStore: ObservableObject {
 
     func saveName(first: String, last: String) async throws {
         let api = try await api()
-        let rows: [Profile] = try await api.update("profiles", filter: ["id": "eq.\(userId)", "select": "id,email,first_name,last_name"],
-                                                   values: ["first_name": first, "last_name": last])
+        let rows: [Profile] = try await api.update("profiles", filter: ["id": "eq.\(userId)", "select": "id,email,first_name,last_name,deactivated_at"],
+                                                   values: ["first_name": first, "last_name": last.isEmpty ? NSNull() : last])
         if let p = rows.first { data.profile = p; Self.writeCache(data, userId: userId) }
     }
 

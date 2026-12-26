@@ -164,9 +164,9 @@ struct NameView: View {
         VStack(alignment: .leading, spacing: 14) {
             Spacer()
             Text("What's your name?").font(.condensed(30, .black)).foregroundStyle(ROP.ink)
-            Text("Other coaches and your players' families see this.").font(.barlow(15)).foregroundStyle(ROP.textMuted)
+            Text("This is how other coaches on your teams see you.").font(.barlow(15)).foregroundStyle(ROP.textMuted)
             TextField("First name", text: $first).textFieldStyle(ROPTextFieldStyle()).textContentType(.givenName)
-            TextField("Last name", text: $last).textFieldStyle(ROPTextFieldStyle()).textContentType(.familyName)
+            TextField("Last name (optional)", text: $last).textFieldStyle(ROPTextFieldStyle()).textContentType(.familyName)
             if let error { Text(error).font(.barlow(14)).foregroundStyle(ROP.danger) }
             Button(saving ? "Saving…" : "Continue") {
                 saving = true

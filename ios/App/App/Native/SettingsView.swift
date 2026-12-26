@@ -1,11 +1,19 @@
 import SwiftUI
 
-// Settings: who's signed in, reminder settings, and sign out. Account
-// deletion and plan details arrive with phase 6.
+// Settings: account, my teams, reminders and sign out. Account deletion
+// arrives with the App Store requirements.
 struct SettingsView: View {
     @ObservedObject var store: AppStore
     @ObservedObject var auth: AuthModel
     @State private var confirmSignOut = false
+    @AppStorage private var gettingStartedHidden: Bool
+    @Environment(\.dismiss) private var dismiss
+
+    init(store: AppStore, auth: AuthModel) {
+        self.store = store
+        self.auth = auth
+        _gettingStartedHidden = AppStorage(wrappedValue: false, GettingStarted.key(store.userId))
+    }
 
     var body: some View {
         List {
@@ -24,8 +32,13 @@ struct SettingsView: View {
                 .padding(.vertical, 4)
             }
             ROPSection {
+                NavigationLink { AccountView(store: store, auth: auth) } label: { Label("Account", systemImage: "person") }
+                NavigationLink { TeamAssignmentsView(store: store) } label: { Label("My teams", systemImage: "person.2") }
                 NavigationLink { RemindersSettingsView(store: store) } label: {
                     Label("Reminders", systemImage: "bell.badge")
+                }
+                if gettingStartedHidden {
+                    Button { gettingStartedHidden = false; dismiss() } label: { Label("Show Getting started", systemImage: "checklist") }
                 }
             }
             ROPSection("About") {

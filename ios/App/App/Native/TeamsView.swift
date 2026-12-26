@@ -49,7 +49,7 @@ struct TeamsView: View {
 
     private func summary(_ team: Team) -> String {
         let players = store.players(of: team.id).count
-        return [team.sport?.capitalized, "\(players) \(players == 1 ? "player" : "players")"].compactMap { $0 }.joined(separator: " · ")
+        return [team.isPaused ? "Paused" : nil, team.sport?.capitalized, "\(players) \(players == 1 ? "player" : "players")"].compactMap { $0 }.joined(separator: " · ")
     }
 }
 
@@ -89,6 +89,7 @@ struct TeamDetailView: View {
         VStack(spacing: 0) {
             ROPTabStrip(items: [(.schedule, "Schedule"), (.roster, "Roster"), (.goals, "Goals & Insights")], selection: $tab)
                 .padding(.top, 4)
+            if team.isPaused { PausedTeamBanner(store: store, team: team) }
             switch tab {
             case .schedule: ScheduleList(store: store, live: live, teamId: team.id)
             case .roster: rosterTab

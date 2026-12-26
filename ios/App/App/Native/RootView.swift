@@ -34,8 +34,12 @@ private struct SignedInRoot: View {
 
     var body: some View {
         Group {
-            if let profile = store.data.profile, profile.needsName {
+            if let profile = store.data.profile, profile.deactivatedAt != nil {
+                ReactivateView(store: store, auth: auth)
+            } else if let profile = store.data.profile, profile.needsName {
                 NameView(store: store)
+            } else if !store.teamsToChooseFrom.isEmpty {
+                ActiveTeamChooserView(store: store, auth: auth)
             } else {
                 MainTabs(store: store, auth: auth)
             }

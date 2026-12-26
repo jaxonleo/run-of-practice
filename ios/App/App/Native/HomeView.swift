@@ -33,7 +33,7 @@ final class HomeModel: ObservableObject {
     }
 
     private func loadPulse(_ store: AppStore, next: Practice?) async {
-        let headTeams = store.data.teams.filter { store.isHeadCoach(teamId: $0.id) }
+        let headTeams = store.homeTeams.filter { store.isHeadCoach(teamId: $0.id) }
         let nextIsMine = next.map { store.isHeadCoach(teamId: $0.teamId) } ?? false
         // resolveDevelopmentPulseFocusTeamId: the next practice's team, else
         // the one that most recently finished a practice, else the first.
@@ -94,7 +94,11 @@ extension AppStore {
     }
 
     /// Upcoming, minus anything live right now (that has its own card).
-    var upcomingNotLive: [Practice] { upcoming.filter { liveSession(for: $0.id) == nil } }
+    /// Home teams only.
+    var upcomingNotLive: [Practice] {
+        let ids = Set(homeTeams.map(\.id))
+        return upcoming.filter { liveSession(for: $0.id) == nil && ids.contains($0.teamId) }
+    }
 }
 
 struct HomeView: View {
@@ -111,7 +115,16 @@ struct HomeView: View {
     @State private var sendingFeedback = false
     @State private var settingUpSeries = false
     @State private var creatingTeam = false
-    @State private var goalsFor: GoalsRoute?
+    @State private var teamRoute: TeamRoute?
+    @AppStorage private var gettingStartedHidden: Bool
+
+    init(store: AppStore, auth: AuthModel, live: LivePresenter, tab: Binding<AppTab>) {
+        self.store = store
+        self.auth = auth
+        self.live = live
+        _tab = tab
+        _gettingStartedHidden = AppStorage(wrappedValue: false, GettingStarted.key(store.userId))
+    }
 
     var body: some View {
         let agenda = Array(store.upcomingNotLive.prefix(4))
@@ -130,20 +143,21 @@ struct HomeView: View {
                         }
                     }
                 }
-                if !store.data.teams.isEmpty {
+                GettingStartedCard(store: store) { open($0) }
+                if !store.homeTeams.isEmpty {
                     YourTeams(store: store)
                     WeekGlance(store: store) { glanceDay = $0 }
                 }
                 if let next {
                     UpNextCard(store: store, live: live, practice: next, out: model.absences[next.id] ?? 0,
                                onOpen: { openPractice = $0 }, onPlan: { builder = BuilderRoute(practiceId: $0.id) })
-                } else if store.data.loadedAt != nil, store.liveNow.isEmpty {
+                } else if store.data.loadedAt != nil, store.liveNow.isEmpty, !store.data.teams.isEmpty || gettingStartedHidden {
                     nothingScheduled
                 }
                 if let team = model.pulseTeam {
                     DevelopmentPulseCard(team: team, result: model.pulse, canManage: model.pulseCanManage,
                                          isLiveNow: store.liveNow.contains { $0.practice.teamId == team.id },
-                                         onPlan: { builder = BuilderRoute(practiceId: $0) }, onGoals: { goalsFor = GoalsRoute(team: team) })
+                                         onPlan: { builder = BuilderRoute(practiceId: $0) }, onGoals: { teamRoute = TeamRoute(team: team, tab: .goals) })
                 }
                 if agenda.count > 1 {
                     HStack {
@@ -179,7 +193,7 @@ struct HomeView: View {
         .screenHeader { header }
         .navigationDestination(isPresented: $showingSettings) { SettingsView(store: store, auth: auth) }
         .navigationDestination(for: Team.self) { TeamDetailView(store: store, live: live, team: $0) }
-        .navigationDestination(item: $goalsFor) { TeamDetailView(store: store, live: live, team: $0.team, tab: .goals) }
+        .navigationDestination(item: $teamRoute) { TeamDetailView(store: store, live: live, team: $0.team, tab: $0.tab) }
         .sheet(isPresented: $sendingFeedback) { FeedbackSheet(store: store) }
         .sheet(isPresented: $settingUpSeries) { SeriesWizard(store: store, presetTeamId: nil) }
         .sheet(isPresented: $creatingTeam) { TeamEditor(store: store, team: nil) }
@@ -218,6 +232,19 @@ struct HomeView: View {
         .overlay { if store.data.loadedAt == nil && store.isLoading { ProgressView() } }
     }
 
+    private func open(_ step: GettingStartedCard.Step) {
+        switch step {
+        case .team: creatingTeam = true
+        case .players:
+            if let t = store.data.teams.first(where: { store.canManage(teamId: $0.id) }) { teamRoute = TeamRoute(team: t, tab: .roster) }
+        case .library: tab = .library
+        case .schedule: tab = .schedule
+        case .plan:
+            let next = store.upcoming.first { store.activityCount($0.id) == 0 && !$0.isCancelled && store.canPlan(teamId: $0.teamId) }
+            builder = BuilderRoute(practiceId: next?.id)
+        }
+    }
+
     private func go(_ target: NoticeTarget) {
         switch target {
         case .practice(let id):
@@ -241,7 +268,8 @@ struct HomeView: View {
                 if !name.isEmpty { Text(name).foregroundStyle(ROP.field) }
             }
             .font(.condensed(27, .black, relativeTo: .largeTitle))
-            .accessibilityElement(children: .combine)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(name.isEmpty ? part : "\(part), \(name)")
             .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 8)
             Button { sendingFeedback = true } label: { HeaderCircle(systemImage: "questionmark") }
@@ -277,7 +305,10 @@ struct HomeView: View {
     }
 }
 
-private struct GoalsRoute: Hashable { let team: Team }
+private struct TeamRoute: Hashable {
+    let team: Team
+    let tab: TeamDetailView.Tab
+}
 
 private struct DayKey: Identifiable {
     let date: Date
@@ -293,7 +324,7 @@ private struct YourTeams: View {
             SectionLabel("Your teams")
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
-                    ForEach(store.data.teams) { team in
+                    ForEach(store.homeTeams) { team in
                         NavigationLink(value: team) {
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(team.name).font(.condensed(17, .bold)).foregroundStyle(ROP.ink).lineLimit(1)
@@ -461,8 +492,9 @@ extension AppStore {
     /// Practices on a calendar day (in each team's own time zone), by time.
     func practices(on day: Date) -> [Practice] {
         let local = Calendar.current.dateComponents([.year, .month, .day], from: day)
+        let ids = Set(homeTeams.map(\.id))
         return data.practices.filter { p in
-            guard let d = p.date else { return false }
+            guard ids.contains(p.teamId), let d = p.date else { return false }
             var cal = Calendar.current
             cal.timeZone = team(p.teamId)?.timeZone ?? .current
             let c = cal.dateComponents([.year, .month, .day], from: d)
@@ -554,6 +586,9 @@ private struct UpNextCard: View {
                             }
                             .buttonStyle(.ropPrimary)
                             .disabled(starting)
+                        } else if team?.isPaused == true {
+                            Text("Team paused").font(.barlow(14, .semibold)).foregroundStyle(ROP.textDim)
+                                .frame(maxWidth: .infinity, minHeight: 48)
                         }
                     }
                 }
@@ -598,7 +633,10 @@ extension AppStore {
     /// build practices. Without the delegate flag loaded, assistants count
     /// as not allowed; the server is the real check either way.
     func canPlan(teamId: String) -> Bool {
+        let team = team(teamId)
+        if team?.isPaused == true { return false }
         if isHeadCoach(teamId: teamId) { return true }
+        if team?.delegationAllowed == false { return false }
         return staff(of: teamId).contains { $0.userId?.lowercased() == userId && $0.canBuildPractices == true }
     }
 }

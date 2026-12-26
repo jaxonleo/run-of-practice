@@ -189,7 +189,7 @@ struct PracticeDetailView: View {
                     Button("Who's out?") { markingOut = .forPractice(practice) }
                         .buttonStyle(.ropOutline)
                 }
-                if store.canManage(teamId: practice.teamId) && !practice.isCompleted && store.liveSession(for: practice.id) == nil {
+                if store.canManage(teamId: practice.teamId) && team?.isPaused != true && !practice.isCompleted && store.liveSession(for: practice.id) == nil {
                     if current.isCancelled {
                         Button("Restore practice") {
                             Task {

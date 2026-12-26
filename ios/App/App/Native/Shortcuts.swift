@@ -18,6 +18,7 @@ private enum ShortcutSchedule {
     }
 
     static func canRun(_ s: Snapshot, userId: String, teamId: String) -> Bool {
+        if s.teams.first(where: { $0.id == teamId })?.isPaused == true { return false }
         if s.teams.first(where: { $0.id == teamId })?.ownerUserId?.lowercased() == userId { return true }
         return s.staff.contains {
             $0.teamId == teamId && $0.userId?.lowercased() == userId && ["head_coach", "assistant_coach"].contains($0.role ?? "")

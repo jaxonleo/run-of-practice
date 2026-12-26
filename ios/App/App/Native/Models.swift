@@ -9,6 +9,7 @@ struct Profile: Codable, Equatable {
     let email: String?
     let firstName: String?
     let lastName: String?
+    var deactivatedAt: String? = nil
 
     var displayName: String {
         let full = [firstName, lastName].compactMap { $0 }.joined(separator: " ").trimmingCharacters(in: .whitespaces)
@@ -25,7 +26,12 @@ struct Team: Codable, Identifiable, Hashable {
     let colorPrimary: String?
     let organizationId: String?
     let ownerUserId: String?
+    // From get_teams_plan_status. Nil counts as covered: the server is the
+    // real check, so a failed load never locks anyone out here.
+    var planActive: Bool? = nil
+    var delegationAllowed: Bool? = nil
 
+    var isPaused: Bool { planActive == false }
     var timeZone: TimeZone { timezone.flatMap(TimeZone.init(identifier:)) ?? .current }
 }
 
@@ -60,6 +66,7 @@ struct StaffMember: Codable, Identifiable, Hashable {
     var inviteEmail: String? = nil
     var headCoachSharesLibrary: Bool? = nil
     var assistantSharesLibrary: Bool? = nil
+    var showOnHome: Bool? = nil
 
     var name: String { [firstName, lastName].compactMap { $0 }.joined(separator: " ").trimmingCharacters(in: .whitespaces) }
     // Same labels as ROLE_LABELS in constants.js.
@@ -278,6 +285,15 @@ struct LibraryData: Codable {
     var lockedFeatures: Set<String> = []
 }
 
+/// get_my_team_plan_status: how many teams of their own this coach's account
+/// covers, and which one they picked.
+struct PlanChoice: Codable {
+    let limit: Int?
+    let ownedActive: Int?
+    let chosenTeamId: String?
+    let nextSwitchAt: String?
+}
+
 /// Everything the tabs show, saved whole after each successful load.
 struct Snapshot: Codable {
     var profile: Profile?
@@ -288,5 +304,9 @@ struct Snapshot: Codable {
     var activities: [ActivitySummary] = []
     var liveSessions: [LiveSessionSummary] = []
     var library = LibraryData()
+    var planChoice: PlanChoice?
+    /// Getting Started: any practice planned, any practice finished (nil: not known yet).
+    var hasPlanned: Bool?
+    var hasCompleted: Bool?
     var loadedAt: Date?
 }
