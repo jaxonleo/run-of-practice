@@ -80,6 +80,7 @@ struct PlayerProfileView: View {
                 }
             }
             .padding(16)
+            .readableWidth()
         }
         .background(ROP.canvas)
         .ropInlineTitle(player.firstName ?? "Player")
@@ -90,8 +91,8 @@ struct PlayerProfileView: View {
         }
         .sheet(isPresented: $editing) { if let team { PlayerEditor(store: store, team: team, player: player) } }
         .sheet(item: $markingOut) { AbsencePicker(store: store, mode: $0) { Task { await loadOut() } } }
-        .confirmationDialog("Delete this note?", isPresented: Binding(get: { deleteNote != nil }, set: { if !$0 { deleteNote = nil } }),
-                            titleVisibility: .visible, presenting: deleteNote) { n in
+        .ropConfirm("Delete this note?", isPresented: Binding(get: { deleteNote != nil }, set: { if !$0 { deleteNote = nil } }),
+                            presenting: deleteNote) { n in
             Button("Delete", role: .destructive) { archive(n) }
         }
         .alert("Couldn't save", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {

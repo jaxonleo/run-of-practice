@@ -70,6 +70,7 @@ struct ScreenHeader<Trailing: View>: View {
         }
         .frame(minHeight: 44)
         .padding(.horizontal, 16).padding(.top, 10).padding(.bottom, 10)
+        .clearOfWindowButtons()
     }
 }
 

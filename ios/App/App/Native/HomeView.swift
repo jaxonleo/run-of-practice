@@ -106,6 +106,9 @@ struct HomeView: View {
     @ObservedObject var auth: AuthModel
     @ObservedObject var live: LivePresenter
     @Binding var tab: AppTab
+    /// Off when the iPad sidebar has Settings.
+    let showsSettings: Bool
+    @State private var width: CGFloat = 0
     @StateObject private var model = HomeModel()
     @State private var openPractice: Practice?
     @State private var glanceDay: Date?
@@ -117,8 +120,11 @@ struct HomeView: View {
     @State private var creatingTeam = false
     @State private var teamRoute: TeamRoute?
     @AppStorage private var gettingStartedHidden: Bool
+    @AppStorage(ReminderAskCard.dismissedKey) private var reminderAskDismissed = false
+    @State private var askReminders = false
 
-    init(store: AppStore, auth: AuthModel, live: LivePresenter, tab: Binding<AppTab>) {
+    init(store: AppStore, auth: AuthModel, live: LivePresenter, tab: Binding<AppTab>, showsSettings: Bool = true) {
+        self.showsSettings = showsSettings
         self.store = store
         self.auth = auth
         self.live = live
@@ -130,64 +136,12 @@ struct HomeView: View {
         let agenda = Array(store.upcomingNotLive.prefix(4))
         let next = agenda.first
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                OfflineBanner(store: store)
-                ForEach(store.liveNow, id: \.session.id) { item in
-                    LiveNowCard(store: store, live: live, session: item.session, practice: item.practice)
-                }
-                ForEach(model.notices) { notice in
-                    NoticeCard(notice: notice, busy: model.busyNotice == notice.id,
-                               error: model.noticeError?.id == notice.id ? model.noticeError?.message : nil) { primary in
-                        Task {
-                            if let target = await model.respond(notice, primary: primary, store: store) { go(target) }
-                        }
-                    }
-                }
-                GettingStartedCard(store: store) { open($0) }
-                if !store.homeTeams.isEmpty {
-                    YourTeams(store: store)
-                    WeekGlance(store: store) { glanceDay = $0 }
-                }
-                if let next {
-                    UpNextCard(store: store, live: live, practice: next, out: model.absences[next.id] ?? 0,
-                               onOpen: { openPractice = $0 }, onPlan: { builder = BuilderRoute(practiceId: $0.id) })
-                } else if store.data.loadedAt != nil, store.liveNow.isEmpty, !store.data.teams.isEmpty || gettingStartedHidden {
-                    nothingScheduled
-                }
-                if let team = model.pulseTeam {
-                    DevelopmentPulseCard(team: team, result: model.pulse, canManage: model.pulseCanManage,
-                                         isLiveNow: store.liveNow.contains { $0.practice.teamId == team.id },
-                                         onPlan: { builder = BuilderRoute(practiceId: $0) }, onGoals: { teamRoute = TeamRoute(team: team, tab: .goals) })
-                }
-                if agenda.count > 1 {
-                    HStack {
-                        SectionLabel("Upcoming practices")
-                        Spacer()
-                        Button("My schedule") { tab = .schedule }.buttonStyle(.ropSmallGhost)
-                    }
-                    .padding(.top, 4)
-                    VStack(spacing: 8) {
-                        ForEach(agenda.dropFirst()) { p in
-                            NavigationLink(value: p) { PracticeRow(store: store, practice: p, out: model.absences[p.id] ?? 0) }.buttonStyle(.plain)
-                        }
-                    }
-                }
-                if !store.data.teams.isEmpty {
-                    HStack(spacing: 8) {
-                        if store.data.teams.contains(where: { store.canPlan(teamId: $0.id) }) {
-                            Button("+ Practice") { builder = BuilderRoute() }.buttonStyle(.ropOutline)
-                        }
-                        Button("Player Out") { markingOut = true }
-                            .buttonStyle(ROPButtonStyle(kind: .ghost))
-                    }
-                    .padding(.top, 6)
-                }
-                if let error = store.errorMessage, store.data.loadedAt == nil {
-                    Card { EmptyState(icon: "wifi.exclamationmark", title: "Can't load", message: error) }
-                }
+            Group {
+                if Pad.isPad && width >= 860 { dashboard(agenda, next) } else { column(agenda, next) }
             }
-            .padding(16)
+            .padding(Pad.isPad ? 20 : 16)
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .background(ROP.canvas)
         .navigationTitle("Home")
         .screenHeader { header }
@@ -214,6 +168,7 @@ struct HomeView: View {
             await store.refresh()
             await model.load(store, next: store.upcomingNotLive.first)
         }
+        .task(id: store.data.loadedAt) { askReminders = await NotificationAsk.undecided() }
         .task(id: store.data.loadedAt) { await model.load(store, next: store.upcomingNotLive.first) }
         .onReceive(PushRouter.shared.$pending.compactMap { $0 }) { route in
             switch route {
@@ -230,6 +185,137 @@ struct HomeView: View {
             }
         }
         .overlay { if store.data.loadedAt == nil && store.isLoading { ProgressView() } }
+    }
+
+    /// iPhone, and a narrow iPad window.
+    private func column(_ agenda: [Practice], _ next: Practice?) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            OfflineBanner(store: store)
+            liveCards
+            noticeCards
+            reminderAsk(next)
+            GettingStartedCard(store: store) { open($0) }
+            if !store.homeTeams.isEmpty {
+                YourTeams(store: store)
+                WeekGlance(store: store) { glanceDay = $0 }
+            }
+            upNext(next)
+            pulse
+            upcoming(agenda)
+            quickActions
+            loadError
+        }
+        .readableWidth(720)
+    }
+
+    /// iPad: what needs doing on the left, the week and teams on the right.
+    private func dashboard(_ agenda: [Practice], _ next: Practice?) -> some View {
+        VStack(alignment: .leading, spacing: 16) {
+            OfflineBanner(store: store)
+            liveCards
+            HStack(alignment: .top, spacing: 20) {
+                VStack(alignment: .leading, spacing: 16) {
+                    noticeCards
+                    reminderAsk(next)
+                    GettingStartedCard(store: store) { open($0) }
+                    upNext(next)
+                    pulse
+                    loadError
+                }
+                .frame(maxWidth: .infinity)
+                VStack(alignment: .leading, spacing: 16) {
+                    quickActions
+                    if !store.homeTeams.isEmpty {
+                        Card { WeekGlance(store: store) { glanceDay = $0 } }
+                    }
+                    upcoming(agenda)
+                    if !store.homeTeams.isEmpty { YourTeams(store: store, stacked: true) }
+                }
+                .frame(width: min(400, width * 0.38))
+            }
+        }
+        .frame(maxWidth: 1180).frame(maxWidth: .infinity)
+    }
+
+    private var liveCards: some View {
+        ForEach(store.liveNow, id: \.session.id) { item in
+            LiveNowCard(store: store, live: live, session: item.session, practice: item.practice)
+        }
+    }
+
+    private var noticeCards: some View {
+        ForEach(model.notices) { notice in
+            NoticeCard(notice: notice, busy: model.busyNotice == notice.id,
+                       error: model.noticeError?.id == notice.id ? model.noticeError?.message : nil) { primary in
+                Task {
+                    if let target = await model.respond(notice, primary: primary, store: store) { go(target) }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func reminderAsk(_ next: Practice?) -> some View {
+        if next != nil, askReminders, !reminderAskDismissed {
+            ReminderAskCard { yes in
+                guard yes else { reminderAskDismissed = true; return }
+                Task { await NotificationAsk.ask(); askReminders = await NotificationAsk.undecided() }
+            }
+        }
+    }
+
+    @ViewBuilder private func upNext(_ next: Practice?) -> some View {
+        if let next {
+            UpNextCard(store: store, live: live, practice: next, out: model.absences[next.id] ?? 0,
+                       onOpen: { openPractice = $0 }, onPlan: { builder = BuilderRoute(practiceId: $0.id) })
+        } else if store.data.loadedAt != nil, store.liveNow.isEmpty, !store.data.teams.isEmpty || gettingStartedHidden {
+            nothingScheduled
+        }
+    }
+
+    @ViewBuilder private var pulse: some View {
+        if let team = model.pulseTeam {
+            DevelopmentPulseCard(team: team, result: model.pulse, canManage: model.pulseCanManage,
+                                 isLiveNow: store.liveNow.contains { $0.practice.teamId == team.id },
+                                 onPlan: { builder = BuilderRoute(practiceId: $0) }, onGoals: { teamRoute = TeamRoute(team: team, tab: .goals) })
+        }
+    }
+
+    @ViewBuilder private func upcoming(_ agenda: [Practice]) -> some View {
+        if agenda.count > 1 {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack {
+                    SectionLabel("Upcoming practices")
+                    Spacer()
+                    Button("My schedule") { tab = .schedule }.buttonStyle(.ropSmallGhost)
+                }
+                .padding(.top, 4)
+                VStack(spacing: 8) {
+                    ForEach(agenda.dropFirst()) { p in
+                        NavigationLink(value: p) { PracticeRow(store: store, practice: p, out: model.absences[p.id] ?? 0) }.buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var quickActions: some View {
+        if !store.data.teams.isEmpty {
+            HStack(spacing: 8) {
+                if store.data.teams.contains(where: { store.canPlan(teamId: $0.id) }) {
+                    Button("+ Practice") { builder = BuilderRoute() }.buttonStyle(.ropOutline)
+                        .keyboardShortcut("n", modifiers: .command)
+                }
+                Button("Player Out") { markingOut = true }
+                    .buttonStyle(ROPButtonStyle(kind: .ghost))
+            }
+            .padding(.top, 6)
+        }
+    }
+
+    @ViewBuilder private var loadError: some View {
+        if let error = store.errorMessage, store.data.loadedAt == nil {
+            Card { EmptyState(icon: "wifi.exclamationmark", title: "Can't load", message: error) }
+        }
     }
 
     private func open(_ step: GettingStartedCard.Step) {
@@ -276,11 +362,12 @@ struct HomeView: View {
             Spacer(minLength: 8)
             Button { sendingFeedback = true } label: { HeaderCircle(systemImage: "questionmark") }
                 .accessibilityLabel("Send feedback")
-            Button { showingSettings = true } label: { HeaderCircle(systemImage: "gearshape") }
-                .accessibilityLabel("Settings")
+            if showsSettings { Button { showingSettings = true } label: { HeaderCircle(systemImage: "gearshape") }
+                .accessibilityLabel("Settings") }
         }
         .buttonStyle(.plain)
         .padding(.horizontal, 16).padding(.top, 10).padding(.bottom, 8)
+        .clearOfWindowButtons()
     }
 
     private var nothingScheduled: some View {
@@ -321,12 +408,24 @@ struct DayKey: Identifiable {
 /// The website's Your Teams cards: a quick way into each team.
 private struct YourTeams: View {
     @ObservedObject var store: AppStore
+    /// One under another at full width (iPad's side column).
+    var stacked = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             SectionLabel("Your teams")
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
+            if stacked {
+                VStack(spacing: 8) { cards }
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) { cards }.padding(.horizontal, 16)
+                }
+                .padding(.horizontal, -16)
+            }
+        }
+    }
+
+    private var cards: some View {
                     ForEach(store.homeTeams) { team in
                         NavigationLink(value: team) {
                             VStack(alignment: .leading, spacing: 1) {
@@ -336,16 +435,11 @@ private struct YourTeams: View {
                                     Text(role.uppercased()).font(.barlow(11, .semibold)).tracking(0.4).foregroundStyle(ROP.textMuted)
                                 }
                             }
-                            .frame(minWidth: 118, alignment: .leading)
+                            .frame(minWidth: 118, maxWidth: stacked ? .infinity : nil, alignment: .leading)
                             .teamCard(team)
                         }
                         .buttonStyle(.plain)
                     }
-                }
-                .padding(.horizontal, 16)
-            }
-            .padding(.horizontal, -16)
-        }
     }
 }
 
@@ -596,8 +690,8 @@ private struct UpNextCard: View {
             .contentShape(Rectangle())
             .onTapGesture { onOpen(practice) }
         }
-        .confirmationDialog("This practice isn't until \(practice.date.map { "\(PracticeFormat.day($0, in: tz)) at \(PracticeFormat.time($0, in: tz))" } ?? "later").",
-                            isPresented: $confirmEarly, titleVisibility: .visible) {
+        .ropConfirm("This practice isn't until \(practice.date.map { "\(PracticeFormat.day($0, in: tz)) at \(PracticeFormat.time($0, in: tz))" } ?? "later").",
+                            isPresented: $confirmEarly, ownCancel: true) {
             Button("Start it now") { start() }
             Button("Cancel", role: .cancel) {}
         } message: {

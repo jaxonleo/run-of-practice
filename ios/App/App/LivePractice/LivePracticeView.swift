@@ -9,6 +9,11 @@ struct LivePracticeView: View {
     @ObservedObject var store: LiveStore
     @State private var confirmEnd = false
     @State private var sheet: LiveSheet?
+    @State private var showingBoard = false
+    @AppStorage(BoardPrefs.tvKey) private var boardOnTV = true
+    @AppStorage(BoardPrefs.focusKey) private var boardFocus = true
+    @AppStorage(BoardPrefs.pointsKey) private var boardPoints = true
+    @ObservedObject private var cast = BoardCast.shared
 
     enum LiveSheet: Identifiable {
         case overview, note, attendance, scrimmage
@@ -35,6 +40,8 @@ struct LivePracticeView: View {
                 content
             }
         }
+        .background(BoardCaster(store: store, enabled: boardOnTV).frame(width: 1, height: 1).accessibilityHidden(true))
+        .fullScreenCover(isPresented: $showingBoard) { PlayerBoardView(store: store) }
         .preferredColorScheme(.dark)
         .alert("End practice?", isPresented: $confirmEnd) {
             Button("End Practice", role: .destructive) { store.endPractice() }
@@ -58,16 +65,89 @@ struct LivePracticeView: View {
         }
     }
 
-    private var content: some View {
+    @ViewBuilder private var content: some View {
+        if Pad.isPad {
+            GeometryReader { geo in
+                if geo.size.width >= 1000 { wideLayout(geo.size.width) }
+                else if geo.size.width >= 700 { tallLayout }
+                else { phoneLayout }
+            }
+        } else { phoneLayout }
+    }
+
+    // MARK: iPad
+
+    /// Landscape: the plan, the clock and its controls, and who's where, all
+    /// on screen at once.
+    private func wideLayout(_ width: CGFloat) -> some View {
         VStack(spacing: 0) {
             header
-            actionBar
+            HStack(spacing: 0) {
+                VStack(alignment: .leading, spacing: 0) {
+                    sectionTitle("Run of practice").padding(.leading, 20).padding(.top, 10)
+                    OverviewList(store: store).padding(.trailing, 14)
+                }
+                .frame(width: min(320, width * 0.25))
+                divider
+                VStack(spacing: 0) {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 20) {
+                            nowPlaying
+                            clock
+                            detailsText
+                        }
+                        .padding(20)
+                    }
+                    controls
+                }
+                .frame(maxWidth: .infinity)
+                divider
+                VStack(spacing: 0) {
+                    actionBar(showsPlan: false).padding(.top, 10)
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 20) {
+                            if store.isBlock { stationList } else { detailsPeople }
+                        }
+                        .padding(20)
+                    }
+                }
+                .frame(width: width * 0.36)
+            }
+        }
+    }
+
+    /// Portrait: the clock across the top, then stations two across.
+    private var tallLayout: some View {
+        VStack(spacing: 0) {
+            header
+            actionBar(showsPlan: true)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    nowPlaying
+                    clock
+                    if store.isBlock { stationList } else { detailsPeople; detailsText }
+                    upNext
+                }
+                .padding(24)
+            }
+            controls
+        }
+    }
+
+    private var divider: some View { Rectangle().fill(.white.opacity(0.1)).frame(width: 1) }
+
+    private var phoneLayout: some View {
+        VStack(spacing: 0) {
+            header
+            actionBar(showsPlan: true)
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     nowPlaying
                     clock
                     if store.isBlock { stationList }
-                    details
+                    detailsNow
+                    detailsText
+                    detailsGroups
                     upNext
                 }
                 .padding(.horizontal, 20)
@@ -80,6 +160,7 @@ struct LivePracticeView: View {
     // MARK: Header
 
     @AppStorage(CuePrefs.onKey) private var audioOn = true
+    @Environment(\.horizontalSizeClass) private var sizeClass
 
     private var header: some View {
         HStack(spacing: 10) {
@@ -100,6 +181,9 @@ struct LivePracticeView: View {
             .tint(.white)
             .accessibilityLabel("Sounds and voice")
             .accessibilityValue(audioOn ? "On" : "Off")
+            // On iPhone it's only about a TV, so it waits for one; still there
+            // when switched off, to switch it back on.
+            if Pad.isPad || cast.onTV || !boardOnTV { boardButton }
             Spacer()
             Circle()
                 .fill(store.syncHealthy ? Palette.accent : Palette.caution)
@@ -109,13 +193,41 @@ struct LivePracticeView: View {
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 10)
+        .clearOfWindowButtons()
+    }
+
+    /// The player board on this iPad, and what a TV shows.
+    private var boardButton: some View {
+        Menu {
+            if Pad.isPad {
+                Button { showingBoard = true } label: { Label("Open player board", systemImage: "rectangle.inset.filled.and.person.filled") }
+            }
+            Section("On a TV (AirPlay or cable)") {
+                Toggle("Show the player board", isOn: $boardOnTV)
+            }
+            Section("Players can see") {
+                Toggle("Coaching focus", isOn: $boardPoints)
+                if Pad.isPad { Toggle("Their own focus, after tapping their name", isOn: $boardFocus) }
+            }
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: cast.onTV ? "tv.fill" : "tv").font(.system(size: 15, weight: .bold)).frame(height: 22)
+                if Pad.isPad && sizeClass == .regular { Text("Player board").font(.system(size: 15, weight: .semibold)) }
+            }
+            .frame(minWidth: 22)
+        }
+        .menuActionDismissBehavior(.automatic)
+        .buttonStyle(.bordered)
+        .tint(cast.onTV ? Palette.accent : .white)
+        .accessibilityLabel("Player board")
+        .accessibilityValue(cast.onTV ? "On the TV" : "")
     }
 
     // MARK: Actions
 
-    private var actionBar: some View {
+    private func actionBar(showsPlan: Bool) -> some View {
         HStack(spacing: 8) {
-            actionButton("Plan", "list.bullet") { sheet = .overview }
+            if showsPlan { actionButton("Plan", "list.bullet") { sheet = .overview } }
             actionButton("Note", "square.and.pencil") { sheet = .note }
             actionButton(store.presentCount.map { "\($0)/\(store.rosterCount)" } ?? "Attendance", "person.2") { sheet = .attendance }
                 .accessibilityLabel("Attendance")
@@ -214,6 +326,7 @@ struct LivePracticeView: View {
                     }
                     .foregroundColor(.white)
                     .accessibilityLabel(store.isPaused ? "Resume" : "Pause")
+                    .keyboardShortcut(.space, modifiers: [])
                 }
             }
             ProgressView(value: store.progress)
@@ -257,13 +370,20 @@ struct LivePracticeView: View {
                 presentBadge
             }
             unplacedNote
+            LazyVGrid(columns: stationColumns, alignment: .leading, spacing: 10) {
             ForEach(Array(store.stations.enumerated()), id: \.element.id) { i, station in
                 StationCard(number: i + 1, station: station, store: store,
                             players: store.playersAt(station: i),
                             focus: store.focus(for: station.id),
                             record: store.benchmark(for: station.id).map { b in { sheet = .benchmark(b) } })
             }
+            }
         }
+    }
+
+    /// One across on iPhone and in the landscape column, two in portrait iPad.
+    private var stationColumns: [GridItem] {
+        Pad.isPad ? [GridItem(.adaptive(minimum: 320), spacing: 10, alignment: .top)] : [GridItem(.flexible())]
     }
 
     @ViewBuilder private var presentBadge: some View {
@@ -277,26 +397,14 @@ struct LivePracticeView: View {
 
     // MARK: Details
 
-    @ViewBuilder private var details: some View {
+    /// Recording, lineups, groups and focus notes.
+    @ViewBuilder private var detailsPeople: some View {
+        detailsNow
+        detailsGroups
+    }
+
+    @ViewBuilder private var detailsGroups: some View {
         if let cur = store.current, !store.isBlock {
-            if let b = store.benchmark(for: cur.id) {
-                recordButton(b.title ?? "benchmark") { sheet = .benchmark(b) }
-            }
-            if let board = store.scrimmageBoard, !board.rounds.isEmpty {
-                ScrimmageNowSection(store: store, board: board) { sheet = .scrimmage }
-            }
-            if let d = cur.description, !d.isEmpty {
-                textBlock("Description", d)
-            }
-            if let c = cur.coachingPoints, !c.isEmpty {
-                textBlock("Coaching focus", c)
-            }
-            if !cur.checklistItems.isEmpty {
-                textBlock("Checklist", cur.checklistItems.map { "•  " + $0 }.joined(separator: "\n"))
-            }
-            if !cur.equipmentNames.isEmpty {
-                textBlock("Equipment", cur.equipmentNames.joined(separator: ", "))
-            }
             let groups = store.drillGroups
             if !groups.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
@@ -322,6 +430,34 @@ struct LivePracticeView: View {
                 }
             }
             FocusList(notes: store.focus(for: cur.id), store: store)
+        }
+    }
+
+    @ViewBuilder private var detailsNow: some View {
+        if let cur = store.current, !store.isBlock {
+            if let b = store.benchmark(for: cur.id) {
+                recordButton(b.title ?? "benchmark") { sheet = .benchmark(b) }
+            }
+            if let board = store.scrimmageBoard, !board.rounds.isEmpty {
+                ScrimmageNowSection(store: store, board: board) { sheet = .scrimmage }
+            }
+        }
+    }
+
+    @ViewBuilder private var detailsText: some View {
+        if let cur = store.current, !store.isBlock {
+            if let d = cur.description, !d.isEmpty {
+                textBlock("Description", d)
+            }
+            if let c = cur.coachingPoints, !c.isEmpty {
+                textBlock("Coaching focus", c)
+            }
+            if !cur.checklistItems.isEmpty {
+                textBlock("Checklist", cur.checklistItems.map { "•  " + $0 }.joined(separator: "\n"))
+            }
+            if !cur.equipmentNames.isEmpty {
+                textBlock("Equipment", cur.equipmentNames.joined(separator: ", "))
+            }
         }
     }
 
@@ -393,6 +529,7 @@ struct LivePracticeView: View {
             .buttonStyle(.bordered).tint(.white)
             .disabled(!store.isController || !store.canGoBack || store.sending)
             .accessibilityLabel("Back")
+            .keyboardShortcut(.leftArrow, modifiers: [])
 
             Button {
                 if store.isFinalStep { confirmEnd = true } else { store.next() }
@@ -404,6 +541,7 @@ struct LivePracticeView: View {
             .buttonStyle(.borderedProminent)
             .tint(store.isFinalStep ? Palette.danger : Palette.field)
             .disabled(!store.isController || store.sending)
+            .keyboardShortcut(.rightArrow, modifiers: [])
         }
         .padding(.horizontal, 20)
         .padding(.top, 12)

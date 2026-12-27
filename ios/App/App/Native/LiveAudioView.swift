@@ -13,7 +13,7 @@ struct LiveAudioView: View {
             ROPSection {
                 Toggle("Sounds and voice", isOn: $on)
                     .onChange(of: on) { CuePrefs.applyToLockedPhone() }
-            } footer: { Text("Your phone still vibrates when this is off.") }
+            } footer: { if !Pad.isPad { Text("Your phone still vibrates when this is off.") } }
             ROPSection("Time's up sound") {
                 ForEach(CueSound.allCases, id: \.self) { s in
                     row(s.label, selected: s == sound) {

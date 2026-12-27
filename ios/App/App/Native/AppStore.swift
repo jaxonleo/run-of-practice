@@ -174,6 +174,8 @@ final class AppStore: ObservableObject {
 
     func stopSync() { sync?.stop() }
 
+    private var retries = 0
+
     func refresh() async {
         // A change that lands mid-load gets one more pass afterwards, so it
         // isn't lost to the in-flight request.
@@ -187,6 +189,19 @@ final class AppStore: ObservableObject {
         // view's .task can be cancelled mid-load (the view went away, the
         // gesture ended), and that must not abort the load or read as offline.
         await Task { await load() }.value
+    }
+
+    /// After a failed load: three tries, further and further apart, so the
+    /// offline note goes away by itself once the connection is back.
+    private func retryLater() {
+        let waits: [Double] = [3, 10, 30]
+        guard retries < waits.count else { return }
+        let wait = waits[retries]
+        retries += 1
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(wait))
+            await self?.refresh()
+        }
     }
 
     private func load() async {
@@ -252,6 +267,7 @@ final class AppStore: ObservableObject {
             next.loadedAt = Date()
             data = next
             offline = false
+            retries = 0
             Self.writeCache(next, userId: userId)
         } catch {
             #if DEBUG
@@ -259,7 +275,10 @@ final class AppStore: ObservableObject {
             #endif
             // A cancelled request isn't a lost connection.
             if error is CancellationError || (error as? URLError)?.code == .cancelled { return }
-            offline = true
+            // The server turning one request away isn't a lost connection
+            // either, unless it happens again on the retry.
+            if error is URLError || retries > 0 || data.loadedAt == nil { offline = true }
+            retryLater()
             if data.loadedAt == nil { errorMessage = "Couldn't load your teams. Check your connection and pull to refresh." }
         }
     }

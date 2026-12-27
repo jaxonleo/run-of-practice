@@ -77,27 +77,69 @@ struct MainTabs: View {
     @State private var keyboardUp = false
     @State private var resets: [AppTab: Int] = [:]
 
-    private func stack<Content: View>(_ t: AppTab, @ViewBuilder _ content: () -> Content) -> some View {
-        NavigationStack(root: content)
+    @State private var showingSettings = false
+    @State private var width: CGFloat = 0
+    @State private var darkStatus = false
+
+    private func stack<Content: View>(_ t: AppTab, split: Bool = false, @ViewBuilder _ content: () -> Content, @ViewBuilder start: () -> some View = { EmptyView() }) -> some View {
+        TabStack(split: split, content: content, start: start)
             .id(resets[t, default: 0])
             .toolbar(.hidden, for: .tabBar)
             .tag(t)
     }
 
     var body: some View {
+        let sidebar = SidebarStyle(width: width)
+        HStack(spacing: 0) {
+        if sidebar != .hidden {
+            ROPSidebar(store: store, live: live, tab: $tab, style: sidebar, onReselect: { resets[$0, default: 0] += 1 },
+                       onSettings: { showingSettings = true })
+        }
         VStack(spacing: 0) {
             // TabView keeps each tab's place; its own bar is hidden for ours.
             TabView(selection: $tab) {
-                stack(.home) { HomeView(store: store, auth: auth, live: live, tab: $tab) }
-                stack(.schedule) { ScheduleView(store: store, live: live) }
-                stack(.teams) { TeamsView(store: store, live: live) }
-                stack(.library) { LibraryView(store: store) }
+                stack(.home) { HomeView(store: store, auth: auth, live: live, tab: $tab, showsSettings: sidebar == .hidden) }
+                stack(.schedule, split: true) { ScheduleView(store: store, live: live) } start: {
+                    if let p = store.liveNow.first?.practice ?? store.upcomingNotLive.first {
+                        PracticeDetailView(store: store, live: live, practice: p).id(p.id)
+                    } else { EmptyState(icon: "calendar", title: "Pick a practice to see its plan") }
+                }
+                stack(.teams, split: true) { TeamsView(store: store, live: live) } start: {
+                    if let t = store.data.teams.first { TeamDetailView(store: store, live: live, team: t).id(t.id) }
+                    else { EmptyState(icon: "person.2", title: "Your teams show up here") }
+                }
+                stack(.library, split: true) { LibraryView(store: store) } start: {
+                    EmptyState(icon: "books.vertical", title: "Pick something from your Library")
+                }
             }
-            if !keyboardUp {
+            if sidebar == .hidden && !keyboardUp {
                 ROPTabBar(tab: $tab) { resets[$0, default: 0] += 1 }
             }
         }
+        }
         .background(ROP.canvas)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        // The status bar's text runs past the sidebar: one dark strip under all of it.
+        .overlay(alignment: .top) {
+            if sidebar != .hidden {
+                GeometryReader { g in
+                    ROPSidebar.color.frame(height: g.safeAreaInsets.top).ignoresSafeArea(edges: .top)
+                }
+                .allowsHitTesting(false)
+            }
+        }
+        .onChange(of: sidebar, initial: true) { _, now in
+            let dark = now != .hidden
+            if dark != darkStatus { darkStatus = dark; RootHostingController.requestLight(dark) }
+        }
+        .onDisappear { if darkStatus { darkStatus = false; RootHostingController.requestLight(false) } }
+        .sheet(isPresented: $showingSettings) {
+            NavigationStack {
+                SettingsView(store: store, auth: auth)
+                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showingSettings = false } } }
+            }
+            .tint(ROP.field)
+        }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardUp = true }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardUp = false }
         .tint(ROP.field)

@@ -312,7 +312,7 @@ struct ExploreDrillDetail: View {
         .background(ROP.canvas)
         .navigationBarTitleDisplayMode(.inline)
         .task { if source == nil { source = await store.sourceAssets(for: drill) } }
-        .confirmationDialog("This drill needs equipment you don't have", isPresented: $askEquipment, titleVisibility: .visible) {
+        .ropConfirm("This drill needs equipment you don't have", isPresented: $askEquipment) {
             Button("Add with equipment") { copy(addEquipment: true) }
             Button("Add anyway") { copy(addEquipment: false) }
         } message: {

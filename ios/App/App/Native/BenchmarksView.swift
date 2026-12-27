@@ -130,7 +130,7 @@ struct BenchmarksView: View {
                     }
                 }
                 ForEach(shown) { b in
-                    NavigationLink(value: BenchmarkRoute(id: b.id)) { row(b) }.buttonStyle(.plain)
+                    NavigationLink(value: BenchmarkRoute(id: b.id)) { row(b) }.buttonStyle(.plain).openRow(.benchmark, b.id)
                 }
             }
             .padding(16)

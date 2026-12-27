@@ -34,6 +34,7 @@ struct TeamsView: View {
                         .teamCard(team)
                     }
                     .buttonStyle(.plain)
+                    .openRow(.team, team.id)
                 }
             }
             .padding(16)
@@ -103,6 +104,8 @@ struct TeamDetailView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(ROP.canvas)
+        .practiceDestination(store: store, live: live)
+        .openDetail(.team, initial.id)
         .navigationTitle(team.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(color, for: .navigationBar)
@@ -127,8 +130,8 @@ struct TeamDetailView: View {
         .sheet(item: $editingPlayer) { PlayerEditor(store: store, team: team, player: $0.player) }
         .sheet(item: $coachEditor) { CoachEditor(store: store, mode: $0) { Task { await reloadInvites() } } }
         .sheet(item: $permissionsFor) { PermissionsSheet(store: store, team: team, staffId: $0.id) }
-        .confirmationDialog("Remove \(removeCoach?.name ?? "coach")?", isPresented: Binding(get: { removeCoach != nil }, set: { if !$0 { removeCoach = nil } }),
-                            titleVisibility: .visible, presenting: removeCoach) { c in
+        .ropConfirm("Remove \(removeCoach?.name ?? "coach")?", isPresented: Binding(get: { removeCoach != nil }, set: { if !$0 { removeCoach = nil } }),
+                            presenting: removeCoach) { c in
             Button("Remove", role: .destructive) { run { try await store.archiveStaff(c.id) } }
         } message: { c in Text("This removes \(c.name.isEmpty ? "this coach" : c.name) from \(team.name).") }
         .alert("Couldn't do that", isPresented: Binding(get: { actionError != nil }, set: { if !$0 { actionError = nil } })) {

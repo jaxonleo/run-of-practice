@@ -1,7 +1,6 @@
 import SwiftUI
 
-// Settings: account, my teams, reminders and sign out. Account deletion
-// arrives with the App Store requirements.
+// Settings: account (name, deactivate, delete), my teams, reminders, sign out.
 struct SettingsView: View {
     @ObservedObject var store: AppStore
     @ObservedObject var auth: AuthModel
@@ -53,16 +52,16 @@ struct SettingsView: View {
             }
             ROPSection {
                 Button("Sign Out", role: .destructive) { confirmSignOut = true }
+                    .confirmationDialog("Sign out of Run of Practice?", isPresented: $confirmSignOut, titleVisibility: .visible) {
+                        Button("Sign Out", role: .destructive) {
+                            AppStore.clearCache(userId: store.userId)
+                            Task { await store.unregisterDevice(); await auth.signOut() }
+                        }
+                    }
             }
         }
         .ropForm()
         .navigationTitle("Settings")
-        .confirmationDialog("Sign out of Run of Practice?", isPresented: $confirmSignOut, titleVisibility: .visible) {
-            Button("Sign Out", role: .destructive) {
-                AppStore.clearCache(userId: store.userId)
-                Task { await store.unregisterDevice(); await auth.signOut() }
-            }
-        }
     }
 
     private var signedInEmail: String? {

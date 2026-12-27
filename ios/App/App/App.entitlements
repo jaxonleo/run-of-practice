@@ -6,7 +6,6 @@
 	<string>development</string>
 	<key>com.apple.developer.associated-domains</key>
 	<array>
-		<string>applinks:staging.runofpractice.com?mode=developer</string>
 		<string>applinks:www.runofpractice.com</string>
 		<string>applinks:runofpractice.com</string>
 	</array>

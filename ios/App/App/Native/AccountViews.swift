@@ -66,8 +66,20 @@ struct AccountView: View {
             if let message { ROPSection { Text(message).foregroundStyle(failed ? ROP.danger : ROP.field) } }
             ROPSection {
                 Button("Deactivate account") { confirmDeactivate = true }.foregroundStyle(ROP.danger)
+                    .confirmationDialog("Deactivate your account?", isPresented: $confirmDeactivate, titleVisibility: .visible) {
+                        Button("Deactivate", role: .destructive) { deactivate() }
+                    } message: {
+                        Text("You'll be signed out and hidden from rosters. To pick up where you left off, sign in and reactivate your account.")
+                    }
             } footer: {
                 Text("Signs you out and hides you from rosters. Your teams, practices and data stay as they are.")
+            }
+            ROPSection {
+                NavigationLink { DeleteAccountView(store: store, auth: auth) } label: {
+                    Text("Delete account").foregroundStyle(ROP.danger)
+                }
+            } footer: {
+                Text("Permanently deletes your account and what's in it.")
             }
         }
         .ropForm()
@@ -81,11 +93,6 @@ struct AccountView: View {
         .onAppear {
             first = store.data.profile?.firstName ?? ""
             last = store.data.profile?.lastName ?? ""
-        }
-        .confirmationDialog("Deactivate your account?", isPresented: $confirmDeactivate, titleVisibility: .visible) {
-            Button("Deactivate", role: .destructive) { deactivate() }
-        } message: {
-            Text("You'll be signed out and hidden from rosters. To pick up where you left off, sign in and reactivate your account.")
         }
     }
 
@@ -162,8 +169,8 @@ struct TeamAssignmentsView: View {
         }
         .ropForm()
         .ropInlineTitle("My teams")
-        .confirmationDialog("Leave \(leaving?.name ?? "this team")?", isPresented: Binding(get: { leaving != nil }, set: { if !$0 { leaving = nil } }),
-                            titleVisibility: .visible, presenting: leaving) { team in
+        .ropConfirm("Leave \(leaving?.name ?? "this team")?", isPresented: Binding(get: { leaving != nil }, set: { if !$0 { leaving = nil } }),
+                            presenting: leaving) { team in
             Button("Leave team", role: .destructive) { leave(team) }
         } message: { _ in
             Text("You'll lose access to its roster and practices. The head coach can invite you back.")

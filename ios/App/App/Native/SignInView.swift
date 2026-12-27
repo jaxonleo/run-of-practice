@@ -66,7 +66,7 @@ struct SignInView: View {
             } else {
                 Text("Enter your code").font(.condensed(26, .black)).foregroundStyle(ROP.ink)
                 (Text("We emailed ") + Text(trimmedEmail).bold() + Text(". Tap ") + Text("Sign in to Run of Practice").bold()
-                    + Text(" in that email on this iPhone, or enter the code from it here."))
+                    + Text(" in that email on this \(Pad.deviceName), or enter the code from it here."))
                     .font(.barlow(15)).foregroundStyle(ROP.textMuted)
                 TextField("Code", text: $code)
                     .textFieldStyle(ROPTextFieldStyle())
@@ -94,8 +94,8 @@ struct SignInView: View {
         }
         .padding(.horizontal, 20)
         .padding(.top, 28)
-        .padding(.bottom, 20)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.bottom, Pad.isPad ? 36 : 20)
+        .readableWidth(480)
         .background(
             UnevenRoundedRectangle(topLeadingRadius: 24, topTrailingRadius: 24)
                 .fill(ROP.surface)

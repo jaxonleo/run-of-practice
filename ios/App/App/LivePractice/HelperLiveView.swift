@@ -283,6 +283,7 @@ struct HelperLiveView: View {
                 }
             }
             .padding(16)
+            .readableWidth()
         }
     }
 

@@ -290,6 +290,7 @@ struct GoalsView: View {
                 }
             }
             .padding(16)
+            .readableWidth()
         }
         .background(ROP.canvas)
         .task { await model.load(store); await model.loadHistory(store) }
@@ -844,6 +845,7 @@ struct SessionHistoryDetailView: View {
                 }
             }
             .padding(16)
+            .readableWidth()
         }
         .background(ROP.canvas)
         .navigationTitle("Practice")

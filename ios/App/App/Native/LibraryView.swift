@@ -200,9 +200,9 @@ struct LibraryView: View {
         }
         .navigationDestination(for: Drill.self) { DrillDetailView(drill: $0, store: store, benchmarks: benchmarks) }
         .navigationDestination(for: TemplateRoute.self) { r in
-            TemplateDetailView(store: store, templateId: r.id) { Task { await templates.load(store) } }
+            TemplateDetailView(store: store, templateId: r.id) { Task { await templates.load(store) } }.openDetail(.template, r.id)
         }
-        .navigationDestination(for: BenchmarkRoute.self) { BenchmarkDetailView(store: store, model: benchmarks, benchmarkId: $0.id) }
+        .navigationDestination(for: BenchmarkRoute.self) { BenchmarkDetailView(store: store, model: benchmarks, benchmarkId: $0.id).openDetail(.benchmark, $0.id) }
         .sheet(isPresented: $addingDrill) { DrillEditor(store: store, drill: nil, sport: sports.first) }
         .sheet(isPresented: $reordering) {
             ReorderDrillsSheet(store: store, groups: Dictionary(grouping: lib.drills, by: \.sport)
@@ -408,6 +408,7 @@ struct LibraryView: View {
                             uses: sort == .frequency ? (lib.usage[d.id] ?? 0) : nil)
         }
         .buttonStyle(.plain)
+        .openRow(.drill, d.id)
         // NavigationLink keeps its label while the value is unchanged, so a
         // row would keep another sort's details: a fresh row per sort.
         .id("\(sortRaw)|\(d.id)")
@@ -782,8 +783,10 @@ struct DrillDetailView: View {
                 }
             }
             .padding(16)
+            .readableWidth()
         }
         .background(ROP.canvas)
+        .openDetail(.drill, initial.id)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {

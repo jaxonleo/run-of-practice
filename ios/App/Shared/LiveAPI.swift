@@ -47,6 +47,15 @@ final class LiveAPI {
         _ = try await sendRaw(request)
     }
 
+    /// An edge function whose answer isn't needed. Slower than a database
+    /// call (it can wait on other services), so it gets a minute.
+    func function(_ name: String, _ body: [String: Any]) async throws {
+        var request = URLRequest(url: baseURL.appendingPathComponent("functions/v1/\(name)"))
+        request.httpMethod = "POST"
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        _ = try await sendRaw(request, timeout: 60)
+    }
+
     // POST one row or several, returning what was inserted.
     func insert<T: Decodable>(_ table: String, _ rows: Any, select: String = "*") async throws -> T {
         var components = URLComponents(url: baseURL.appendingPathComponent("rest/v1/\(table)"), resolvingAgainstBaseURL: false)!
@@ -103,9 +112,9 @@ final class LiveAPI {
         try Self.decoder.decode(T.self, from: try await sendRaw(base))
     }
 
-    private func sendRaw(_ base: URLRequest) async throws -> Data {
+    private func sendRaw(_ base: URLRequest, timeout: TimeInterval = 10) async throws -> Data {
         var request = base
-        request.timeoutInterval = 10
+        request.timeoutInterval = timeout
         request.setValue(anonKey, forHTTPHeaderField: "apikey")
         request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -113,7 +122,7 @@ final class LiveAPI {
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status) else {
             let body = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
-            throw Failure(message: (body?["message"] as? String) ?? "Request failed (\(status))")
+            throw Failure(message: (body?["message"] as? String) ?? (body?["error"] as? String) ?? "Request failed (\(status))")
         }
         return data
     }

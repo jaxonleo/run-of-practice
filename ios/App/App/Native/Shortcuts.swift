@@ -5,7 +5,7 @@ import Foundation
 // schedule without opening the app; "Start practice" opens Practice Setup for
 // today's practice (the same route a tapped reminder takes); the live
 // controls (next activity, pause or resume, add a minute) act on the
-// practice running on this phone through the same live_session_command path
+// practice running on this device through the same live_session_command path
 // as the buttons, so the server's controller rules still apply.
 
 private enum ShortcutSchedule {
@@ -65,7 +65,7 @@ struct StartPracticeIntent: AppIntent {
         guard let (userId, s) = AppStore.cachedSnapshot() else {
             return .result(dialog: "Sign in to Run of Practice first.")
         }
-        // A practice already running on this phone: just bring it up.
+        // A practice already running on this device: just bring it up.
         if let live = LiveStore.current {
             PushRouter.shared.pending = .live(live.practiceId)
             return .result(dialog: "Opening your practice.")
@@ -87,14 +87,14 @@ struct StartPracticeIntent: AppIntent {
 @MainActor
 private func withLivePractice(_ act: (LiveStore) -> String) -> String {
     guard let live = LiveStore.current, live.session != nil else {
-        return "No practice is running on this phone."
+        return "No practice is running on this device."
     }
     return act(live)
 }
 
 struct NextActivityIntent: AppIntent {
     static let title: LocalizedStringResource = "Next Activity"
-    static let description = IntentDescription("Moves the practice running on this phone to the next activity.")
+    static let description = IntentDescription("Moves the practice running on this device to the next activity.")
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
@@ -105,7 +105,7 @@ struct NextActivityIntent: AppIntent {
 
 struct PausePracticeIntent: AppIntent {
     static let title: LocalizedStringResource = "Pause or Resume Practice"
-    static let description = IntentDescription("Pauses the practice running on this phone, or resumes it if it's paused.")
+    static let description = IntentDescription("Pauses the practice running on this device, or resumes it if it's paused.")
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
@@ -120,7 +120,7 @@ struct PausePracticeIntent: AppIntent {
 
 struct AddMinuteIntent: AppIntent {
     static let title: LocalizedStringResource = "Add a Minute"
-    static let description = IntentDescription("Adds a minute to the current activity of the practice running on this phone.")
+    static let description = IntentDescription("Adds a minute to the current activity of the practice running on this device.")
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {

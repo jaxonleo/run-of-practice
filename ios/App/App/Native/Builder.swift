@@ -665,6 +665,9 @@ struct BuilderView: View {
     @State private var confirmDiscard = false
     @State private var confirmDelete = false
     @State private var editMode: EditMode = .inactive
+    @State private var width: CGFloat = 0
+    /// iPad with room for the plan and the editor side by side.
+    private var wide: Bool { Pad.isPad && width >= 860 }
 
     @State private var namingTemplate = false
     @State private var templateName = ""
@@ -682,6 +685,43 @@ struct BuilderView: View {
     private var tz: TimeZone { team?.timeZone ?? .current }
 
     var body: some View {
+        HStack(spacing: 0) {
+            planColumn.frame(maxWidth: wide ? width * 0.52 : .infinity)
+            if wide {
+                Rectangle().fill(ROP.border).frame(width: 1).ignoresSafeArea()
+                sidePanel.frame(maxWidth: .infinity)
+            }
+        }
+        .background(ROP.canvas.ignoresSafeArea())
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .interactiveDismissDisabled(model.hasChanges)
+        .task { await model.load(store) }
+        .onChange(of: model.teamId) { old, _ in if model.isNew { model.teamChanged(from: old, store: store) } }
+        // Swiped out of the plan: nothing left to edit.
+        .onChange(of: model.activities.map(\.id)) { _, ids in
+            if wide, let e = editing, !ids.contains(e.id) { editing = nil }
+        }
+    }
+
+    /// iPad: the activity being edited, saved into the plan as it changes;
+    /// otherwise the coach's drills, ready to tap in.
+    @ViewBuilder private var sidePanel: some View {
+        if let a = editing {
+            ActivityEditor(store: store, model: model, activity: a, sport: team?.sport, staff: store.staff(of: model.teamId),
+                           onClose: { editing = nil }) { apply($0) }
+                .id(a.id)
+        } else {
+            DrillChooser(store: store, sport: team?.sport, onPick: { model.add(.from($0)) }, inPanel: true)
+        }
+    }
+
+    /// Opens the editor. Beside the plan, a new activity joins the plan right away.
+    private func edit(_ a: BuilderActivity) {
+        if wide, !model.activities.contains(where: { $0.id == a.id }) { model.add(a) }
+        editing = a
+    }
+
+    private var planColumn: some View {
         NavigationStack {
             List {
                 detailsSection
@@ -730,7 +770,7 @@ struct BuilderView: View {
                     }
                 }
             }
-            .sheet(item: $editing) { a in
+            .sheet(item: Binding(get: { wide ? nil : editing }, set: { if !wide { editing = $0 } })) { a in
                 ActivityEditor(store: store, model: model, activity: a, sport: team?.sport, staff: store.staff(of: model.teamId)) { apply($0) }
             }
             .sheet(isPresented: $addingLocation) {
@@ -761,9 +801,6 @@ struct BuilderView: View {
                 Button("Cancel", role: .cancel) {}
             } message: { Text("It's removed from the schedule for everyone on the team.") }
         }
-        .interactiveDismissDisabled(model.hasChanges)
-        .task { await model.load(store) }
-        .onChange(of: model.teamId) { old, _ in if model.isNew { model.teamChanged(from: old, store: store) } }
     }
 
     // MARK: Sections
@@ -803,8 +840,14 @@ struct BuilderView: View {
                     .font(.barlow(15)).foregroundStyle(ROP.textMuted)
             }
             ForEach(Array(model.activities.enumerated()), id: \.element.id) { i, a in
-                Button { editing = a } label: { ActivityRow(number: i + 1, activity: a, startsAt: startTime(of: i), tz: tz) }
-                    .buttonStyle(.plain)
+                Button { edit(a) } label: {
+                    ActivityRow(number: i + 1, activity: a, startsAt: startTime(of: i), tz: tz)
+                        .overlay(alignment: .leading) {
+                            if wide && editing?.id == a.id { Capsule().fill(ROP.field).frame(width: 4).offset(x: -12) }
+                        }
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(wide && editing?.id == a.id ? .isSelected : [])
             }
             .onMove { model.activities.move(fromOffsets: $0, toOffset: $1) }
             .onDelete { model.activities.remove(atOffsets: $0) }
@@ -827,12 +870,12 @@ struct BuilderView: View {
 
     private var addSection: some View {
         ROPSection("Add") {
-            Button { sheet = .drill } label: { Label("Drill from My Drills", systemImage: "figure.run") }
+            Button { if wide { editing = nil } else { sheet = .drill } } label: { Label("Drill from My Drills", systemImage: "figure.run") }
             Button { sheet = .template } label: { Label("From a template", systemImage: "doc.on.doc") }
-            Button { editing = BuilderActivity() } label: { Label("Custom activity", systemImage: "square.and.pencil") }
+            Button { edit(BuilderActivity()) } label: { Label("Custom activity", systemImage: "square.and.pencil") }
             Button {
-                editing = BuilderActivity(type: "station_block", name: "Stations",
-                                          stations: [BuilderStation(name: "Station 1"), BuilderStation(name: "Station 2")])
+                edit(BuilderActivity(type: "station_block", name: "Stations",
+                                     stations: [BuilderStation(name: "Station 1"), BuilderStation(name: "Station 2")]))
             } label: { Label("Station block", systemImage: "square.grid.2x2") }
             Menu {
                 ForEach(BuilderComponent.checklists, id: \.name) { c in
@@ -954,6 +997,8 @@ struct ActivityEditor: View {
     @State var activity: BuilderActivity
     let sport: String?
     var staff: [StaffMember] = []
+    /// Set when shown beside the plan on iPad: every change goes straight in.
+    var onClose: (() -> Void)?
     var onSave: (BuilderActivity) -> Void
     @Environment(\.dismiss) private var dismiss
 
@@ -1051,11 +1096,14 @@ struct ActivityEditor: View {
             .navigationTitle(activity.isBlock ? "Station block" : activity.label)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                if onClose == nil { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { onSave(activity); dismiss() }.fontWeight(.bold)
+                    Button("Done") { onSave(activity); if let onClose { onClose() } else { dismiss() } }.fontWeight(.bold)
                         .disabled(activity.isBlock && activity.stations.isEmpty)
                 }
+            }
+            .onChange(of: activity) { _, now in
+                if onClose != nil, !(now.isBlock && now.stations.isEmpty) { onSave(now) }
             }
         }
     }

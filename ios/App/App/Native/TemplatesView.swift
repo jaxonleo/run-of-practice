@@ -65,6 +65,7 @@ struct TemplatesView: View {
                 }
                 ForEach(shown) { t in
                     NavigationLink(value: TemplateRoute(id: t.id)) { TemplateRow(template: t, lib: store.data.library) }
+                        .openRow(.template, t.id)
                         .buttonStyle(.plain)
                 }
             }
@@ -192,7 +193,7 @@ struct TemplateDetailView: View {
             Button("Save") { rename() }
             Button("Cancel", role: .cancel) {}
         }
-        .confirmationDialog("Delete \(template?.name ?? "this template")?", isPresented: $confirmArchive, titleVisibility: .visible) {
+        .ropConfirm("Delete \(template?.name ?? "this template")?", isPresented: $confirmArchive) {
             Button("Delete template", role: .destructive) { archive() }
         }
         .sheet(isPresented: $adding) {
@@ -336,6 +337,9 @@ struct DrillChooser: View {
     @ObservedObject var store: AppStore
     let sport: String?
     let onPick: (Drill) -> Void
+    /// Beside the plan on iPad: stays open so several drills can go in.
+    var inPanel = false
+    @State private var added = 0
     @State private var query = ""
     @Environment(\.dismiss) private var dismiss
 
@@ -352,7 +356,7 @@ struct DrillChooser: View {
     var body: some View {
         NavigationStack {
             List(drills) { d in
-                Button { onPick(d); dismiss() } label: {
+                Button { onPick(d); if inPanel { added += 1 } else { dismiss() } } label: {
                     HStack {
                         VStack(alignment: .leading) {
                             Text(d.name).font(.barlow(16, .semibold)).foregroundStyle(ROP.ink)
@@ -360,15 +364,19 @@ struct DrillChooser: View {
                         }
                         Spacer()
                         if let m = d.durationMinutes { Text("\(m) min").font(.mono(13)).foregroundStyle(ROP.field) }
+                        if inPanel { Image(systemName: "plus.circle.fill").font(.system(size: 20)).foregroundStyle(ROP.field) }
                     }
+                    .contentShape(Rectangle())
                 }
                 .ropRow()
+                .accessibilityHint("Adds this drill to the plan")
             }
             .ropForm()
+            .sensoryFeedback(.success, trigger: added)
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search my drills")
             .navigationTitle("Add a drill")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+            .toolbar { if !inPanel { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } } }
         }
     }
 }

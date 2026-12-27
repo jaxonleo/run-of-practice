@@ -53,14 +53,10 @@ final class PushRouter: NSObject, ObservableObject, UNUserNotificationCenterDele
 }
 
 extension AppStore {
-    /// Ask once for permission, then for an APNs token; the token is sent
-    /// with registerDevice when it arrives. Unsigned builds never get one.
+    /// Gets an APNs token; it's sent with registerDevice when it arrives.
+    /// Permission is asked later, when it means something: from the card on
+    /// Home, the Reminders screen, or when a practice goes live.
     func setUpReminders() async {
-        let center = UNUserNotificationCenter.current()
-        let settings = await center.notificationSettings()
-        if settings.authorizationStatus == .notDetermined {
-            _ = try? await center.requestAuthorization(options: [.alert, .sound, .badge])
-        }
         UIApplication.shared.registerForRemoteNotifications()
     }
 
@@ -73,6 +69,35 @@ extension AppStore {
     func unregisterDevice() async {
         guard let token = UserDefaults.standard.string(forKey: "rop.deviceToken") else { return }
         _ = try? await api().call("unregister_device_push", ["p_device_token": token])
+    }
+}
+
+// MARK: - Asking
+
+enum NotificationAsk {
+    static func undecided() async -> Bool {
+        await UNUserNotificationCenter.current().notificationSettings().authorizationStatus == .notDetermined
+    }
+    static func ask() async {
+        _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])
+    }
+}
+
+/// On Home once there's a practice to be reminded of, until answered.
+struct ReminderAskCard: View {
+    static let dismissedKey = "rop.reminderAskDismissed"
+    var onAnswer: (Bool) -> Void
+
+    var body: some View {
+        Card {
+            Text("Want a reminder before practice?").font(.barlow(16, .semibold)).foregroundStyle(ROP.ink)
+            Text("Run of Practice can tell you when practice is about to start, when one has no plan yet, and when time's up on a drill.")
+                .font(.barlow(14)).foregroundStyle(ROP.textMuted).fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 8) {
+                Button("Turn on") { onAnswer(true) }.buttonStyle(ROPButtonStyle(kind: .primary))
+                Button("Not now") { onAnswer(false) }.buttonStyle(ROPButtonStyle(kind: .ghost))
+            }
+        }
     }
 }
 
@@ -133,14 +158,22 @@ struct RemindersSettingsView: View {
     @State private var loaded = false
     @State private var failed = false
     @State private var systemDenied = false
+    @State private var undecided = false
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         List {
+            if undecided {
+                ROPSection {
+                    Button("Allow notifications") { Task { await NotificationAsk.ask(); await checkSystem() } }
+                } footer: {
+                    Text("Reminders reach this \(Pad.deviceName) once you allow notifications.")
+                }
+            }
             if systemDenied {
                 ROPSection {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("Notifications are off for Run of Practice in iOS Settings, so reminders can't reach this iPhone.")
+                        Text("Notifications are off for Run of Practice in iOS Settings, so reminders can't reach this \(Pad.deviceName).")
                             .font(.barlow(15)).foregroundStyle(ROP.inkSoft)
                         Button("Open iOS Settings") {
                             if let url = URL(string: UIApplication.openNotificationSettingsURLString) { UIApplication.shared.open(url) }
@@ -213,6 +246,7 @@ struct RemindersSettingsView: View {
     }
 
     private func checkSystem() async {
+        undecided = await NotificationAsk.undecided()
         systemDenied = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus == .denied
     }
 

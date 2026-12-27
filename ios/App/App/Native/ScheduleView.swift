@@ -64,6 +64,7 @@ struct ScheduleList: View {
                         ForEach(group.items) { p in
                             NavigationLink(value: p) { PracticeRow(store: store, practice: p, showPlanStatus: !showPast, inTeam: teamId != nil) }
                                 .buttonStyle(.plain)
+                                .openRow(.practice, teamId == nil ? p.id : "")
                         }
                     }
                 } }
@@ -250,9 +251,11 @@ struct PracticeDetailView: View {
                 }
             }
             .padding(16)
+            .readableWidth()
         }
         .background(ROP.canvas)
         .ropInlineTitle(PracticeFormat.title(practice))
+        .openDetail(.practice, opened.id)
         .toolbar {
             if !practice.isCompleted, !practice.isCancelled, store.canPlan(teamId: practice.teamId) {
                 ToolbarItem(placement: .primaryAction) {
@@ -264,7 +267,7 @@ struct PracticeDetailView: View {
         .alert("Couldn't do that", isPresented: Binding(get: { actionError != nil }, set: { if !$0 { actionError = nil } })) {
             Button("OK", role: .cancel) {}
         } message: { Text(actionError ?? "") }
-        .confirmationDialog("Cancel this practice?", isPresented: $confirmCancel, titleVisibility: .visible) {
+        .ropConfirm("Cancel this practice?", isPresented: $confirmCancel, ownCancel: true) {
             Button(practice.seriesId != nil ? "Cancel this practice" : "Cancel practice", role: .destructive) { cancel(future: false) }
             if practice.seriesId != nil { Button("Cancel this & future", role: .destructive) { cancel(future: true) } }
             Button("Never mind", role: .cancel) {}

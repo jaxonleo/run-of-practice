@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
-import { checkIsAdmin, listAdmins, grantAdmin, revokeAdmin, createOrganization, orgInviteCoach, leaveTeam, setTeamStaffShowOnHome } from "../supabase.js";
+import { checkIsAdmin, listAdmins, grantAdmin, revokeAdmin, createOrganization, orgInviteCoach, leaveTeam, setTeamStaffShowOnHome, fetchAccountDeletionSummary, deleteOwnAccount } from "../supabase.js";
 import { myTeamRole, AUDIO_CUES, getAudioCuePref, setAudioCuePref, getVoiceURIPref, setVoiceURIPref, loadVoices, resolveDefaultVoice, setGettingStartedHidden, useBigBrowser } from "../constants.js";
 import { ConsultationRequestForm } from "./LegalPages.jsx";
 
@@ -133,8 +133,59 @@ function AccountSection({profile,coachEmail,saveName,onSignOut,onDeactivate,navi
       <div className="brow"><button className="btn ghost bsm" onClick={()=>setConfirmDeactivate(false)}>Cancel</button><button className="btn danger bsm" onClick={()=>{if(onDeactivate)onDeactivate();}}>Deactivate</button></div>
     </div>}
 
+    <DeleteAccountSection onSignOut={onSignOut}/>
+
     <button className="btn outline bmd bfull" onClick={()=>{if(onSignOut)onSignOut();}}>Sign Out</button>
   </div>);
+}
+
+// ── DeleteAccountSection ──────────────────────────────────────────────────────
+// Same flow as the iOS app's DeleteAccountView: each team shared with other
+// coaches needs a choice (hand it over or delete it) before the button works.
+function DeleteAccountSection({onSignOut}){
+  const [open,setOpen]=useState(false);
+  const [summary,setSummary]=useState(null);
+  const [choices,setChoices]=useState({});
+  const [error,setError]=useState("");
+  const [deleting,setDeleting]=useState(false);
+  const load=async()=>{
+    const fresh=await fetchAccountDeletionSummary();
+    if(!fresh){setError("Couldn't load your teams. Close this and try again.");return;}
+    setSummary(fresh);
+    setChoices(prev=>Object.fromEntries(Object.entries(prev).filter(([id,v])=>fresh.teams.some(t=>t.id===id&&(v==="delete"||t.coaches.some(c=>c.user_id===v))))));
+  };
+  const start=()=>{setOpen(true);setError("");load();};
+  const contents=t=>`${t.players} ${t.players===1?"player":"players"}, ${t.practices} ${t.practices===1?"practice":"practices"}`;
+  const shared=summary?summary.teams.filter(t=>t.coaches.length>0):[];
+  const solo=summary?summary.teams.filter(t=>t.coaches.length===0):[];
+  const ready=!!summary&&shared.every(t=>choices[t.id]);
+  const remove=async()=>{
+    setDeleting(true);setError("");
+    const res=await deleteOwnAccount(Object.fromEntries(shared.map(t=>[t.id,choices[t.id]])));
+    if(res.error){setError(res.error);setDeleting(false);load();return;}
+    if(onSignOut)onSignOut();
+  };
+  return (<>
+    <div className="clbl mb8">Delete Account</div>
+    {!open&&<button className="btn ghost bmd bfull" style={{marginBottom:24,color:"var(--danger)"}} onClick={start}>Delete Account</button>}
+    {open&&<div className="confirm-box" style={{marginBottom:24}}>
+      <div className="confirm-title">Delete your account for good?</div>
+      <div className="confirm-body">This deletes your sign-in, name and email, and your drills, templates, places, equipment and archived teams. It can't be undone.{summary&&summary.has_subscription?" Your subscription ends right away and you won't be charged again.":""}</div>
+      {!summary&&!error&&<div style={{fontSize:13,color:"var(--text-dim)",marginBottom:10}}>Loading your teams...</div>}
+      {shared.map(t=>(<fieldset key={t.id} disabled={deleting} style={{border:"none",padding:0,margin:"0 0 14px"}}>
+        <legend style={{fontWeight:700,fontSize:14,marginBottom:6}}>What happens to {t.name}?</legend>
+        {t.coaches.map(c=>(<label key={c.user_id} style={{display:"flex",gap:8,alignItems:"flex-start",padding:"6px 0",fontSize:14,cursor:"pointer"}}>
+          <input type="radio" name={"del-"+t.id} checked={choices[t.id]===c.user_id} onChange={()=>setChoices(p=>({...p,[t.id]:c.user_id}))}/>
+          <span>Give it to {c.name}, who becomes head coach</span></label>))}
+        <label style={{display:"flex",gap:8,alignItems:"flex-start",padding:"6px 0",fontSize:14,cursor:"pointer"}}>
+          <input type="radio" name={"del-"+t.id} checked={choices[t.id]==="delete"} onChange={()=>setChoices(p=>({...p,[t.id]:"delete"}))}/>
+          <span>Delete the team ({contents(t)}). Its other coaches lose it too.</span></label>
+      </fieldset>))}
+      {solo.length>0&&<div style={{fontSize:14,marginBottom:14,lineHeight:1.5}}><strong>Deleted with your account:</strong> {solo.map(t=>`${t.name} (${contents(t)})`).join(", ")}. To keep a team, add a coach to it first.</div>}
+      {error&&<div role="alert" style={{fontSize:13,color:"var(--danger)",marginBottom:10}}>{error}</div>}
+      <div className="brow"><button className="btn ghost bsm" disabled={deleting} onClick={()=>setOpen(false)}>Cancel</button><button className="btn danger bsm" disabled={!ready||deleting} onClick={remove}>{deleting?"Deleting...":"Delete My Account"}</button></div>
+    </div>}
+  </>);
 }
 
 // ── LivePracticeAudioSection ─────────────────────────────────────────────────

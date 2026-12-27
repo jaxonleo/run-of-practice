@@ -655,7 +655,7 @@ struct BenchmarkRecorderView: View {
             let c = model.confirmCounts ?? [:]
             Text("\(c["complete"] ?? 0) complete · \(c["partial"] ?? 0) partial · \(c["missing"] ?? 0) waiting · \(c["skipped"] ?? 0) skipped · \(c["unable"] ?? 0) unable, of \(c["expected"] ?? 0). Incomplete players stay out of the official summary.")
         }
-        .confirmationDialog("\(model.heldBy ?? "Someone") is recording this player.", isPresented: $confirmTakeOver, titleVisibility: .visible) {
+        .ropConfirm("\(model.heldBy ?? "Someone") is recording this player.", isPresented: $confirmTakeOver) {
             Button("Take over") { model.takeOver() }
         }
     }

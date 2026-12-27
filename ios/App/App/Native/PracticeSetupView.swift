@@ -217,22 +217,38 @@ final class SetupStore: ObservableObject {
 struct PracticeSetupView: View {
     @ObservedObject var store: SetupStore
     @State private var confirmAbort = false
+    @State private var width: CGFloat = 0
+    private var wide: Bool { Pad.isPad && width >= 820 }
 
     private var tz: TimeZone { store.team?.timeZone ?? .current }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                header
-                countdown
-                if store.row != nil, !store.isController { controlBanner }
-                attendance
-                if !store.staff.isEmpty { coaches }
-                planSection
+                if wide {
+                    header
+                    if store.row != nil, !store.isController { controlBanner }
+                    HStack(alignment: .top, spacing: 28) {
+                        VStack(alignment: .leading, spacing: 18) { countdown; planSection }
+                            .frame(width: width * 0.36)
+                        VStack(alignment: .leading, spacing: 18) {
+                            attendance
+                            if !store.staff.isEmpty { coaches }
+                        }
+                    }
+                } else {
+                    header
+                    countdown
+                    if store.row != nil, !store.isController { controlBanner }
+                    attendance
+                    if !store.staff.isEmpty { coaches }
+                    planSection
+                }
             }
-            .padding(.horizontal, 20)
+            .padding(.horizontal, wide ? 32 : 20)
             .padding(.bottom, 24)
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .background(ROP.canvas.ignoresSafeArea())
         .safeAreaInset(edge: .bottom) { runBar }
         .overlay(alignment: .top) {
@@ -241,7 +257,7 @@ struct PracticeSetupView: View {
         .alert("Something went wrong", isPresented: Binding(get: { store.errorMessage != nil }, set: { if !$0 { store.errorMessage = nil } })) {
             Button("OK", role: .cancel) {}
         } message: { Text(store.errorMessage ?? "") }
-        .confirmationDialog("Abort this practice?", isPresented: $confirmAbort, titleVisibility: .visible) {
+        .ropConfirm("Abort this practice?", isPresented: $confirmAbort) {
             Button("Abort Practice", role: .destructive) { store.abort() }
         } message: {
             Text("Nothing is recorded. You can start it again later.")
@@ -269,6 +285,7 @@ struct PracticeSetupView: View {
                 }
             }
             .foregroundStyle(ROP.textMuted)
+            .clearOfWindowButtons()
             .padding(.horizontal, -8)
             HStack(spacing: 8) {
                 Circle().fill(ROP.field).frame(width: 8, height: 8)
@@ -340,7 +357,7 @@ struct PracticeSetupView: View {
             if store.players.isEmpty {
                 Text("No players on this team yet.").font(.barlow(14)).foregroundStyle(ROP.textMuted)
             }
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
+            LazyVGrid(columns: chipColumns, spacing: 8) {
                 ForEach(store.players) { p in
                     PresenceChip(title: p.firstName ?? p.name, subtitle: p.jerseyNumber.map { "#\($0)" },
                                  on: store.isPresent(player: p.id)) { store.toggle(player: p.id) }
@@ -349,12 +366,19 @@ struct PracticeSetupView: View {
         }
     }
 
+    private var chipColumns: [GridItem] {
+        Pad.isPad ? [GridItem(.adaptive(minimum: 170), spacing: 8)]
+            : [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)]
+    }
+
     private var coaches: some View {
         VStack(alignment: .leading, spacing: 8) {
             SectionLabel("Coaches")
-            ForEach(store.staff) { c in
-                PresenceChip(title: c.name.isEmpty ? "Coach" : c.name, subtitle: c.roleLabel,
-                             on: store.isPresent(coach: c.id)) { store.toggle(coach: c.id) }
+            LazyVGrid(columns: Pad.isPad ? chipColumns : [GridItem(.flexible())], spacing: 8) {
+                ForEach(store.staff) { c in
+                    PresenceChip(title: c.name.isEmpty ? "Coach" : c.name, subtitle: c.roleLabel,
+                                 on: store.isPresent(coach: c.id)) { store.toggle(coach: c.id) }
+                }
             }
         }
     }

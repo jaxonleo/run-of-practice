@@ -9,10 +9,26 @@ import SwiftUI
 struct OverviewSheet: View {
     @ObservedObject var store: LiveStore
     @Environment(\.dismiss) private var dismiss
-    @State private var jumpTarget: PlanActivity?
 
     var body: some View {
         NavigationStack {
+            OverviewList(store: store) { dismiss() }
+                .navigationTitle("Run of practice")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        }
+        .preferredColorScheme(.dark)
+    }
+}
+
+/// The whole plan, a tap from any activity: a sheet on iPhone, always beside
+/// the clock on a wide iPad.
+struct OverviewList: View {
+    @ObservedObject var store: LiveStore
+    var onJump: () -> Void = {}
+    @State private var jumpTarget: PlanActivity?
+
+    var body: some View {
             List {
                 ForEach(Array(store.activities.enumerated()), id: \.element.id) { i, act in
                     Button {
@@ -22,31 +38,27 @@ struct OverviewSheet: View {
                     }
                     .listRowBackground(i == store.index ? Palette.field.opacity(0.35) : Palette.card)
                     .disabled(i == store.index || !store.isController)
+                    // On the row itself, so on iPad the question points at it.
+                    .confirmationDialog("Jump to \(act.name ?? "this activity")?", isPresented: Binding(
+                        get: { jumpTarget?.id == act.id }, set: { if !$0 { jumpTarget = nil } }), titleVisibility: .visible) {
+                        Button("Jump") {
+                            store.jump(to: act.id)
+                            jumpTarget = nil
+                            onJump()
+                        }
+                    } message: {
+                        Text("Its clock starts now, for everyone.")
+                    }
                 }
             }
             .scrollContentBackground(.hidden)
             .background(Palette.background)
-            .navigationTitle("Run of practice")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
             .safeAreaInset(edge: .bottom) {
                 if !store.isController {
                     Text("Only the coach running the practice can jump.")
                         .font(.system(size: 13)).foregroundColor(Palette.muted).padding(10)
                 }
             }
-            .confirmationDialog("Jump to \(jumpTarget?.name ?? "this activity")?", isPresented: Binding(
-                get: { jumpTarget != nil }, set: { if !$0 { jumpTarget = nil } }), titleVisibility: .visible) {
-                Button("Jump") {
-                    if let t = jumpTarget { store.jump(to: t.id) }
-                    jumpTarget = nil
-                    dismiss()
-                }
-            } message: {
-                Text("Its clock starts now, for everyone.")
-            }
-        }
-        .preferredColorScheme(.dark)
     }
 
     private func row(_ i: Int, _ act: PlanActivity) -> some View {
@@ -377,7 +389,7 @@ struct EndOfPracticeView: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .task { notes = await store.loadNotes() }
-        .confirmationDialog("You have an unsaved note.", isPresented: $confirmLeave, titleVisibility: .visible) {
+        .ropConfirm("You have an unsaved note.", isPresented: $confirmLeave) {
             Button("Save and close") { save(thenClose: true) }
             Button("Discard note", role: .destructive) { store.close() }
         }

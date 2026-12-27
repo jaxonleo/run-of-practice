@@ -2489,6 +2489,15 @@ export async function fetchMyBilling() {
   if (error) { console.error('fetchMyBilling:', error); return null }
   return data
 }
+// Self-serve account deletion: what the confirmation shows, then the
+// deletion itself. choices is { [teamId]: another coach's user id | 'delete' }
+// for each team shared with other coaches.
+export async function fetchAccountDeletionSummary() {
+  const { data, error } = await supabase.rpc('get_account_deletion_summary')
+  if (error) { console.error('fetchAccountDeletionSummary:', error); return null }
+  return data
+}
+export function deleteOwnAccount(choices) { return invokeFunction('delete-account', { choices }) }
 async function invokeFunction(name, body) {
   const { data, error } = await supabase.functions.invoke(name, { body: body || {} })
   if (error) {

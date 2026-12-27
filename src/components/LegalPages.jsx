@@ -9,7 +9,7 @@ const LAST_UPDATED = "July 10, 2026";
 // when EARLY_ACCESS_ACTIVE turns off at launch; until then they show only
 // on staging/local, under a draft banner (see launchLegalVisible). Set
 // LAUNCH_LEGAL_DATE to the launch date when they take effect.
-const LAUNCH_LEGAL_DATE = "November 1, 2026";
+const LAUNCH_LEGAL_DATE = "December 26, 2026";
 const CONTACT_EMAIL = "contact@runofpractice.com";
 
 // ── ConsultationRequestForm ───────────────────────────────────────────────────
@@ -142,7 +142,7 @@ export function FAQPage() {
       q: "Can I delete my account?",
       a: (<>
         <p style={{ margin: "0 0 10px" }}>You can deactivate your account any time from Settings &gt; Account. Deactivating signs you out and hides you from your teammates' rosters, but nothing is thrown away: all your teams, practices, and data stay exactly as they are. Sign in again whenever you're ready and everything picks up right where you left off, no re-setup needed.</p>
-        <p style={{ margin: 0 }}>If you really do want your account and data permanently deleted instead, we don't yet have a self-serve way to do that. Email us at {CONTACT_EMAIL} and we'll take care of it manually.</p>
+        <p style={{ margin: 0 }}>To delete your account and its data for good, go to Settings &gt; Account &gt; Delete Account. If you share a team with other coaches, you choose whether to hand it to one of them or delete it. This can't be undone.</p>
       </>),
     },
     {
@@ -231,7 +231,7 @@ function LaunchTermsPage() {
       To the maximum extent permitted by law, Run of Practice and its owners are not liable for any indirect, incidental, special, or consequential damages arising from use of the app. Our total liability for any claim is limited to the amount you paid us in the 12 months before the claim arose.
     </S>
     <S n={13} title="Ending your use">
-      You may stop using the app and deactivate your account at any time through account settings; cancel any Pro subscription first so it doesn't renew. We may suspend or end access for violation of these terms. If we end your access without a violation on your part, we'll refund the unused part of any prepaid Pro period.
+      You may stop using the app and deactivate or delete your account at any time through account settings. Deleting your account ends a Pro subscription right away, without a refund for the unused part of the period except where the law requires it. Deactivating doesn't end a subscription, so cancel Pro first if you don't want it to renew. We may suspend or end access for violation of these terms. If we end your access without a violation on your part, we'll refund the unused part of any prepaid Pro period.
     </S>
     <S n={14} title="Governing law">
       These terms are governed by the laws of the State of Arizona, without regard to its conflict-of-law rules.
@@ -261,7 +261,7 @@ export function TermsPage() {
       Use the app only for its intended purpose: planning and running sports practices. Don't use it to store or share information you don't have the right to share, don't attempt to access other coaches' or teams' data, and don't use the anonymous helper/preview links for anything other than sharing practice information with people actually helping at that practice.
     </S>
     <S n={5} title="Your content, your data">
-      Information you enter (rosters, practice plans, notes, and similar) belongs to you. We store it to provide the service. See the Privacy Policy for what's collected and how it's handled, including current limitations around deletion.
+      Information you enter (rosters, practice plans, notes, and similar) belongs to you. We store it to provide the service. See the Privacy Policy for what's collected and how it's handled, and how to delete it.
     </S>
     <S n={6} title="Early-access disclaimer">
       This app is provided "as is," in active development, without warranties of any kind, express or implied. We do not guarantee it will be available, error-free, or suitable for any particular purpose. Do not rely on it as your sole record of critical information.
@@ -270,7 +270,7 @@ export function TermsPage() {
       To the maximum extent permitted by law, Run of Practice and its creator are not liable for any indirect, incidental, or consequential damages arising from use of the app. Our total liability for any claim is limited to the amount you've paid us in the preceding 12 months (currently $0, as the app has no paid tiers).
     </S>
     <S n={8} title="Termination">
-      You may stop using the app and deactivate your account at any time through account settings. We may suspend or terminate access for violation of these terms.
+      You may stop using the app and deactivate or delete your account at any time through account settings. We may suspend or terminate access for violation of these terms.
     </S>
     <S n={9} title="Changes">
       We may update these terms as the product evolves. Material changes will be reflected here with an updated date. Continued use after a change means you accept the updated terms.
@@ -293,6 +293,7 @@ function LaunchPrivacyPage() {
         <li><strong>Account information:</strong> your email address, and a display name you provide.</li>
         <li><strong>Team and roster information you enter:</strong> team names, player first/last names, jersey numbers, positions, coaching staff, and similar, entered by coaches to plan and run practices.</li>
         <li><strong>Practice content:</strong> drills, plans, schedules, attendance records, and notes you create.</li>
+        <li><strong>iPhone, iPad, and Apple Watch app:</strong> if you allow notifications, a device token from Apple so we can send your practice alerts and reminders. On Apple Watch, practice mode runs as a workout session so the timer keeps going; we don't read anything from Apple Health or save anything to it.</li>
         <li><strong>Billing information:</strong> if you subscribe to Pro, your payment details go directly to Stripe, our payment processor. We never see or store your full card number. We keep your plan, subscription status, renewal date, the Stripe IDs that link your account to your subscription, and records of any refunds or credits we issue.</li>
         <li><strong>Partner program applications:</strong> the name, email, sport, team level, and message you send when you apply.</li>
         <li><strong>Usage information:</strong> basic activity events (e.g. that a practice was created or a session was run, or that you viewed an upgrade prompt) used to understand how the app is used, and any feedback you submit to us.</li>
@@ -313,13 +314,14 @@ function LaunchPrivacyPage() {
         <li><strong>Stripe</strong> (payment processing for Pro subscriptions; Stripe also sends receipts)</li>
         <li><strong>Google Workspace</strong> (sending sign-in and notification emails)</li>
         <li><strong>Vercel</strong> (application hosting)</li>
+        <li><strong>Apple</strong> (delivering notifications to the iPhone, iPad, and Apple Watch app)</li>
         <li><strong>Sentry</strong> (error monitoring)</li>
       </ul>
       <div style={{ marginTop: 8 }}>These providers process data on our behalf to operate the service. Stripe also handles payment information under its own privacy policy, as payment processors are required to. We do not otherwise sell or share your information, except when the law requires it.</div>
     </S>
     <S title="Data retention and deletion">
       Most information in the app is archived rather than permanently deleted when you remove it (e.g. removing a team or player marks it inactive rather than erasing it immediately), so that accidental removal can be recovered from. Moving from Pro to Free never deletes anything.
-      <div style={{ marginTop: 8 }}>Full account and data deletion is not yet self-service. If you want your account and associated data permanently deleted, contact us at {CONTACT_EMAIL} and we will handle it. Billing records (what was charged, refunded, or credited) are kept as long as tax and accounting rules require, even after an account is deleted.</div>
+      <div style={{ marginTop: 8 }}>You can permanently delete your account at any time in Settings, then Account, then Delete Account, on the website or in the app. That removes your sign-in, name, and email, your library, and the teams you own with their players and practices. If you share a team with other coaches, you choose whether to hand it to one of them, who then keeps its roster and history, or delete it. What you added to a team that continues without you, such as attendance or notes, stays with that team without your name attached. Backups are overwritten on their normal schedule. If you can't sign in, email {CONTACT_EMAIL} and we will delete the account for you. Billing records (what was charged, refunded, or credited) are kept as long as tax and accounting rules require, even after an account is deleted.</div>
     </S>
     <S title="Cookies and tracking">
       We use only what's necessary to keep you signed in and to run checkout. We do not use advertising trackers or sell data to advertisers. Stripe's checkout and billing pages use their own cookies to process payments and prevent fraud.
@@ -341,6 +343,7 @@ export function PrivacyPage() {
         <li><strong>Account information:</strong> your email address, and a display name you provide.</li>
         <li><strong>Team and roster information you enter:</strong> team names, player first/last names, jersey numbers, positions, coaching staff, and similar, entered by coaches to plan and run practices.</li>
         <li><strong>Practice content:</strong> drills, plans, schedules, attendance records, and notes you create.</li>
+        <li><strong>iPhone, iPad, and Apple Watch app:</strong> if you allow notifications, a device token from Apple so we can send your practice alerts and reminders. On Apple Watch, practice mode runs as a workout session so the timer keeps going; we don't read anything from Apple Health or save anything to it.</li>
         <li><strong>Usage information:</strong> basic activity events (e.g. that a practice was created or a session was run) used to understand how the app is used, and any feedback you submit to us.</li>
       </ul>
     </S>
@@ -357,12 +360,13 @@ export function PrivacyPage() {
         <li><strong>Supabase</strong> (database, authentication, hosting infrastructure)</li>
         <li><strong>Google Workspace</strong> (sending sign-in and notification emails)</li>
         <li><strong>Vercel</strong> (application hosting)</li>
+        <li><strong>Apple</strong> (delivering notifications to the iPhone, iPad, and Apple Watch app)</li>
       </ul>
       <div style={{ marginTop: 8 }}>These providers process data on our behalf to operate the service; they don't independently use it for their own purposes. We do not otherwise sell or share your information with third parties.</div>
     </S>
     <S title="Data retention and deletion">
       Most information in the app is archived rather than permanently deleted when you remove it (e.g. removing a team or player marks it inactive rather than erasing it immediately), so that accidental removal can be recovered from.
-      <div style={{ marginTop: 8 }}>Full account and data deletion is not yet self-service. If you want your account and associated data permanently deleted, contact us at {CONTACT_EMAIL} and we will handle it. We are working on a self-service option.</div>
+      <div style={{ marginTop: 8 }}>You can permanently delete your account at any time in Settings, then Account, then Delete Account, on the website or in the app. That removes your sign-in, name, and email, your library, and the teams you own with their players and practices. If you share a team with other coaches, you choose whether to hand it to one of them, who then keeps its roster and history, or delete it. What you added to a team that continues without you, such as attendance or notes, stays with that team without your name attached. Backups are overwritten on their normal schedule. If you can't sign in, email {CONTACT_EMAIL} and we will delete the account for you.</div>
     </S>
     <S title="Cookies and tracking">
       We use only what's necessary to keep you signed in. We do not use advertising trackers or sell data to advertisers.
