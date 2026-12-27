@@ -142,9 +142,11 @@ export function FAQPage() {
       q: "Can I delete my account?",
       a: (<>
         <p style={{ margin: "0 0 10px" }}>You can deactivate your account any time from Settings &gt; Account. Deactivating signs you out and hides you from your teammates' rosters, but nothing is thrown away: all your teams, practices, and data stay exactly as they are. Sign in again whenever you're ready and everything picks up right where you left off, no re-setup needed.</p>
-        <p style={{ margin: 0 }}>To delete your account and its data for good, go to Settings &gt; Account &gt; Delete Account. If you share a team with other coaches, you choose whether to hand it to one of them or delete it. This can't be undone.</p>
+        <p style={{ margin: 0 }}>To delete your account and its data for good, go to Settings &gt; Account &gt; Delete Account. If you share a team with other coaches, you choose whether to hand it to one of them, who becomes its head coach, or delete it. If you have a Pro subscription, it ends right away. This can't be undone.</p>
       </>),
     },
+    { q: "What can a helper see with a shared link?", a: "A live practice link shows the practice as it runs, with players' first names, last initials, jersey numbers, and groups. If you've written a focus note for a player that fits the current drill, the helper sees that too. Live links stop working within a day, and preview links, which show the plan without any players, after a week." },
+    { q: "How do I cancel Pro?", a: "Go to Settings > Plan & billing > Manage subscription. Pro stays on until the end of the period you've paid for, then you move to Free and nothing is deleted. Deactivating your account doesn't cancel Pro, so cancel first." },
     {
       // Reworded: the old copy ("we set these up with you rather than
       // offering instant self-service") read as a limitation to a
@@ -165,9 +167,9 @@ export function FAQPage() {
     { q: "What do I do if my sport isn't listed?", a: <>If you're creating a team for a sport that isn't listed, reach out to us at {CONTACT_EMAIL} and we'll add it.</> },
     { q: "What happens if attendance changes?", a: "Update who's present and your groupings adjust with them. You can shuffle players randomly or make changes yourself, whichever fits the moment." },
     { q: "Can I adjust the schedule while practice is happening?", a: "Yes. You can add or reduce time, end an activity early, or skip one entirely, and everyone connected sees the change reflected in real time." },
-    { q: "Will I hear the timer if my phone is in my pocket?", a: "Turn on audio in a live practice and Run of Practice will call out the two-minute warning and play a sound when time's up, so you don't need to keep the screen in front of you." },
+    { q: "Will I hear the timer if my phone is in my pocket?", a: "On the website, turn on audio in a live practice and keep the screen on, and Run of Practice will call out the two-minute warning and play a sound when time's up, so you don't need to watch it." },
   ];
-  return (<LegalLayout title="FAQs">
+  return (<LegalLayout title="FAQs" updated={LAUNCH_LEGAL_DATE}>
     <div>
       {items.map((it, i) => (<FAQItem key={i} q={it.q} open={open === i} onToggle={() => toggle(i)}>
         {typeof it.a === "string" ? <p style={{ margin: 0 }}>{it.a}</p> : it.a}
@@ -219,10 +221,10 @@ function LaunchTermsPage() {
       Coaches can apply to be Run of Practice partners. If we accept you, you get Pro free for one quarter (three months) at a time. Each further quarter is our decision, based on whether you've kept sharing useful feedback. Either of us can end the partnership at any time; your current free quarter still runs out. Partner Pro has no cash value, and partners don't need a payment method. Feedback you send us, as a partner or otherwise, may be used to improve Run of Practice without any obligation to you.
     </S>
     <S n={9} title="Acceptable use">
-      Use the app only for its intended purpose: planning and running sports practices. Don't use it to store or share information you don't have the right to share, don't attempt to access other coaches' or teams' data, and don't use the anonymous helper/preview links for anything other than sharing practice information with people actually helping at that practice.
+      Use the app only for its intended purpose: planning and running sports practices. Don't use it to store or share information you don't have the right to share, don't attempt to access other coaches' or teams' data, and don't use helper, recording, or preview links for anything other than sharing practice information with people actually helping at that practice. Anyone with a link can open it until it stops working, so share it with care.
     </S>
     <S n={10} title="Your content, your data">
-      Information you enter (rosters, practice plans, notes, and similar) belongs to you. We store it to provide the service. See the Privacy Policy for what's collected and how it's handled.
+      Information you enter (rosters, practice plans, notes, and similar) belongs to you. We store it to provide the service. If you hand a team to another coach, its roster, practices, and history go with it and that coach becomes responsible for them. What you add to someone else's team, or to an organization's, stays with that team if you leave. See the Privacy Policy for what's collected and how it's handled.
     </S>
     <S n={11} title="Disclaimer">
       The app is provided "as is," without warranties of any kind, express or implied, to the extent the law allows. We work to keep it available and accurate, but we don't guarantee it will be uninterrupted, error-free, or suitable for any particular purpose. Don't rely on it as your only record of critical information.
@@ -231,7 +233,7 @@ function LaunchTermsPage() {
       To the maximum extent permitted by law, Run of Practice and its owners are not liable for any indirect, incidental, special, or consequential damages arising from use of the app. Our total liability for any claim is limited to the amount you paid us in the 12 months before the claim arose.
     </S>
     <S n={13} title="Ending your use">
-      You may stop using the app and deactivate or delete your account at any time through account settings. Deleting your account ends a Pro subscription right away, without a refund for the unused part of the period except where the law requires it. Deactivating doesn't end a subscription, so cancel Pro first if you don't want it to renew. We may suspend or end access for violation of these terms. If we end your access without a violation on your part, we'll refund the unused part of any prepaid Pro period.
+      You may stop using the app and deactivate or delete your account at any time through account settings. Deleting is permanent. If you're the head coach of a team you share with other coaches, you must first choose whether to hand it to one of them or delete it; teams with no other coach are deleted with your account. Deleting your account ends a Pro subscription right away, without a refund for the unused part of the period except where the law requires it. Deactivating doesn't end a subscription, so cancel Pro first if you don't want it to renew. We may suspend or end access for violation of these terms. If we end your access without a violation on your part, we'll refund the unused part of any prepaid Pro period.
     </S>
     <S n={14} title="Governing law">
       These terms are governed by the laws of the State of Arizona, without regard to its conflict-of-law rules.
@@ -291,17 +293,27 @@ function LaunchPrivacyPage() {
     <S title="What we collect">
       <ul style={ul}>
         <li><strong>Account information:</strong> your email address, and a display name you provide.</li>
-        <li><strong>Team and roster information you enter:</strong> team names, player first/last names, jersey numbers, positions, coaching staff, and similar, entered by coaches to plan and run practices.</li>
-        <li><strong>Practice content:</strong> drills, plans, schedules, attendance records, and notes you create.</li>
+        <li><strong>Team and roster information you enter:</strong> team names, player first/last names, jersey numbers, positions, focus areas and notes about players, coaching staff names and emails, and similar, entered by coaches to plan and run practices.</li>
+        <li><strong>Practice content:</strong> drills, plans, schedules, practice locations and addresses, equipment, attendance records, benchmark results, and notes you create.</li>
+        <li><strong>What helpers send:</strong> helpers don't need an account. If a helper uses a link to take attendance, record results, or leave a note, we keep what they enter, including their name if they give it.</li>
         <li><strong>iPhone, iPad, and Apple Watch app:</strong> if you allow notifications, a device token from Apple so we can send your practice alerts and reminders. On Apple Watch, practice mode runs as a workout session so the timer keeps going; we don't read anything from Apple Health or save anything to it.</li>
         <li><strong>Billing information:</strong> if you subscribe to Pro, your payment details go directly to Stripe, our payment processor. We never see or store your full card number. We keep your plan, subscription status, renewal date, the Stripe IDs that link your account to your subscription, and records of any refunds or credits we issue.</li>
         <li><strong>Partner program applications:</strong> the name, email, sport, team level, and message you send when you apply.</li>
-        <li><strong>Usage information:</strong> basic activity events (e.g. that a practice was created or a session was run, or that you viewed an upgrade prompt) used to understand how the app is used, and any feedback you submit to us.</li>
-        <li><strong>Error reports:</strong> when something breaks, technical details about the error (such as the page and browser) so we can fix it.</li>
+        <li><strong>Usage information:</strong> basic activity events (e.g. that a practice was created or a session was run, or that you viewed an upgrade prompt) used to understand how the app is used, and page views on the website, counted without cookies.</li>
+        <li><strong>Messages to us:</strong> feedback you submit, and the name, email, phone number, and club details you give if you ask for a consultation.</li>
+        <li><strong>Error and performance reports (website):</strong> how quickly pages load and, when something breaks, technical details such as the page and browser, along with your account ID and email if you're signed in, so we can fix it and follow up with you. An error report can include a recording of the screen from around the time of the error, with all text masked and images blocked, so names and notes can't be read.</li>
       </ul>
     </S>
     <S title="About players' information">
-      Player information (name, jersey number, position, focus areas) is entered by coaches, not collected directly from players. Where teams include minors, we deliberately minimize what's shared with anonymous helpers. Helper links show first name, last initial, and jersey number only; full names and other details are visible only to signed-in coaching staff on the team.
+      Run of Practice is for coaches. Players don't have accounts, and player information (name, jersey number, position, focus areas, attendance, notes, and benchmark results) is entered by coaches and their helpers, not collected directly from players.
+      <div style={{ marginTop: 8 }}>Full player names and details are visible to signed-in coaches on the team and, if the team belongs to an organization, to that organization's signed-in members. Because many players are minors, we limit what anyone else sees:</div>
+      <ul style={{ ...ul, marginTop: 8 }}>
+        <li><strong>Live practice links</strong> show each player's first name, last initial, jersey number, attendance, and group, and may show a short focus note the coach wrote for that player when it applies to the current drill. They stop working within a day.</li>
+        <li><strong>Benchmark recording links</strong> show first name, last initial, jersey number, and the results being recorded. They stop working within 12 hours.</li>
+        <li><strong>Practice preview links</strong> show the plan and coaches' names, not players. They stop working after a week.</li>
+        <li><strong>The player board</strong>, which a coach can show on an iPad or a TV, shows players' first names and jersey numbers. A player's focus note appears only on the iPad, after their name is tapped, and the coach can turn that off.</li>
+      </ul>
+      <div style={{ marginTop: 8 }}>Anyone who has a link can open it until it stops working, so coaches should share links only with people helping at that practice.</div>
       <div style={{ marginTop: 8 }}>If you are a parent or guardian with questions about your child's information in the app, contact the coach who manages your child's team directly, or reach us at {CONTACT_EMAIL}.</div>
     </S>
     <S title="How we use information">
@@ -313,18 +325,22 @@ function LaunchPrivacyPage() {
         <li><strong>Supabase</strong> (database, authentication, hosting infrastructure)</li>
         <li><strong>Stripe</strong> (payment processing for Pro subscriptions; Stripe also sends receipts)</li>
         <li><strong>Google Workspace</strong> (sending sign-in and notification emails)</li>
-        <li><strong>Vercel</strong> (application hosting)</li>
+        <li><strong>Vercel</strong> (application hosting and website page-view counts)</li>
         <li><strong>Apple</strong> (delivering notifications to the iPhone, iPad, and Apple Watch app)</li>
-        <li><strong>Sentry</strong> (error monitoring)</li>
+        <li><strong>Sentry</strong> (error and performance monitoring on the website)</li>
+        <li><strong>Google Fonts</strong> (the website's typefaces; your browser requests them from Google, which receives your IP address)</li>
       </ul>
-      <div style={{ marginTop: 8 }}>These providers process data on our behalf to operate the service. Stripe also handles payment information under its own privacy policy, as payment processors are required to. We do not otherwise sell or share your information, except when the law requires it.</div>
+      <div style={{ marginTop: 8 }}>We share only what each one needs to do its part of running the service. Stripe also handles payment information under its own privacy policy, as payment processors are required to. We do not otherwise sell or share your information, except when the law requires it.</div>
     </S>
     <S title="Data retention and deletion">
       Most information in the app is archived rather than permanently deleted when you remove it (e.g. removing a team or player marks it inactive rather than erasing it immediately), so that accidental removal can be recovered from. Moving from Pro to Free never deletes anything.
-      <div style={{ marginTop: 8 }}>You can permanently delete your account at any time in Settings, then Account, then Delete Account, on the website or in the app. That removes your sign-in, name, and email, your library, and the teams you own with their players and practices. If you share a team with other coaches, you choose whether to hand it to one of them, who then keeps its roster and history, or delete it. What you added to a team that continues without you, such as attendance or notes, stays with that team without your name attached. Backups are overwritten on their normal schedule. If you can't sign in, email {CONTACT_EMAIL} and we will delete the account for you. Billing records (what was charged, refunded, or credited) are kept as long as tax and accounting rules require, even after an account is deleted.</div>
+      <div style={{ marginTop: 8 }}>You can permanently delete your account at any time in Settings, then Account, then Delete Account, on the website or in the app. That removes your sign-in, name, and email, your library, and the teams you own with their players and practices. It can't be undone. If you share a team with other coaches, you choose whether to hand it to one of them, who then becomes its head coach and keeps its roster, history, and the places and equipment it uses, or delete it. If you belong to an organization, its teams stay with the organization. What you added to a team that continues without you, such as attendance or notes, stays with that team without your name attached.</div>
+      <div style={{ marginTop: 8 }}>Deleting your account also ends any Pro subscription. Records of what was charged or refunded stay with Stripe, and we keep them as long as tax and accounting rules require.</div>
+      <div style={{ marginTop: 8 }}>Deleted information can remain in backups for a time. Automatic daily backups are kept for about a week. We also save a copy before updates to the database, which we may keep longer, and use only to recover from a problem.</div>
+      <div style={{ marginTop: 8 }}>Deactivating is different: it hides you from your teammates' rosters but keeps everything, so you can come back. If you can't sign in, email {CONTACT_EMAIL} and we will delete the account for you.</div>
     </S>
     <S title="Cookies and tracking">
-      We use only what's necessary to keep you signed in and to run checkout. We do not use advertising trackers or sell data to advertisers. Stripe's checkout and billing pages use their own cookies to process payments and prevent fraud.
+      We use cookies and your browser's storage only to keep you signed in, remember your settings on that device, and run checkout. We do not use advertising trackers or sell data to advertisers. Stripe's checkout and billing pages use their own cookies to process payments and prevent fraud.
     </S>
     <S title="Changes to this policy">
       We may update this policy as the product evolves. Material changes will be reflected here with an updated date.
