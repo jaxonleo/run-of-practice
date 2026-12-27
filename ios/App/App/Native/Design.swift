@@ -125,7 +125,7 @@ struct ROPButtonStyle: ButtonStyle {
             .tracking(0.9)
             .textCase(.uppercase)
             .lineLimit(1)
-            .minimumScaleFactor(0.8)
+            .minimumScaleFactor(0.6)
             .padding(.horizontal, size == .small ? 13 : 16)
             .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: size == .small ? 36 : 48)
             .foregroundStyle(foreground)

@@ -8,7 +8,7 @@ import Foundation
 // would carry `kind`, `rowId` and `target.route`.
 
 enum NoticeKind: String, Codable, Hashable {
-    case teamInvite, orgInvite, addedToTeam, coachLeft, coachJoined, stationAssignment
+    case teamInvite, orgInvite, addedToTeam, coachLeft, coachJoined, stationAssignment, unreviewedNote
 }
 
 /// Where a notice leads. `route` is the deep-link form a push would carry.
@@ -16,12 +16,14 @@ enum NoticeTarget: Hashable, Codable {
     case practice(String)
     case planStation(practiceId: String, stationId: String?)
     case team(String)
+    case practiceHistory(teamId: String)
 
     var route: String {
         switch self {
         case .practice(let id): return "practice/\(id)"
         case .planStation(let p, let s): return "practice/\(p)/plan" + (s.map { "?station=\($0)" } ?? "")
         case .team(let id): return "team/\(id)"
+        case .practiceHistory(let id): return "team/\(id)/history"
         }
     }
 }
@@ -155,6 +157,9 @@ extension AppStore {
             "select": "id,station_id,practice_id,team_id,station_name,practice_name,created_at,teams(name),"
                 + "practices(scheduled_at,scheduled_duration_minutes,archived_at)",
             "acknowledged_at": "is.null", "order": "created_at.desc"])
+        // Reviewing a note is the head coach's (or manager's) job, as on the website.
+        let managed = homeTeams.map(\.id).filter { canManage(teamId: $0) }
+        async let unreviewed: [String] = managed.isEmpty ? [] : api.rpc("get_teams_with_unviewed_notes", ["p_team_ids": managed])
 
         var out: [AppNotice] = []
         for i in (try? await teamInvites) ?? [] {
@@ -214,6 +219,16 @@ extension AppStore {
                                  primaryTarget: .planStation(practiceId: s.practiceId, stationId: s.stationId), secondaryTarget: nil,
                                  createdAt: Timestamp.parse(s.createdAt)))
         }
+        // One at a time, after everything that has a date. It stays until the
+        // practice is opened in History, which is what marks its notes reviewed.
+        let waiting = Set(((try? await unreviewed) ?? []).map { $0.lowercased() })
+        if let t = homeTeams.first(where: { waiting.contains($0.id.lowercased()) }) {
+            out.append(AppNotice(kind: .unreviewedNote, rowId: t.id,
+                                 message: message([("A practice note from ", false), (t.name, true),
+                                                   ("'s history hasn't been reviewed yet.", false)]),
+                                 primary: "Review practice history", secondary: nil,
+                                 primaryTarget: .practiceHistory(teamId: t.id), secondaryTarget: nil, createdAt: nil))
+        }
         return out.sorted { ($0.createdAt ?? .distantPast) > ($1.createdAt ?? .distantPast) }
     }
 
@@ -234,6 +249,8 @@ extension AppStore {
             try await api.call("acknowledge_team_join_notice", ["p_notice_id": notice.rowId])
         case .stationAssignment:
             try await api.call("acknowledge_station_assignment_notice", ["p_notice_id": notice.rowId])
+        case .unreviewedNote:
+            break
         }
         if notice.kind == .teamInvite || notice.kind == .orgInvite { await refresh() }
     }

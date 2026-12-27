@@ -193,7 +193,7 @@ struct HomeView: View {
         .screenHeader { header }
         .navigationDestination(isPresented: $showingSettings) { SettingsView(store: store, auth: auth) }
         .navigationDestination(for: Team.self) { TeamDetailView(store: store, live: live, team: $0) }
-        .navigationDestination(item: $teamRoute) { TeamDetailView(store: store, live: live, team: $0.team, tab: $0.tab) }
+        .navigationDestination(item: $teamRoute) { TeamDetailView(store: store, live: live, team: $0.team, tab: $0.tab, history: $0.history) }
         .sheet(isPresented: $sendingFeedback) { FeedbackSheet(store: store) }
         .sheet(isPresented: $settingUpSeries) { SeriesWizard(store: store, presetTeamId: nil) }
         .sheet(isPresented: $creatingTeam) { TeamEditor(store: store, team: nil) }
@@ -253,6 +253,8 @@ struct HomeView: View {
             builder = BuilderRoute(practiceId: id, stationId: station)
         case .team:
             tab = .teams
+        case .practiceHistory(let id):
+            if let t = store.team(id) { teamRoute = TeamRoute(team: t, tab: .goals, history: true) }
         }
     }
 
@@ -308,9 +310,10 @@ struct HomeView: View {
 private struct TeamRoute: Hashable {
     let team: Team
     let tab: TeamDetailView.Tab
+    var history = false
 }
 
-private struct DayKey: Identifiable {
+struct DayKey: Identifiable {
     let date: Date
     var id: Date { date }
 }
@@ -458,7 +461,7 @@ private struct WeekGlance: View {
                                 .font(.condensed(10, .bold)).tracking(0.5).foregroundStyle(ROP.textDim)
                             Text("\(cal.component(.day, from: day))").font(.barlow(14, .semibold)).foregroundStyle(ROP.ink)
                             HStack(spacing: 2) {
-                                ForEach(ps.prefix(2)) { p in dot(p) }
+                                ForEach(ps.prefix(2)) { PracticeDot(store: store, practice: $0) }
                                 if ps.count > 2 { Text("+\(ps.count - 2)").font(.barlow(8, .semibold)).foregroundStyle(ROP.textDim) }
                             }
                             .frame(height: 7)
@@ -476,16 +479,6 @@ private struct WeekGlance: View {
         }
     }
 
-    private func dot(_ p: Practice) -> some View {
-        let color = Color(hexString: store.team(p.teamId)?.colorPrimary) ?? ROP.field
-        let cancelled = p.status == "cancelled"
-        let planned = store.activityCount(p.id) > 0
-        return Circle()
-            .fill(planned && !cancelled ? color : .clear)
-            .overlay(Circle().stroke(cancelled ? ROP.textDim : color, lineWidth: 1.3))
-            .frame(width: 6, height: 6)
-            .opacity(cancelled ? 0.5 : 1)
-    }
 }
 
 extension AppStore {
@@ -504,13 +497,15 @@ extension AppStore {
     }
 }
 
-private struct DaySheet: View {
+struct DaySheet: View {
     @ObservedObject var store: AppStore
     let day: Date
+    /// Instead of my Home teams' practices that day.
+    var practices: [Practice]?
     var onPick: (Practice) -> Void
 
     var body: some View {
-        let ps = store.practices(on: day)
+        let ps = practices ?? store.practices(on: day)
         NavigationStack {
             ScrollView {
                 VStack(spacing: 8) {

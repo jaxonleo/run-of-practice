@@ -1,0 +1,45 @@
+import SwiftUI
+
+// Settings > FAQs: the website's FAQ, worded for the app.
+struct FAQView: View {
+    @State private var open: Int?
+
+    private static let contact = "contact@runofpractice.com"
+    private static let items: [(q: String, a: String)] = [
+        ("Who is it for?", "Head coaches, assistant coaches, and anyone helping run an organized practice, from a single team to a whole club."),
+        ("Does every helper need an account?", "No. Assistant coaches get ongoing access through their own account, while a parent or ad hoc helper can just use a shared link with the information they need for that practice, no account or download required."),
+        ("Can I use it for different sports?", "Yes. Run of Practice is built around things every sport's practices share, like drills, groups, stations, locations, timing, and equipment. The setup adjusts to whatever sport and level you coach."),
+        ("What do I do if my sport isn't listed?", "Email us at \(contact) and we'll add it."),
+        ("What happens if attendance changes?", "Update who's present and your groupings adjust with them. You can shuffle players randomly or make changes yourself, whichever fits the moment."),
+        ("Can I adjust the schedule while practice is happening?", "Yes. You can add or reduce time, end an activity early, or skip one entirely, and everyone connected sees the change reflected in real time."),
+        ("Will I hear the timer if my phone is in my pocket?", "Yes. Run of Practice calls out the two-minute warning and plays a sound when time's up, and alerts you when your phone is locked if notifications are allowed. Choose the sound and voice, or turn them off, in Settings > Live practice audio."),
+        ("How do I set up an organization with multiple teams?", "Organizations are for clubs running more than one team, with a director who can see across all of them and coaches managing their own team day to day. Our team personally sets up every organization, so sports, teams, and coaches all start out configured correctly. Email us at \(contact) and tell us a bit about your club."),
+        ("Can I delete my account?", "You can deactivate your account any time from Settings > Account. That signs you out and hides you from your teammates' rosters, but nothing is thrown away: sign in again whenever you're ready and everything picks up where you left off.\n\nTo have your account and data permanently deleted instead, email us at \(contact) and we'll take care of it."),
+    ]
+
+    var body: some View {
+        List {
+            ROPSection {
+                ForEach(Self.items.indices, id: \.self) { i in
+                    DisclosureGroup(isExpanded: Binding(get: { open == i }, set: { open = $0 ? i : nil })) {
+                        Text(linked(Self.items[i].a)).font(.barlow(15)).foregroundStyle(ROP.inkSoft).padding(.vertical, 4)
+                    } label: {
+                        Text(Self.items[i].q).font(.barlow(16, .semibold)).foregroundStyle(ROP.ink).multilineTextAlignment(.leading)
+                    }
+                }
+            } footer: { Text(linked("Still stuck on something? Reach us at \(Self.contact).")) }
+        }
+        .ropForm()
+        .ropInlineTitle("FAQs")
+    }
+
+    /// The email address as a tappable link.
+    private func linked(_ text: String) -> AttributedString {
+        var s = AttributedString(text)
+        if let r = s.range(of: Self.contact) {
+            s[r].link = URL(string: "mailto:\(Self.contact)")
+            s[r].foregroundColor = ROP.field
+        }
+        return s
+    }
+}

@@ -21,7 +21,11 @@ struct ScheduleList: View {
     @ObservedObject var live: LivePresenter
     var teamId: String?
     @State private var teamFilter: String?
-    @State private var showPast = false
+    private enum Show { case upcoming, month, history }
+    @State private var show = Show.upcoming
+    @State private var day: DayKey?
+    @State private var openPractice: Practice?
+    private var showPast: Bool { show == .history }
     @State private var builder: BuilderRoute?
     @State private var settingUpSeries = false
 
@@ -44,15 +48,17 @@ struct ScheduleList: View {
                         Button("+ Series") { settingUpSeries = true }.buttonStyle(.ropOutline)
                     }
                 }
-                ROPSegmented(items: [(false, "Upcoming"), (true, "History")], selection: $showPast)
+                ROPSegmented(items: [(.upcoming, "Upcoming"), (.month, "Month"), (.history, "History")], selection: $show)
                 if teamId == nil && store.data.teams.count > 1 { teamChips }
-                if practices.isEmpty {
+                if show == .month {
+                    MonthCalendar(store: store, teamId: team) { day = DayKey(date: $0) }
+                } else if practices.isEmpty {
                     Card {
                         EmptyState(icon: "calendar", title: showPast ? "No past practices" : "Nothing scheduled",
                                    message: !showPast && canPlan ? "Plan a practice so your team knows when and where to show up." : nil)
                     }
                 }
-                ForEach(groupedByDay, id: \.title) { group in
+                if show != .month { ForEach(groupedByDay, id: \.title) { group in
                     SectionLabel(group.title).padding(.top, 6)
                     VStack(spacing: 8) {
                         ForEach(group.items) { p in
@@ -60,12 +66,20 @@ struct ScheduleList: View {
                                 .buttonStyle(.plain)
                         }
                     }
-                }
+                } }
             }
             .padding(16)
         }
         .background(ROP.canvas)
         .fullScreenCover(item: $builder) { PlanScreen(store: store, route: $0) }
+        .sheet(item: $day) { key in
+            DaySheet(store: store, day: key.date, practices: store.practicesByDay(teamId: team)[AppStore.dayKey(key.date, .current)] ?? []) { p in
+                day = nil
+                openPractice = p
+            }
+            .presentationDetents([.medium, .large])
+        }
+        .navigationDestination(item: $openPractice) { PracticeDetailView(store: store, live: live, practice: $0) }
         .sheet(isPresented: $settingUpSeries) { SeriesWizard(store: store, presetTeamId: team) }
         .refreshable { await store.refresh() }
     }

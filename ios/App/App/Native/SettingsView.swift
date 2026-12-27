@@ -47,6 +47,7 @@ struct SettingsView: View {
                 #if DEBUG
                 LabeledContent("Server", value: AppConfig.environmentName)
                 #endif
+                NavigationLink("FAQs") { FAQView() }
                 Link("Terms", destination: AppConfig.websiteURL.appendingPathComponent("terms"))
                 Link("Privacy Policy", destination: AppConfig.websiteURL.appendingPathComponent("privacy"))
             }

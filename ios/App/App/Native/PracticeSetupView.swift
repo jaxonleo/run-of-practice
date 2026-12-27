@@ -176,6 +176,9 @@ final class SetupStore: ObservableObject {
             do {
                 // Let any attendance taps still in flight land first.
                 for _ in 0..<20 where !pending.isEmpty { try? await Task.sleep(nanoseconds: 150_000_000) }
+                await loadSession()
+                await ScrimmageSetup.prepare(try await api(), sessionId: sessionId, practiceId: practice.id,
+                                             present: players.filter { isPresent(player: $0.id) }, userId: userId)
                 for attempt in 0..<2 {
                     await loadSession()
                     let result: StartResult = try await api().rpc("live_session_start", [

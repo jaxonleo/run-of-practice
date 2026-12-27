@@ -46,7 +46,7 @@ extension BuilderModel {
     /// location. Then whatever is already picked, so it can be seen and removed.
     func equipmentChoices(_ kind: AssetKind, selected: [String], store: AppStore) -> [PlanAsset] {
         let team = store.team(teamId)
-        let sport = team?.sport?.nilIfBlank ?? "General"
+        let sport = templateSport ?? team?.sport?.nilIfBlank ?? "General"
         let staff = Set(store.staff(of: teamId).compactMap { $0.userId?.lowercased() })
         return assets.filter { a in
             guard a.type == kind.rawValue else { return false }
@@ -70,7 +70,7 @@ extension BuilderModel {
     }
 
     func addEquipment(_ name: String, _ kind: AssetKind, store: AppStore) async throws -> String {
-        let made = try await store.createAsset(name: name, type: kind.rawValue, sport: store.team(teamId)?.sport ?? "General")
+        let made = try await store.createAsset(name: name, type: kind.rawValue, sport: templateSport ?? store.team(teamId)?.sport ?? "General")
         assets.append(PlanAsset(id: made.id, name: made.name, type: made.type, sport: made.sport, ownerUserId: made.ownerUserId, acquired: true))
         Task { await store.refreshLibrary() }
         return made.id
@@ -85,10 +85,14 @@ extension BuilderModel {
     /// Makes each row's saved equipment match the plan, touching only what differs.
     func syncEquipment(_ api: LiveAPI, table: String, key: String, wanted: [String: [String]]) async throws {
         guard !wanted.isEmpty else { return }
-        struct Row: Decodable { let practiceActivityId: String?; let stationId: String?; let assetId: String }
+        struct Row: Decodable {
+            let practiceActivityId: String?; let stationId: String?
+            let templateActivityId: String?; let templateStationId: String?
+            let assetId: String
+        }
         let rows: [Row] = try await api.select(table, ["select": "\(key),asset_id", "\(key)": "in.(\(wanted.keys.joined(separator: ",")))"])
         var have: [String: Set<String>] = [:]
-        for r in rows { if let id = r.practiceActivityId ?? r.stationId { have[id, default: []].insert(r.assetId) } }
+        for r in rows { if let id = r.practiceActivityId ?? r.stationId ?? r.templateActivityId ?? r.templateStationId { have[id, default: []].insert(r.assetId) } }
         var add: [[String: Any]] = []
         for (id, assets) in wanted {
             let now = have[id] ?? []
@@ -434,7 +438,7 @@ struct StationEditor: View {
     var body: some View {
         List {
             StationFields(store: store, model: model, sport: sport, station: $station) {
-                ROPSection {
+                if !model.isTemplate { ROPSection {
                     if planners.isEmpty, station.delegatedTo == nil {
                         Text("To ask an assistant to plan this station, turn on Share Practice Planning for them in the team's Coaches tab.")
                             .font(.barlow(14)).foregroundStyle(ROP.textMuted)
@@ -457,7 +461,7 @@ struct StationEditor: View {
                 } header: { SectionLabel("Who plans this station") } footer: {
                     if station.delegatedTo != nil { Text("They're asked on their Home screen once you save the practice.") }
                 }
-                ROPSection { LeadPicker(staff: staff, coachId: $station.coachId, helperName: $station.helperName) }
+                ROPSection { LeadPicker(staff: staff, coachId: $station.coachId, helperName: $station.helperName) } }
             }
         }
         .ropForm()

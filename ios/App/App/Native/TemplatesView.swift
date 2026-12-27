@@ -135,6 +135,8 @@ struct TemplateDetailView: View {
     @State private var newName = ""
     @State private var confirmArchive = false
     @State private var adding = false
+    @StateObject private var editor = BuilderModel(practiceId: nil, teamId: "")
+    @State private var editing: BuilderActivity?
     @Environment(\.dismiss) private var dismiss
 
     private var minutes: Int { activities.reduce(0) { $0 + $1.minutes } }
@@ -158,10 +160,10 @@ struct TemplateDetailView: View {
                     ForEach(activities) { a in activityRow(a) }
                         .onMove(perform: move)
                         .onDelete(perform: remove)
-                    Button { adding = true } label: { Label("Add a drill", systemImage: "plus") }
                 } header: { SectionLabel("Activities") } footer: {
-                    Text("Stations, scrimmages and benchmarks are edited on the website.")
+                    if !activities.isEmpty { Text("Tap an activity to edit it.") }
                 }
+                addSection(t)
             } else if let error {
                 Text(error).foregroundStyle(ROP.danger)
             } else {
@@ -181,7 +183,10 @@ struct TemplateDetailView: View {
                 }
             }
         }
-        .task { await load() }
+        .task {
+            await load()
+            await editor.loadForTemplate(store, templateId: templateId, sport: template?.sport)
+        }
         .alert("Rename template", isPresented: $renaming) {
             TextField("Template name", text: $newName)
             Button("Save") { rename() }
@@ -193,12 +198,50 @@ struct TemplateDetailView: View {
         .sheet(isPresented: $adding) {
             DrillChooser(store: store, sport: template?.sport) { drill in add(drill) }
         }
+        .sheet(item: $editing) { a in
+            ActivityEditor(store: store, model: editor, activity: a, sport: template?.sport) { save($0) }
+        }
+    }
+
+    private func addSection(_ t: PracticeTemplate) -> some View {
+        ROPSection("Add") {
+            Button { adding = true } label: { Label("Drill from My Drills", systemImage: "figure.run") }
+            Button { editing = BuilderActivity() } label: { Label("Custom activity", systemImage: "square.and.pencil") }
+            Button {
+                editing = BuilderActivity(type: "station_block", name: "Stations",
+                                          stations: [BuilderStation(name: "Station 1"), BuilderStation(name: "Station 2")])
+            } label: { Label("Station block", systemImage: "square.grid.2x2") }
+            Menu {
+                ForEach(BuilderComponent.checklists, id: \.name) { c in
+                    Button { save(BuilderActivity(type: "checklist", name: c.name, minutes: c.minutes)) } label: { Label(c.name, systemImage: c.icon) }
+                }
+                if BuilderComponent.scrimmageSports.contains(t.sport?.lowercased() ?? "") {
+                    Button { save(.scrimmage(sport: t.sport, lib: store.data.library)) } label: { Label("Scrimmage", systemImage: "baseball.diamond.bases") }
+                }
+            } label: { Label("Intro, closer, checklist and more", systemImage: "checklist") }
+        }
+    }
+
+    /// Opens the Builder's editor on the activity as it is on the server now.
+    private func edit(_ a: PracticeTemplate.Activity) {
+        Task {
+            do {
+                guard let row = try await store.templateActivities(templateId).first(where: { $0.id == a.id }) else { await load(); return }
+                editing = row.builder()
+            } catch { self.error = libraryErrorMessage(error) }
+        }
+    }
+
+    private func save(_ a: BuilderActivity) {
+        let position = (activities.map(\.position).max() ?? -1) + 1
+        run { try await editor.saveTemplateActivity(a, templateId: templateId, position: position, store: store) }
     }
 
     private func activityRow(_ a: PracticeTemplate.Activity) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
                 Text(a.label).font(.condensed(18, .bold)).foregroundStyle(ROP.ink)
+                    .accessibilityAddTraits(.isButton).accessibilityHint("Edits this activity")
                 if a.type != "activity" {
                     Text(a.label == typeLabel(a.type) ? "" : typeLabel(a.type)).font(.barlow(12)).foregroundStyle(ROP.textDim)
                 }
@@ -217,6 +260,9 @@ struct TemplateDetailView: View {
                 Text(a.stations.compactMap(\.name).joined(separator: " · ")).font(.barlow(14)).foregroundStyle(ROP.textMuted)
             }
         }
+        .contentShape(Rectangle())
+        .onTapGesture { edit(a) }
+        .accessibilityAction(named: "Edit") { edit(a) }
     }
 
     private func typeLabel(_ type: String) -> String {

@@ -259,9 +259,10 @@ struct GoalsView: View {
     @ObservedObject var store: AppStore
     let team: Team
     @StateObject private var model: GoalsModel
-    @State private var view = 0
+    @State private var view: Int
 
-    init(store: AppStore, team: Team) {
+    init(store: AppStore, team: Team, history: Bool = false) {
+        _view = State(initialValue: history ? 2 : 0)
         self.store = store
         self.team = team
         _model = StateObject(wrappedValue: GoalsModel(teamId: team.id))

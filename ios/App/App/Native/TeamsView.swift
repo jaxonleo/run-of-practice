@@ -67,6 +67,8 @@ struct TeamDetailView: View {
     @State private var editingTeam = false
     @State private var tab: Tab
     @StateObject private var equipment = EquipmentModel()
+    /// Goals & Insights starts on History (from Home's unreviewed note notice).
+    private let opensHistory: Bool
     @State private var section = 0
     @State private var sort: RosterSort = .firstName
     @State private var invites: [TeamInvite] = []
@@ -76,7 +78,8 @@ struct TeamDetailView: View {
     @State private var removeCoach: StaffMember?
     @State private var actionError: String?
 
-    init(store: AppStore, live: LivePresenter, team: Team, tab: Tab = .schedule) {
+    init(store: AppStore, live: LivePresenter, team: Team, tab: Tab = .schedule, history: Bool = false) {
+        opensHistory = history
         _tab = State(initialValue: tab)
         self.store = store
         self.live = live
@@ -95,7 +98,7 @@ struct TeamDetailView: View {
             case .schedule: ScheduleList(store: store, live: live, teamId: team.id)
             case .roster: rosterTab
             case .equipment: EquipmentView(store: store, model: equipment, teamSport: team.sport)
-            case .goals: GoalsView(store: store, team: team)
+            case .goals: GoalsView(store: store, team: team, history: opensHistory)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
