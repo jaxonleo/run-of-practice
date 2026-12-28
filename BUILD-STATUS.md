@@ -1,6 +1,6 @@
 # Run of Practice — Build Status
 
-**Last updated:** 2026-12-27 (second session; **branch `launch-readiness`, not merged; migration `20261229000000` and the softball drills on staging only**) -- everything from the launch readiness review: the iPhone keeps running practice with no signal, ready-made and sample practices, paste-in rosters, 46 softball drills, link previews and search files, a support page, a shorter home page on phones, a reviewer sign-in, and two live bugs fixed (finished practices shown as not run; checklists missing from the live screen). To ship it: "Launch: what's left" in Known gaps.
+**Last updated:** 2026-12-27 (second session; **on `main`; migration `20261229000000`, the softball drills and the website shipped to staging and production**; the app part waits for the App Store release) -- everything from the launch readiness review: the iPhone keeps running practice with no signal, ready-made and sample practices, paste-in rosters, 46 softball drills, link previews and search files, a support page, a shorter home page on phones, a reviewer sign-in, and two live bugs fixed in the app (finished practices shown as not run; checklists missing from the live screen). Next steps: "Launch: what's left" in Known gaps.
 
 **Previous:** 2026-12-27 (**on `main`; migration `20261228000000` shipped to staging and production**; Release build installed on Jax's iPhone, the App Store release still to come) -- Jax's first round of feedback from the production build on a real iPhone: Watch connection, behind-schedule message, sign-in confirmation, Builder and library picker rework, past-practice wording, reminders and sounds in one place. See the 2026-12-27 Session Log entry.
 
@@ -399,7 +399,7 @@ A live-practice-orchestration app for youth sports coaches: build a practice pla
 - One-tap **Practice Setup View** on Home's next-practice hero card, for any signed-in coach (head coach or assistant): finds/creates a preview token for that practice and opens the same `/preview/:token` page a shared link would, reusing the identical component/query rather than a second one. Always visible once a plan exists, deliberately not time-gated the way the anonymous link is — that gating exists only because the anon link has no auth, which doesn't apply to a signed-in staff member.
 - Player data is minimized (first name + last-initial + jersey), everything else (equipment, coaching points, location) is shown in full — a deliberate privacy choice, not an oversight.
 
-### Ready-made practices, sample practice, paste-in roster (2026-12-27, branch `launch-readiness`)
+### Ready-made practices, sample practice, paste-in roster (2026-12-27; website live, app with the App Store release)
 - **Ready-made practices:** 60 and 90 minutes for Baseball, Softball, Basketball, Soccer, Football, Lacrosse and Volleyball, and a plain outline for other sports. Builder, "Start with a Plan" (web and app). Written once in `scripts/build_starter_practices.mjs`, which writes the website's and the app's copy; edit there. They carry their own drill text, so they never count toward library or template limits. They total 2 minutes under their length because the live screen gives a station block an intro the plan total leaves out.
 - **Sample practice:** `/sample` on the website (no account), and in the app from Getting Started or Home "?" . Made-up players, nothing saved or sent.
 - **Paste a roster:** web `src/roster.js`, app `RosterParser.swift`, both tested against `src/rosterPasteCases.json`. Saves in one request: all or nothing.
@@ -407,7 +407,7 @@ A live-practice-orchestration app for youth sports coaches: build a practice pla
 - **Sports with drills:** `SPORTS_WITH_DRILLS` in `constants.js`; choosing another sport says there are no ready-made drills yet.
 
 ### Public landing page, feedback, and legal
-- **2026-12-27 (branch `launch-readiness`):** `/support` page; `og.png`, page description, `robots.txt` and `sitemap.xml`; on phones the later feature sections sit behind "See Every Feature" (17,800 to about 10,000 pixels tall).
+- **2026-12-27:** `/support` page; `og.png`, page description, `robots.txt` and `sitemap.xml`; on phones the later feature sections sit behind "See Every Feature" (17,800 to about 10,000 pixels tall).
 - `/` is adaptive on session state: signed-out renders `LandingPage`, signed-in renders the app — deliberately not a hard route split, so an installed PWA icon (`start_url: '/'`) keeps launching straight into the app.
 - Landing page is a full 14-section product-walkthrough marketing site with real app CSS-class-built visuals (not screenshots, not stylized mockups) using realistic sample data — pixel-consistent with the actual UI by construction.
 - `/terms`, `/privacy` render final, attorney-cleared copy via a single catch-all `vercel.json` rewrite.
@@ -533,7 +533,7 @@ Production is confirmed on Supabase's **Micro** compute tier (`max_connections=6
   - **Phase 6, App Store: not started.** Settings (only profile and sign out today), plan shown with no purchase path or pricing link (App Store anti-steering; lock notices neutral), in-app account deletion, onboarding, remove the unused Capacitor dependency, production build against production (needs the production Associated Domains/AASA and the production migrations from this branch), TestFlight, submission. Org mode and the founder admin screens come after this.
   - **Recommended build order from here (proposed 2026-11-13; Jax chose "Home, then Builder", both done 2026-11-14):** (1) Home parity for what already has a screen (This Week, Up Next with plan status, invites/banners), so the first screen says what's coming; (2) the Practice Builder plus Schedule a practice, since without them the app can't stand alone; (3) roster and staff editing (done 2026-11-14); (4) Goals & Insights with Development Pulse on Home (done 2026-11-14); (5) history and player profiles (done 2026-11-14, except benchmark results on the profile); (6) phase 2 leftovers (equipment, helper screen, Siri) and phase 3 reminders; (7) phase 6. TestFlight could reasonably start after (2)-(3).
 - **Launch: what's left (2026-12-27, all of it needs Jax).** In order:
-  1. **Ship `launch-readiness`** ("ship it"): `db:push:prod` (`20261229000000`, inserts only), then `ONLY=Softball PROJECT_REF=<production ref> node scripts/import-public-library.mjs`, then merge to `main` (deploys the website). Migration and import first, because the new site says softball has drills. Then check a shared link's preview and submit `sitemap.xml` in Google Search Console.
+  1. ~~Ship `launch-readiness`~~ **done 2026-12-27.** Still to do: check a shared link's preview in Messages, and submit `https://www.runofpractice.com/sitemap.xml` in Google Search Console.
   2. **One real Pro purchase and refund** on the live site: Pro turns on, the receipt arrives, Stripe shows the webhook delivered, a refund and cancel end Pro. None had happened as of 2026-12-27 (0 webhook rows).
   3. **Reviewer account on production:** in the Supabase dashboard add user `appreview@runofpractice.com` with a password and auto-confirm, open the app with it once to give a name, then run `scripts/seed_demo_team.mjs` (its header has the command). Run it again right before submitting so the practices are upcoming. The password goes only in App Store Connect.
   4. **TestFlight**, then the field test below.
@@ -774,7 +774,9 @@ Every session's work gets one dated, numbered entry below, **newest first**. Whe
 
 Sessions are grouped by theme rather than strictly re-sorted when a later session revisits an earlier decision — check the inline dates in each entry if exact ordering matters. Numbering is sequential per work session (a same-day follow-up is "Nth session continued," not a new number).
 
-### 2026-12-27 (second session; branch `launch-readiness`, staging only) -- launch readiness
+### 2026-12-27 (second session) -- launch readiness
+
+**Shipped 2026-12-27, 10:22 PM Arizona** on Jax's "ship it": activity check SAFE, backup `20261227_222159`, migration `20261229000000`, softball import (46 drills, 73 tags, same as staging), then `main` at `f5074e6`. Checked on www.runofpractice.com signed out: home, sample practice, support, preview image, robots and sitemap. The app changes are in `main` but reach coaches only with a new app build.
 
 Jax asked for a readiness review ("see what coaches will think"), then to act on all of it without checking in. Built: see "Ready-made practices, sample practice, paste-in roster" in the feature inventory, 46 softball drills with 7 skill categories, the public page changes, the reviewer sign-in (`AppConfig.reviewEmail` asks for a password; every other address still gets a code) and `scripts/seed_demo_team.mjs`. Home's plan chip compares planned minutes with the booked time. The app's "?" is a Help menu.
 
