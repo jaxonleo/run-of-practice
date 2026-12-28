@@ -158,9 +158,15 @@ struct TemplateDetailView: View {
                 if let error { Text(error).foregroundStyle(ROP.danger) }
                 ROPSection {
                     if activities.isEmpty { Text("No activities yet.").foregroundStyle(ROP.textDim) }
-                    ForEach(activities) { a in activityRow(a) }
-                        .onMove(perform: move)
-                        .onDelete(perform: remove)
+                    ForEach(activities) { a in
+                        activityRow(a)
+                            .contextMenu {
+                                Button { edit(a) } label: { Label("Edit", systemImage: "pencil") }
+                                Button(role: .destructive) { remove(a.id) } label: { Label("Remove", systemImage: "trash") }
+                            }
+                            .planRow()
+                    }
+                    .onMove(perform: move)
                 } header: { SectionLabel("Activities") } footer: {
                     if !activities.isEmpty { Text("Tap an activity to edit it.") }
                 }
@@ -172,11 +178,12 @@ struct TemplateDetailView: View {
             }
         }
         .ropForm()
+        // Always: the drag handles are there from the start.
+        .environment(\.editMode, .constant(.active))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 if template != nil {
-                    EditButton()
                     Menu {
                         Button { newName = template?.name ?? ""; renaming = true } label: { Label("Rename", systemImage: "pencil") }
                         Button(role: .destructive) { confirmArchive = true } label: { Label("Delete template", systemImage: "trash") }
@@ -200,27 +207,22 @@ struct TemplateDetailView: View {
             DrillChooser(store: store, sport: template?.sport) { drill in add(drill) }
         }
         .sheet(item: $editing) { a in
-            ActivityEditor(store: store, model: editor, activity: a, sport: template?.sport) { save($0) }
+            ActivityEditor(store: store, model: editor, activity: a, sport: template?.sport,
+                           onRemove: activities.contains { $0.id == a.id } ? { remove(a.id) } : nil) { save($0) }
         }
     }
 
     private func addSection(_ t: PracticeTemplate) -> some View {
-        ROPSection("Add") {
-            Button { adding = true } label: { Label("Drill from My Drills", systemImage: "figure.run") }
-            Button { editing = BuilderActivity() } label: { Label("Custom activity", systemImage: "square.and.pencil") }
-            Button {
+        AddToPlanSection(
+            onLibrary: { adding = true },
+            onStations: {
                 editing = BuilderActivity(type: "station_block", name: "Stations",
                                           stations: [BuilderStation(name: "Station 1"), BuilderStation(name: "Station 2")])
-            } label: { Label("Station block", systemImage: "square.grid.2x2") }
-            Menu {
-                ForEach(BuilderComponent.checklists, id: \.name) { c in
-                    Button { save(BuilderActivity(type: "checklist", name: c.name, minutes: c.minutes)) } label: { Label(c.name, systemImage: c.icon) }
-                }
-                if BuilderComponent.scrimmageSports.contains(t.sport?.lowercased() ?? "") {
-                    Button { save(.scrimmage(sport: t.sport, lib: store.data.library)) } label: { Label("Scrimmage", systemImage: "baseball.diamond.bases") }
-                }
-            } label: { Label("Intro, closer, checklist and more", systemImage: "checklist") }
-        }
+            },
+            onCustom: { editing = BuilderActivity() },
+            onChecklist: { c in save(BuilderActivity(type: "checklist", name: c.name, minutes: c.minutes)) },
+            onScrimmage: BuilderComponent.scrimmageSports.contains(t.sport?.lowercased() ?? "")
+                ? { save(.scrimmage(sport: t.sport, lib: store.data.library)) } : nil)
     }
 
     /// Opens the Builder's editor on the activity as it is on the server now.
@@ -250,11 +252,7 @@ struct TemplateDetailView: View {
                 if a.type == "station_block" {
                     Text("\(a.minutes) min").font(.mono(14, .medium)).foregroundStyle(ROP.field)
                 } else {
-                    Stepper(value: Binding(get: { a.durationMinutes ?? 0 }, set: { setMinutes(a, $0) }), in: 0...180) {
-                        Text("\(a.durationMinutes ?? 0) min").font(.mono(14, .medium)).foregroundStyle(ROP.field)
-                            .frame(maxWidth: .infinity, alignment: .trailing)
-                    }
-                    .fixedSize()
+                    Text("\(a.durationMinutes ?? 0) min").font(.mono(14, .medium)).foregroundStyle(ROP.field)
                 }
             }
             if !a.stations.isEmpty {
@@ -292,26 +290,15 @@ struct TemplateDetailView: View {
         }
     }
 
-    private func setMinutes(_ a: PracticeTemplate.Activity, _ m: Int) {
-        guard let i = activities.firstIndex(where: { $0.id == a.id }) else { return }
-        let old = activities[i]
-        activities[i] = PracticeTemplate.Activity(id: old.id, position: old.position, type: old.type, name: old.name,
-                                                  durationMinutes: m, libraryActivityId: old.libraryActivityId,
-                                                  archivedAt: old.archivedAt, templateStationBlocks: old.templateStationBlocks)
-        let id = a.id
-        Task { try? await store.setTemplateActivityMinutes(id, m); onChange() }
-    }
-
     private func move(_ from: IndexSet, _ to: Int) {
         activities.move(fromOffsets: from, toOffset: to)
         let ids = activities.map(\.id)
         run { try await store.reorderTemplateActivities(ids) }
     }
 
-    private func remove(_ offsets: IndexSet) {
-        let ids = offsets.map { activities[$0].id }
-        activities.remove(atOffsets: offsets)
-        run { for id in ids { try await store.removeTemplateActivity(id) } }
+    private func remove(_ id: String) {
+        withAnimation { activities.removeAll { $0.id == id } }
+        run { try await store.removeTemplateActivity(id) }
     }
 
     private func rename() {
@@ -329,54 +316,5 @@ struct TemplateDetailView: View {
     private func add(_ drill: Drill) {
         let position = (activities.map(\.position).max() ?? -1) + 1
         run { try await store.addDrill(drill, toTemplate: templateId, position: position) }
-    }
-}
-
-/// Pick one of my drills (search; the template's sport first).
-struct DrillChooser: View {
-    @ObservedObject var store: AppStore
-    let sport: String?
-    let onPick: (Drill) -> Void
-    /// Beside the plan on iPad: stays open so several drills can go in.
-    var inPanel = false
-    @State private var added = 0
-    @State private var query = ""
-    @Environment(\.dismiss) private var dismiss
-
-    private var drills: [Drill] {
-        let q = query.trimmingCharacters(in: .whitespaces)
-        return store.data.library.drills
-            .filter { q.isEmpty || $0.name.localizedCaseInsensitiveContains(q) }
-            .sorted { a, b in
-                let sa = a.sport == sport, sb = b.sport == sport
-                return sa != sb ? sa : a.name.localizedCaseInsensitiveCompare(b.name) == .orderedAscending
-            }
-    }
-
-    var body: some View {
-        NavigationStack {
-            List(drills) { d in
-                Button { onPick(d); if inPanel { added += 1 } else { dismiss() } } label: {
-                    HStack {
-                        VStack(alignment: .leading) {
-                            Text(d.name).font(.barlow(16, .semibold)).foregroundStyle(ROP.ink)
-                            Text(d.sport).font(.barlow(13)).foregroundStyle(ROP.textDim)
-                        }
-                        Spacer()
-                        if let m = d.durationMinutes { Text("\(m) min").font(.mono(13)).foregroundStyle(ROP.field) }
-                        if inPanel { Image(systemName: "plus.circle.fill").font(.system(size: 20)).foregroundStyle(ROP.field) }
-                    }
-                    .contentShape(Rectangle())
-                }
-                .ropRow()
-                .accessibilityHint("Adds this drill to the plan")
-            }
-            .ropForm()
-            .sensoryFeedback(.success, trigger: added)
-            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search my drills")
-            .navigationTitle("Add a drill")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { if !inPanel { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } } }
-        }
     }
 }

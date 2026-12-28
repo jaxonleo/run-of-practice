@@ -24,6 +24,12 @@ final class WatchStore: NSObject, ObservableObject {
     @Published private(set) var now = Date()
     @Published private(set) var sending = false
     @Published var errorMessage: String?
+    /// The iPhone answers right now (the app there needn't be open).
+    @Published private(set) var phoneReachable = false
+    /// How long before the end the wrist taps, in seconds (0: no warning).
+    private var warningSeconds = 120
+    /// Over, and already seen as over: not shown again.
+    private var finishedSession = ""
 
     private var ticker: Timer?
     private var pollTask: Task<Void, Never>?
@@ -48,7 +54,9 @@ final class WatchStore: NSObject, ObservableObject {
 
     func becameActive() {
         foreground = true
+        if let session, session.status != "active" { finishedSession = session.id; clearPractice() }
         resume()
+        checkPhone()
         syncWorkout()
     }
 
@@ -110,12 +118,18 @@ final class WatchStore: NSObject, ObservableObject {
 
     // MARK: Phone hand-off
 
+    /// With no practice yet, ask the phone instead of only waiting to be told.
+    fileprivate func checkPhone() {
+        phoneReachable = WCSession.default.activationState == .activated && WCSession.default.isReachable
+        if phoneReachable && !hasPractice { Task { _ = await refreshFromPhone() } }
+    }
+
     fileprivate func apply(context: [String: Any]) {
         guard (context["active"] as? Bool) == true,
               let urlString = context["supabaseUrl"] as? String, let url = URL(string: urlString),
               let anonKey = context["anonKey"] as? String,
               let token = context["controlToken"] as? String,
-              let sid = context["sessionId"] as? String else {
+              let sid = context["sessionId"] as? String, sid != finishedSession else {
             // Practice over (or nothing live): back to the waiting screen.
             if session?.status == "active" || api == nil { clearPractice() }
             return
@@ -131,6 +145,7 @@ final class WatchStore: NSObject, ObservableObject {
         userId = ((context["userId"] as? String) ?? "").lowercased()
         practiceId = (context["practiceId"] as? String) ?? ""
         teamName = (context["teamName"] as? String) ?? ""
+        warningSeconds = (context["warningSeconds"] as? Int) ?? 120
     }
 
     private func clearPractice() {
@@ -214,7 +229,7 @@ final class WatchStore: NSObject, ObservableObject {
         guard p.isActive, !p.isPaused, p.phaseSeconds > 0 else { return }
         let key = p.phaseKey
         let remaining = p.remaining
-        if p.phaseSeconds > 150, remaining <= 120, remaining > 115, warnedKey != key {
+        if warningSeconds > 0, p.phaseSeconds > warningSeconds + 30, remaining <= Double(warningSeconds), remaining > Double(warningSeconds) - 5, warnedKey != key {
             warnedKey = key
             WKInterfaceDevice.current().play(.notification)
         }
@@ -232,7 +247,14 @@ final class WatchStore: NSObject, ObservableObject {
 extension WatchStore: WCSessionDelegate {
     nonisolated func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState, error: Error?) {
         let context = session.receivedApplicationContext
-        Task { @MainActor in self.apply(context: context) }
+        Task { @MainActor in
+            if !context.isEmpty { self.apply(context: context) }
+            self.checkPhone()
+        }
+    }
+
+    nonisolated func sessionReachabilityDidChange(_ session: WCSession) {
+        Task { @MainActor in self.checkPhone() }
     }
 
     nonisolated func session(_ session: WCSession, didReceiveApplicationContext applicationContext: [String: Any]) {

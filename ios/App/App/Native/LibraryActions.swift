@@ -197,6 +197,26 @@ extension AppStore {
         return source.filter { s in !mine.contains { $0.name.lowercased() == s.name.lowercased() && $0.type == s.type } }
     }
 
+    /// My own equipment for someone else's list, matched by name and type;
+    /// what I don't have is created, marked acquired only if I said I have it.
+    func myEquipment(matching source: [Asset], sport: String, acquired: Bool) async throws -> [String] {
+        var pool = data.library.assets.filter { $0.ownerUserId?.lowercased() == userId && $0.archivedAt == nil }
+        var ids: [String] = []
+        for s in source {
+            let same = pool.filter { $0.name.lowercased() == s.name.lowercased() && $0.type == s.type }
+            // One already on the list to get counts too, so it's never listed twice.
+            if let match = same.first(where: { $0.acquired != false }) ?? same.first {
+                if acquired, match.acquired == false { try? await changeAsset(match.id, ["acquired": true]) }
+                ids.append(match.id); continue
+            }
+            if let made = try? await createAsset(name: s.name, type: s.type, sport: s.sport ?? sport, acquired: acquired) {
+                ids.append(made.id); pool.append(made)
+            }
+        }
+        if ids.contains(where: { id in !data.library.assets.contains { $0.id == id } }) { await refreshLibrary() }
+        return ids
+    }
+
     /// copyDrillToMyLibrary: a copy that remembers where it came from, with
     /// equipment resolved into my own (created as needed; marked acquired
     /// only if I chose to add it) and only the global skill tags.
@@ -214,16 +234,7 @@ extension AppStore {
         let created: [NamedRow] = try await api.insert("activity_library", row, select: "id,name")
         guard let newId = created.first?.id else { throw LiveAPI.Failure(message: "The copy wasn't saved.") }
 
-        var pool = data.library.assets.filter { $0.ownerUserId?.lowercased() == userId && $0.archivedAt == nil }
-        var assetIds: [String] = []
-        for s in source {
-            if let match = pool.first(where: { $0.name.lowercased() == s.name.lowercased() && $0.type == s.type && $0.acquired != false }) {
-                assetIds.append(match.id); continue
-            }
-            if let made = try? await createAsset(name: s.name, type: s.type, sport: s.sport ?? drill.sport, acquired: addEquipment) {
-                assetIds.append(made.id); pool.append(made)
-            }
-        }
+        let assetIds = (try? await myEquipment(matching: source, sport: drill.sport, acquired: addEquipment)) ?? []
         if !assetIds.isEmpty {
             try? await api.insertRows("activity_library_equipment", assetIds.map { ["activity_library_id": newId, "asset_id": $0] })
         }
@@ -330,10 +341,6 @@ extension AppStore {
 
     func archiveTemplate(_ id: String) async throws {
         try await api().patch("templates", filter: ["id": "eq.\(id)"], values: ["archived_at": isoNow()])
-    }
-
-    func setTemplateActivityMinutes(_ activityId: String, _ minutes: Int) async throws {
-        try await api().patch("template_activities", filter: ["id": "eq.\(activityId)"], values: ["duration_minutes": minutes])
     }
 
     func removeTemplateActivity(_ activityId: String) async throws {

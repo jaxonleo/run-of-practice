@@ -21,14 +21,6 @@ final class PushRouter: NSObject, ObservableObject, UNUserNotificationCenterDele
     static let shared = PushRouter()
     @Published var pending: PushRoute?
 
-    static var environment: String {
-        #if DEBUG
-        return "sandbox"
-        #else
-        return "production"
-        #endif
-    }
-
     func install() { UNUserNotificationCenter.current().delegate = self }
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async
@@ -58,11 +50,14 @@ extension AppStore {
     /// Home, the Reminders screen, or when a practice goes live.
     func setUpReminders() async {
         UIApplication.shared.registerForRemoteNotifications()
+        // The warning time chosen on another device, for the live screen.
+        if let rows: [ReminderSetting] = try? await api().rpc("get_my_reminder_settings", [:]),
+           let w = rows.first(where: { $0.kind == "live_warning" }) { CuePrefs.keep(w) }
     }
 
     func registerDevice(token: String) async {
         UserDefaults.standard.set(token, forKey: "rop.deviceToken")
-        _ = try? await api().call("register_device_push", ["p_device_token": token, "p_environment": PushRouter.environment])
+        _ = try? await api().call("register_device_push", ["p_device_token": token, "p_environment": PushServer.environment])
     }
 
     /// Before signing out: this device stops getting this coach's reminders.
@@ -98,6 +93,13 @@ struct ReminderAskCard: View {
                 Button("Not now") { onAnswer(false) }.buttonStyle(ROPButtonStyle(kind: .ghost))
             }
         }
+    }
+}
+
+extension CuePrefs {
+    static func keep(_ setting: ReminderSetting) {
+        UserDefaults.standard.set(setting.enabled, forKey: warningOnKey)
+        if let m = setting.leadMinutes { UserDefaults.standard.set(m, forKey: warningMinutesKey) }
     }
 }
 
@@ -159,10 +161,16 @@ struct RemindersSettingsView: View {
     @State private var failed = false
     @State private var systemDenied = false
     @State private var undecided = false
+    @State private var allowed = false
+    @State private var testing = false
+    @State private var testResult: String?
+    @AppStorage(CuePrefs.warningOnKey) private var warningOn = true
+    @AppStorage(CuePrefs.warningMinutesKey) private var warningMinutes = 2
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         List {
+            if allowed { notificationsOn }
             if undecided {
                 ROPSection {
                     Button("Allow notifications") { Task { await NotificationAsk.ask(); await checkSystem() } }
@@ -186,7 +194,9 @@ struct RemindersSettingsView: View {
             if failed {
                 ROPSection { Text("Couldn't load your reminder settings. Pull to try again.").foregroundStyle(ROP.textMuted) }
             }
+            LiveCuesSection(warningOn: $warningOn, minutes: $warningMinutes, canChangeWarning: settings[Self.warning] != nil, onChange: saveWarning)
             if loaded {
+                SectionLabel("Before and after practice").listRowBackground(Color.clear).listRowSeparator(.hidden)
                 ForEach(ReminderKind.all, id: \.kind) { k in
                     ROPSection {
                         Toggle(isOn: binding(k).enabled) {
@@ -203,7 +213,7 @@ struct RemindersSettingsView: View {
                     }
                 }
                 ROPSection {
-                    Text("Reminders apply to every device you're signed in on. Two-minute and Time alerts during a live practice are always on.")
+                    Text("Reminders apply to every device you're signed in on. The alert when time\u{2019}s up during a live practice is always on.")
                         .font(.barlow(13)).foregroundStyle(ROP.textDim)
                 }
                 .listRowBackground(Color.clear)
@@ -217,6 +227,38 @@ struct RemindersSettingsView: View {
         .task { await load() }
         .refreshable { await load() }
         .onChange(of: scenePhase) { _, p in if p == .active { Task { await checkSystem() } } }
+    }
+
+    private static let warning = "live_warning"
+
+    private var notificationsOn: some View {
+        ROPSection {
+            HStack {
+                Label("Notifications are on", systemImage: "checkmark.circle.fill").foregroundStyle(ROP.field)
+                Spacer()
+            }
+            Button(testing ? "Sending…" : "Send a test reminder") { Task { await sendTest() } }.disabled(testing)
+        } footer: {
+            Text(testResult ?? "Lock your \(Pad.deviceName) after tapping to see it there.")
+        }
+    }
+
+    private func sendTest() async {
+        testing = true
+        defer { testing = false }
+        do {
+            let n: Int = try await store.api().rpc("send_my_test_reminder", [:])
+            testResult = n == 0
+                ? "This \(Pad.deviceName) isn\u{2019}t set up for reminders yet. Close the app, open it again, then try once more."
+                : "Sent. It should arrive within a few seconds."
+        } catch { testResult = "Couldn\u{2019}t send it. Check your connection and try again." }
+    }
+
+    /// The server sends the warning to a locked phone, so it has to agree.
+    private func saveWarning() {
+        settings[Self.warning]?.enabled = warningOn
+        settings[Self.warning]?.leadMinutes = warningMinutes
+        save(Self.warning)
     }
 
     /// The saved lead, plus the standard choices (a lead set on another device stays selectable).
@@ -241,13 +283,16 @@ struct RemindersSettingsView: View {
         do {
             let rows: [ReminderSetting] = try await store.api().rpc("get_my_reminder_settings", [:])
             settings = Dictionary(rows.map { ($0.kind, $0) }, uniquingKeysWith: { a, _ in a })
+            if let w = settings[Self.warning] { CuePrefs.keep(w) }
             loaded = true; failed = false
         } catch { failed = !loaded }
     }
 
     private func checkSystem() async {
         undecided = await NotificationAsk.undecided()
-        systemDenied = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus == .denied
+        let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+        systemDenied = status == .denied
+        allowed = !undecided && !systemDenied
     }
 
     private func save(_ kind: String) {

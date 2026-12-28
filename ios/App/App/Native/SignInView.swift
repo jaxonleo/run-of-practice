@@ -8,6 +8,8 @@ struct SignInView: View {
     @State private var code = ""
     @State private var codeSent = false
     @State private var working = false
+    @State private var resent = false
+    @State private var resendIn = 0
     @State private var error: String?
     @FocusState private var focused: Bool
 
@@ -64,10 +66,18 @@ struct SignInView: View {
                     .disabled(trimmedEmail.isEmpty || working)
                 legal
             } else {
-                Text("Enter your code").font(.condensed(26, .black)).foregroundStyle(ROP.ink)
-                (Text("We emailed ") + Text(trimmedEmail).bold() + Text(". Tap ") + Text("Sign in to Run of Practice").bold()
-                    + Text(" in that email on this \(Pad.deviceName), or enter the code from it here."))
-                    .font(.barlow(15)).foregroundStyle(ROP.textMuted)
+                HStack(spacing: 12) {
+                    Image(systemName: "checkmark.circle.fill").font(.system(size: 34)).foregroundStyle(ROP.field)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(resent ? "Email sent again" : "Email sent").font(.condensed(26, .black)).foregroundStyle(ROP.ink)
+                        Text(trimmedEmail).font(.barlow(15, .semibold)).foregroundStyle(ROP.inkSoft).lineLimit(1).minimumScaleFactor(0.7)
+                    }
+                }
+                .accessibilityElement(children: .combine)
+                (Text("Tap ") + Text("Sign in to Run of Practice").bold() + Text(" in the email, or enter its code below. Not there? Check your spam folder."))
+                    .font(.barlow(15)).foregroundStyle(ROP.textMuted).fixedSize(horizontal: false, vertical: true)
+                mailButtons
                 TextField("Code", text: $code)
                     .textFieldStyle(ROPTextFieldStyle())
                     .font(.mono(22, .medium))
@@ -83,13 +93,19 @@ struct SignInView: View {
                         if digits.count == 8 { verify() }
                     }
                 errorText
-                Button(working ? "Verifying…" : "Verify & Sign In", action: verify)
-                    .buttonStyle(.ropPrimary)
-                    .disabled(trimmedCode.isEmpty || working)
+                if !trimmedCode.isEmpty {
+                    Button(working ? "Verifying…" : "Verify & Sign In", action: verify)
+                        .buttonStyle(.ropPrimary)
+                        .disabled(working)
+                }
                 Button("Use a different email") {
-                    codeSent = false; code = ""; error = nil; focused = true
+                    codeSent = false; code = ""; error = nil; resent = false; resendIn = 0; focused = true
                 }
                 .buttonStyle(.ropGhost)
+                Button(resendIn > 0 ? "Send again in \(resendIn)s" : "Send the email again") { sendCode() }
+                    .font(.barlow(15, .semibold)).foregroundStyle(resendIn > 0 ? ROP.textDim : ROP.field)
+                    .disabled(resendIn > 0 || working)
+                    .frame(maxWidth: .infinity, minHeight: 32)
             }
         }
         .padding(.horizontal, 20)
@@ -101,6 +117,34 @@ struct SignInView: View {
                 .fill(ROP.surface)
                 .ignoresSafeArea(edges: .bottom)
         )
+    }
+
+    /// One tap to the inbox: the coach's mail app, with any others below it.
+    @ViewBuilder private var mailButtons: some View {
+        let apps = MailApp.installed(for: trimmedEmail)
+        if let first = apps.first {
+            Button { UIApplication.shared.open(first.url) } label: { Label("Open \(first.name)", systemImage: "envelope.fill") }
+                .buttonStyle(.ropPrimary)
+            if apps.count > 1 {
+                HStack(spacing: 18) {
+                    ForEach(apps.dropFirst(), id: \.name) { app in
+                        Button("Open \(app.name)") { UIApplication.shared.open(app.url) }
+                            .font(.barlow(15, .semibold)).foregroundStyle(ROP.field)
+                    }
+                }
+                .frame(maxWidth: .infinity, minHeight: 32)
+            }
+        }
+    }
+
+    private func countDown() {
+        resendIn = 60
+        Task {
+            while resendIn > 0 {
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                resendIn = max(0, resendIn - 1)
+            }
+        }
     }
 
     @ViewBuilder private var errorText: some View {
@@ -129,8 +173,12 @@ struct SignInView: View {
         Task {
             do {
                 try await auth.sendCode(to: trimmedEmail)
+                resent = codeSent
                 codeSent = true
-                focused = true
+                // The keyboard stays down: the email is the next step.
+                focused = false
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+                countDown()
             } catch {
                 self.error = error.localizedDescription
             }
@@ -149,6 +197,28 @@ struct SignInView: View {
             }
             working = false
         }
+    }
+}
+
+/// The mail apps on this phone. Their schemes are listed in Info.plist
+/// (LSApplicationQueriesSchemes), which is what lets the app ask.
+struct MailApp {
+    let name: String
+    let url: URL
+    /// Addresses this app is the likely home of.
+    var domains: [String] = []
+
+    private static let all = [
+        MailApp(name: "Mail", url: URL(string: "message://")!),
+        MailApp(name: "Gmail", url: URL(string: "googlegmail://")!, domains: ["gmail.com", "googlemail.com"]),
+        MailApp(name: "Outlook", url: URL(string: "ms-outlook://")!, domains: ["outlook.com", "hotmail.com", "live.com", "msn.com"]),
+        MailApp(name: "Yahoo Mail", url: URL(string: "ymail://")!, domains: ["yahoo.com", "ymail.com", "aol.com"]),
+    ]
+
+    @MainActor static func installed(for email: String) -> [MailApp] {
+        let domain = email.lowercased().split(separator: "@").last.map(String.init) ?? ""
+        let here = all.filter { UIApplication.shared.canOpenURL($0.url) }
+        return here.filter { $0.domains.contains(domain) } + here.filter { !$0.domains.contains(domain) }
     }
 }
 

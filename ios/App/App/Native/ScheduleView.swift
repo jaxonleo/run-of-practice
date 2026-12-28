@@ -62,7 +62,7 @@ struct ScheduleList: View {
                     SectionLabel(group.title).padding(.top, 6)
                     VStack(spacing: 8) {
                         ForEach(group.items) { p in
-                            NavigationLink(value: p) { PracticeRow(store: store, practice: p, showPlanStatus: !showPast, inTeam: teamId != nil) }
+                            NavigationLink(value: p) { PracticeRow(store: store, practice: p, inTeam: teamId != nil) }
                                 .buttonStyle(.plain)
                                 .openRow(.practice, teamId == nil ? p.id : "")
                         }
@@ -155,6 +155,8 @@ struct PracticeDetailView: View {
     var body: some View {
         let team = store.team(practice.teamId)
         let tz = team?.timeZone ?? .current
+        let standing = store.standing(practice)
+        let past = standing == .notRun || standing == .nothing
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 Card(padding: 16) {
@@ -204,13 +206,19 @@ struct PracticeDetailView: View {
                             opening = false
                         }
                     }
-                    .buttonStyle(.ropPrimary)
+                    .buttonStyle(ROPButtonStyle(kind: past ? .outline : .primary))
                     .disabled(opening)
+                }
+                switch standing {
+                case .completed: Label("Completed", systemImage: "checkmark.circle.fill").font(.barlow(15, .semibold)).foregroundStyle(ROP.field)
+                case .notRun: Label("Planned, but it wasn\u{2019}t run", systemImage: "minus.circle").font(.barlow(15, .semibold)).foregroundStyle(ROP.textMuted)
+                case .nothing: Label("This practice wasn\u{2019}t planned or run", systemImage: "circle.dashed").font(.barlow(15, .semibold)).foregroundStyle(ROP.textMuted)
+                default: EmptyView()
                 }
                 if practice.isCancelled {
                     Label("Cancelled", systemImage: "xmark.circle").font(.barlow(15, .semibold)).foregroundStyle(ROP.danger)
                 }
-                if !practice.isCompleted && !practice.isCancelled && store.liveSession(for: practice.id) == nil {
+                if !past && !practice.isCompleted && !practice.isCancelled && store.liveSession(for: practice.id) == nil {
                     Button("Who's out?") { markingOut = .forPractice(practice) }
                         .buttonStyle(.ropOutline)
                 }
@@ -232,7 +240,7 @@ struct PracticeDetailView: View {
                 SectionLabel("Plan").padding(.top, 4)
                 if let plan {
                     if plan.isEmpty {
-                        Card { EmptyState(icon: "list.bullet.clipboard", title: "Not planned yet") }
+                        Card { EmptyState(icon: "list.bullet.clipboard", title: past ? "No plan was made" : "Not planned yet") }
                     }
                     let gear = orderedUnique(plan.flatMap(\.allEquipmentNames))
                     if !gear.isEmpty {

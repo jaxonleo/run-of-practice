@@ -14,7 +14,7 @@ select throws_ok($$select * from public.device_push_tokens$$, '42501', null, 'de
 select throws_ok($$select * from public.reminder_push_outbox$$, '42501', null, 'the outbox is not readable by coaches');
 select throws_ok($$select public.reminders_enqueue_due()$$, '42501', null, 'coaches cannot run the sweep');
 select throws_ok($$select * from public.live_push_claim(1)$$, '42501', null, 'coaches cannot claim pushes');
-select is(jsonb_array_length(public.get_my_reminder_settings()), 6, 'all six reminder kinds have defaults');
+select is(jsonb_array_length(public.get_my_reminder_settings()), 7, 'all seven reminder kinds have defaults');
 reset role;
 
 -- Only this practice is upcoming.

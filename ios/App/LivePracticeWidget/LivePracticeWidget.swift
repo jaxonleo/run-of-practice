@@ -80,7 +80,7 @@ private struct ActivityContentView: View {
 
 // The watch card. Laid out like the top of the watch app's screen (status,
 // drill, big clock, progress) so the two read as the same thing. It appears
-// over the watch face or another app at the two-minute and Time alerts, so
+// over the watch face or another app at the warning and Time alerts, so
 // the status line says which alert it is; tapping it opens the watch app.
 // (A Live Activity view is drawn when it is updated, so the time check here
 // is right as of the alert that drew it.)
@@ -91,8 +91,10 @@ private struct WatchCard: View {
         if state.pausedRemaining != nil { return ("PAUSED", Palette.caution) }
         if state.overtime == true { return ("TIME", Palette.danger) }
         let left = state.phaseEnd.timeIntervalSinceNow
-        if left <= 125, left > 0, state.phaseEnd.timeIntervalSince(state.phaseStart) > 150 {
-            return ("2 MIN LEFT", Palette.caution)
+        // The warning is 1 to 5 minutes, the coach's choice, so this says what
+        // is left when the card is drawn rather than a fixed two.
+        if left <= 305, left > 5, state.phaseEnd.timeIntervalSince(state.phaseStart) - left > 25 {
+            return ("\(max(1, Int(((left - 5) / 60).rounded(.up)))) MIN LEFT", Palette.caution)
         }
         return (state.phaseLabel.uppercased(), state.inTransition ? Palette.caution : Palette.accent)
     }

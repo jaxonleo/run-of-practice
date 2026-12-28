@@ -119,6 +119,7 @@ final class AuthModel: ObservableObject {
     }
 
     func signOut() async {
+        WatchBridge.shared.clear()
         try? await client.auth.signOut()
         state = .signedOut
     }

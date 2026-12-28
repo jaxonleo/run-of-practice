@@ -142,3 +142,53 @@ struct LivePlan {
         return isActive && advancesItself && !isPaused && phaseSeconds > 0 && elapsed >= Double(phaseSeconds)
     }
 }
+
+// Ahead or behind, measured against the scheduled end (livePace and
+// currentActRemainingSecs in constants.js, same rules and rounding).
+extension LivePlan {
+    struct Pace: Equatable {
+        /// Whole minutes past the end the plan is heading for; negative is early.
+        let minutesBehind: Int
+        let end: Date
+        let projectedEnd: Date
+    }
+
+    /// Nil without a set length or end time to measure against.
+    func pace(scheduledStart: Date?, minutes: Int?) -> Pace? {
+        guard let minutes, minutes > 0, let session, current != nil else { return nil }
+        let runStart = Timestamp.parse(session.setupConfirmedAt ?? session.createdAt)
+        var anchor = scheduledStart
+        // Run on another day or hours off: measured from its real start.
+        if let run = runStart, anchor.map({ abs(run.timeIntervalSince($0)) > 3 * 3600 }) ?? true { anchor = run }
+        guard let anchor else { return nil }
+        let later = activities.dropFirst(index + 1).reduce(0) { $0 + Self.runSeconds($1) }
+        let projected = now.addingTimeInterval(currentActivityRemaining + Double(later))
+        let end = anchor.addingTimeInterval(Double(minutes) * 60)
+        return Pace(minutesBehind: Int((projected.timeIntervalSince(end) / 60).rounded()), end: end, projectedEnd: projected)
+    }
+
+    /// What's left of this phase (never negative) and of the activity after it.
+    private var currentActivityRemaining: Double {
+        guard let cur = current else { return 0 }
+        let r = max(0, remaining)
+        if isBlock {
+            let n = stations.count, sd = cur.stationSeconds, td = cur.transitionSeconds
+            if !blockRotates { return r + Double(inIntro ? sd : 0) }
+            if inIntro { return r + Double(n * sd + max(0, n - 1) * td) }
+            let left = max(0, n - 1 - rotation)
+            return r + Double(inTransition ? left * sd + max(0, left - 1) * td : left * (sd + td))
+        }
+        if isScrimmage { return r + Double(inIntro ? (cur.durationMinutes ?? 0) * 60 : 0) }
+        return r
+    }
+
+    /// How long an activity takes live, with the intro that runs by itself.
+    private static func runSeconds(_ a: PlanActivity) -> Int {
+        if a.isBlock {
+            let intro = a.transitionSeconds > 0 ? a.transitionSeconds : 120
+            let n = a.rotates ? a.liveStations.count : 1
+            return intro + n * a.stationSeconds + max(0, n - 1) * a.transitionSeconds
+        }
+        return (a.durationMinutes ?? 0) * 60 + (a.isScrimmage ? 45 : 0)
+    }
+}

@@ -262,6 +262,10 @@ sender_name = "Run of Practice"
 # This app's signInWithOtp() sends through this template; {{ .Token }} is what
 # makes it render as a code instead of a magic link (magic links broke
 # installed-PWA sign-in, hence Email OTP -- see BUILD-STATUS.md).
+# A request from the iOS app carries the app's sign-in link as its redirect
+# (a Universal Link), and both templates then lead with a one-tap button; any
+# other request, or a redirect not on the allow list, gets the code only.
+# Notes about the templates live here: a comment inside one is sent to coaches.
 [auth.email.template.magic_link]
 subject = "Your Run of Practice sign-in code"
 content_path = "./supabase/templates/magic_link.html"

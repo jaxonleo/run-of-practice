@@ -337,6 +337,7 @@ struct LivePracticeView: View {
                     smallButton("-1 min") { store.removeMinute() }
                 }
             }
+            PaceLine(store: store)
             if store.isPaused {
                 Text("PAUSED").font(.system(size: 13, weight: .heavy)).tracking(1.5).foregroundColor(Palette.caution)
             }
@@ -662,6 +663,40 @@ private struct FocusList: View {
                     .clipShape(RoundedRectangle(cornerRadius: 10))
                     .accessibilityElement(children: .combine)
                 }
+            }
+        }
+    }
+}
+
+/// Under the clock: how far behind the scheduled end the plan is running, and
+/// how much the coach has to make up. Quiet when there's nothing to do.
+struct PaceLine: View {
+    @ObservedObject var store: LiveStore
+
+    var body: some View {
+        if let pace = store.pace {
+            let end = pace.end.formatted(date: .omitted, time: .shortened)
+            if pace.minutesBehind > 0 {
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Image(systemName: "clock.badge.exclamationmark").font(.system(size: 17, weight: .bold))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("\(pace.minutesBehind) min behind schedule").font(.system(size: 17, weight: .bold))
+                        Text(store.index >= store.activities.count - 1
+                             ? "This is the last activity. It should end at \(end)."
+                             : "Make up \(pace.minutesBehind) min in the rest of the plan to end at \(end).")
+                            .font(.system(size: 14)).foregroundColor(.white.opacity(0.85))
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .foregroundColor(Palette.caution)
+                .padding(12)
+                .background(Palette.caution.opacity(0.14), in: RoundedRectangle(cornerRadius: 12))
+                .accessibilityElement(children: .combine)
+            } else {
+                Text(pace.minutesBehind == 0 ? "On time to end at \(end)" : "\(-pace.minutesBehind) min ahead, to end at \(end)")
+                    .font(.system(size: 14, weight: .medium)).foregroundColor(Palette.muted)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
     }

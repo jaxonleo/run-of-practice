@@ -79,9 +79,7 @@ struct PracticeDot: View {
     var body: some View {
         let color = Color(hexString: store.team(practice.teamId)?.colorPrimary) ?? ROP.field
         let cancelled = practice.status == "cancelled"
-        // Plans are only counted from this week on; an older practice reads as planned.
-        let old = practice.date.map { $0 < Calendar.current.startOfDay(for: Date()) } ?? false
-        let planned = old || store.activityCount(practice.id) > 0
+        let planned = practice.isCompleted || store.isPlanned(practice)
         Circle()
             .fill(planned && !cancelled ? color : .clear)
             .overlay(Circle().stroke(cancelled ? ROP.textDim : color, lineWidth: 1.3))

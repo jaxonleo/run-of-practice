@@ -11,9 +11,9 @@ enum CueSound: String, CaseIterable {
 }
 
 enum AnnouncerVoice: String, CaseIterable {
-    case daniel, samantha, off
+    case daniel, samantha
 
-    var label: String { self == .off ? "No voice" : rawValue.capitalized }
+    var label: String { rawValue.capitalized }
 
     /// The best copy of this voice on the phone (a downloaded enhanced one if
     /// there is one), or nil if it has none.
@@ -25,11 +25,53 @@ enum AnnouncerVoice: String, CaseIterable {
 }
 
 enum CuePrefs {
+    /// onKey is the live screen's speaker button: everything at once.
     static let onKey = "rop_live_audio_on", soundKey = "rop_audio_cue_pref", voiceKey = "rop_announcer_voice"
+    static let soundOnKey = "rop_cue_sound_on", voiceOnKey = "rop_cue_voice_on", warningSoundKey = "rop_warning_sound"
+    static let warningOnKey = "rop_warning_on", warningMinutesKey = "rop_warning_minutes"
 
     static var isOn: Bool { UserDefaults.standard.object(forKey: onKey) as? Bool ?? true }
     static var sound: CueSound { UserDefaults.standard.string(forKey: soundKey).flatMap(CueSound.init) ?? .whistle }
     static var voice: AnnouncerVoice { UserDefaults.standard.string(forKey: voiceKey).flatMap(AnnouncerVoice.init) ?? .daniel }
+    static var warningSound: CueSound { UserDefaults.standard.string(forKey: warningSoundKey).flatMap(CueSound.init) ?? .beep }
+    static var soundOn: Bool { isOn && flag(soundOnKey) }
+    /// "No voice" used to be one of the voices.
+    static var voiceOn: Bool { isOn && flag(voiceOnKey) && UserDefaults.standard.string(forKey: voiceKey) != "off" }
+
+    /// The warning before time's up. The server sends the same one to a
+    /// locked phone, so this is saved with the coach's reminders and kept
+    /// here for the live screen and the watch.
+    static let warningChoices = 1...5
+    static var warningMinutes: Int { UserDefaults.standard.object(forKey: warningMinutesKey) as? Int ?? 2 }
+    static var warningSeconds: Int { flag(warningOnKey) ? warningMinutes * 60 : 0 }
+    static func minutesWord(_ n: Int) -> String {
+        let words = ["One", "Two", "Three", "Four", "Five"]
+        return "\(words.indices.contains(n - 1) ? words[n - 1] : "\(n)") minute\(n == 1 ? "" : "s")"
+    }
+
+    private static func flag(_ key: String) -> Bool { UserDefaults.standard.object(forKey: key) as? Bool ?? true }
+
+    static func setAll(_ on: Bool) {
+        let d = UserDefaults.standard
+        d.set(on, forKey: onKey)
+        // Nothing left to hear: the speaker button brings both back.
+        if on, !soundOn, !voiceOn { setVoice(true); d.set(true, forKey: soundOnKey) }
+        applyToLockedPhone()
+    }
+    static func setSound(_ on: Bool) { unmute(); UserDefaults.standard.set(on, forKey: soundOnKey); applyToLockedPhone() }
+    static func setVoice(_ on: Bool) {
+        unmute()
+        let d = UserDefaults.standard
+        if d.string(forKey: voiceKey) == "off" { d.removeObject(forKey: voiceKey) }
+        d.set(on, forKey: voiceOnKey)
+        applyToLockedPhone()
+    }
+    /// Changing one of the two while all sound is off changes only that one.
+    private static func unmute() {
+        guard !isOn else { return }
+        let d = UserDefaults.standard
+        d.set(true, forKey: onKey); d.set(false, forKey: soundOnKey); d.set(false, forKey: voiceOnKey)
+    }
 
     /// The live screen is on screen right now.
     static var liveScreenOpen = false { didSet { applyToLockedPhone() } }
@@ -47,11 +89,13 @@ enum CuePrefs {
         let warning = folder.appendingPathComponent("beep.wav"), time = folder.appendingPathComponent("whistle.wav")
         try? files.removeItem(at: warning)
         try? files.removeItem(at: time)
-        if !isOn || liveScreenOpen {
+        if !soundOn || liveScreenOpen {
             try? silence.write(to: warning)
             try? silence.write(to: time)
-        } else if sound != .whistle, let source = Bundle.main.url(forResource: sound.rawValue, withExtension: "wav") {
-            try? files.copyItem(at: source, to: time)
+        } else {
+            for (choice, standard, file) in [(warningSound, CueSound.beep, warning), (sound, .whistle, time)] where choice != standard {
+                if let source = Bundle.main.url(forResource: choice.rawValue, withExtension: "wav") { try? files.copyItem(at: source, to: file) }
+            }
         }
     }
 
@@ -77,7 +121,7 @@ enum CuePrefs {
     }
 }
 
-// Two-minute warning and time's-up, played natively: a real audio session
+// The warning and time's-up, played natively: a real audio session
 // that lowers (ducks) whatever else is playing while a cue sounds, plus a
 // haptic. No silent looping track and no Wake Lock tricks, which the web
 // needs only because a browser tab can't hold an audio session of its own.
@@ -118,22 +162,29 @@ final class LiveCues: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesizerDelega
     // intro) gets no time's-up sound, as on the website.
     func update(phaseKey: String, phaseSeconds: Int, remaining: Double, running: Bool, advancesItself: Bool) {
         guard running, phaseSeconds > 0 else { return }
-        if remaining > 130 { warnedKey = nil }
+        let warning = CuePrefs.warningSeconds, warnAt = Double(warning)
+        if remaining > warnAt + 10 { warnedKey = nil }
         if remaining > 5 { timeKey = nil }
-        if phaseSeconds > 150, remaining <= 120, remaining > 115, warnedKey != phaseKey {
+        if warning > 0, phaseSeconds > warning + 30, remaining <= warnAt, remaining > warnAt - 5, warnedKey != phaseKey {
             warnedKey = phaseKey
-            if CuePrefs.isOn { play(.beep, then: "Two minutes remaining.") }
+            cue(CuePrefs.warningSound, "\(CuePrefs.minutesWord(warning / 60)) remaining.")
             UINotificationFeedbackGenerator().notificationOccurred(.warning)
         }
         if remaining <= 0, remaining > -5, timeKey != phaseKey {
             timeKey = phaseKey
-            if CuePrefs.isOn, !advancesItself { play(CuePrefs.sound, then: "Time") }
+            if !advancesItself { cue(CuePrefs.sound, "Time") }
             UINotificationFeedbackGenerator().notificationOccurred(.success)
         }
     }
 
     func tap() {
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+    }
+
+    /// The sound and the voice, whichever of them are on.
+    func cue(_ sound: CueSound, _ words: String) {
+        if CuePrefs.soundOn { play(sound, then: CuePrefs.voiceOn ? words : nil) }
+        else if CuePrefs.voiceOn { say(words) }
     }
 
     /// The sound, then the voice. If the sound can't play, the voice still does.
@@ -165,7 +216,6 @@ final class LiveCues: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesizerDelega
         guard let words = toSay else { return release() }
         toSay = nil
         let voice = CuePrefs.voice
-        guard voice != .off else { return release() }
         let u = AVSpeechUtterance(string: words)
         u.voice = voice.installed ?? AVSpeechSynthesisVoice(language: "en-US")
         u.rate = AVSpeechUtteranceDefaultSpeechRate * 0.95

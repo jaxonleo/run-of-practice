@@ -101,8 +101,9 @@ enum LockedCues {
     }
 
     private static func addCues(ids: (String, String), title: String, remaining: Double, phaseSeconds: Int, offset: Double) {
-        if phaseSeconds > 150, remaining > 121 {
-            add(id: ids.0, after: offset + remaining - 120, title: "Two minutes left", body: title, sound: "beep.wav")
+        let warning = CuePrefs.warningSeconds
+        if warning > 0, phaseSeconds > warning + 30, remaining > Double(warning) + 1 {
+            add(id: ids.0, after: offset + remaining - Double(warning), title: "\(CuePrefs.minutesWord(warning / 60)) left", body: title, sound: "beep.wav")
         }
         if remaining > 1 {
             add(id: ids.1, after: offset + remaining, title: "Time", body: title, sound: "whistle.wav")

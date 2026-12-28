@@ -66,8 +66,11 @@ struct WatchLiveView: View {
     private var waiting: some View {
         VStack(spacing: 8) {
             Image(systemName: "stopwatch").font(.title2).foregroundStyle(Palette.accent)
-            Text("Start a practice on your iPhone to run it from here.")
+            Text("Start or open a practice on your iPhone to run it from here.")
                 .font(.footnote).multilineTextAlignment(.center).foregroundStyle(.secondary)
+            Label(store.phoneReachable ? "iPhone connected" : "iPhone not connected",
+                  systemImage: store.phoneReachable ? "iphone" : "iphone.slash")
+                .font(.caption2).foregroundStyle(store.phoneReachable ? Palette.accent : Palette.caution)
         }
         .padding()
     }

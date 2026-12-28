@@ -255,7 +255,7 @@ struct HomeView: View {
     }
 
     @ViewBuilder private func reminderAsk(_ next: Practice?) -> some View {
-        if next != nil, askReminders, !reminderAskDismissed {
+        if next != nil || !store.data.teams.isEmpty, askReminders, !reminderAskDismissed {
             ReminderAskCard { yes in
                 guard yes else { reminderAskDismissed = true; return }
                 Task { await NotificationAsk.ask(); askReminders = await NotificationAsk.undecided() }
@@ -808,7 +808,6 @@ struct PlanStatusChip: View {
 struct PracticeRow: View {
     @ObservedObject var store: AppStore
     let practice: Practice
-    var showPlanStatus = true
     var out = 0
     /// Inside one team's schedule the day leads; the team is already known.
     var inTeam = false
@@ -816,21 +815,24 @@ struct PracticeRow: View {
     var body: some View {
         let team = store.team(practice.teamId)
         let tz = team?.timeZone ?? .current
-        let planned = store.activityCount(practice.id) > 0
+        let standing = store.standing(practice)
         HStack(spacing: 12) {
             if let team, !inTeam { TeamBadge(team: team) }
             VStack(alignment: .leading, spacing: 2) {
                 Text(inTeam ? practice.date.map { PracticeFormat.day($0, in: tz) } ?? "No date" : team?.name ?? "Team").font(.condensed(18, .bold)).foregroundStyle(ROP.ink).lineLimit(1)
-                Text(subtitle(tz: tz, planned: planned)).font(.barlow(14)).foregroundStyle(ROP.textMuted).lineLimit(2)
+                Text(subtitle(tz: tz)).font(.barlow(14)).foregroundStyle(ROP.textMuted).lineLimit(2)
+                if let word = word(standing) { Text(word).font(.barlow(14, .semibold)).foregroundStyle(standing == .needsPlan ? ROP.caution : (standing == .completed ? ROP.field : ROP.textMuted)) }
             }
             Spacer(minLength: 8)
-            if store.liveSession(for: practice.id) != nil {
+            switch standing {
+            case .live:
                 Text("LIVE").font(.condensed(13, .black)).tracking(1.2).foregroundStyle(.white)
                     .padding(.horizontal, 8).padding(.vertical, 3).background(ROP.buttonFill, in: Capsule())
-            } else if practice.isCompleted {
-                Image(systemName: "checkmark.circle").foregroundStyle(ROP.textDim).accessibilityLabel("Completed")
-            } else if showPlanStatus && !planned && !practice.isCancelled {
-                Image(systemName: "exclamationmark.circle.fill").foregroundStyle(ROP.caution).accessibilityLabel("Not planned yet")
+            case .completed: icon("checkmark.circle.fill", ROP.field)
+            case .needsPlan: icon("exclamationmark.circle.fill", ROP.caution)
+            case .notRun: icon("minus.circle", ROP.textDim)
+            case .nothing: icon("circle.dashed", ROP.textDim)
+            case .planned, .cancelled: EmptyView()
             }
             Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(ROP.textDim)
         }
@@ -840,15 +842,27 @@ struct PracticeRow: View {
         .contentShape(Rectangle())
     }
 
-    private func subtitle(tz: TimeZone, planned: Bool) -> String {
+    /// The words beside it say the same thing.
+    private func icon(_ name: String, _ color: Color) -> some View {
+        Image(systemName: name).foregroundStyle(color).accessibilityHidden(true)
+    }
+
+    private func word(_ standing: AppStore.Standing) -> String? {
+        switch standing {
+        case .cancelled: return "Cancelled"
+        case .completed: return "Completed"
+        case .needsPlan, .notRun, .nothing: return standing.rawValue
+        case .live, .planned: return nil
+        }
+    }
+
+    private func subtitle(tz: TimeZone) -> String {
         var parts: [String] = []
         if let date = practice.date {
             let time = PracticeFormat.time(date, in: tz)
             parts.append(inTeam ? time : "\(PracticeFormat.day(date, in: tz)) · \(time)")
         } else if !inTeam { parts.append("No date") }
         if let place = practice.locationNameSnapshot, !place.isEmpty { parts.append(place) }
-        if practice.status == "cancelled" { parts.append("Cancelled") }
-        else if showPlanStatus && !planned && !practice.isCompleted && !practice.isCancelled { parts.append("Needs plan") }
         if out > 0 { parts.append("\(out) out") }
         return parts.joined(separator: " · ")
     }

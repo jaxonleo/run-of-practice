@@ -49,6 +49,25 @@ final class AppStore: ObservableObject {
     }
     func staff(of teamId: String) -> [StaffMember] { data.staff.filter { $0.teamId == teamId } }
     func activityCount(_ practiceId: String) -> Int { data.activities.filter { $0.practiceId == practiceId }.count }
+    func isPlanned(_ p: Practice) -> Bool { activityCount(p.id) > 0 || (p.practiceActivities?.first?.count ?? 0) > 0 }
+
+    /// Where a practice stands. Once its day has passed it no longer needs a
+    /// plan; it either happened or it didn't.
+    enum Standing: String {
+        case live, cancelled, completed
+        case planned, needsPlan = "Needs plan"
+        case notRun = "Planned, not run", nothing = "Not planned or run"
+    }
+    func standing(_ p: Practice) -> Standing {
+        if liveSession(for: p.id) != nil { return .live }
+        if p.isCancelled { return .cancelled }
+        if p.isCompleted { return .completed }
+        var cal = Calendar.current
+        cal.timeZone = team(p.teamId)?.timeZone ?? .current
+        let past = p.date.map { $0 < cal.startOfDay(for: Date()) } ?? false
+        return past ? (isPlanned(p) ? .notRun : .nothing) : (isPlanned(p) ? .planned : .needsPlan)
+    }
+
     func liveSession(for practiceId: String) -> LiveSessionSummary? { data.liveSessions.first { $0.practiceId == practiceId } }
 
     /// Head coaches, assistants and the team's owner can run a practice
@@ -216,7 +235,8 @@ final class AppStore: ObservableObject {
             async let staff: [StaffMember] = api.select("team_staff", notArchived.merging([
                 "select": "id,team_id,user_id,first_name,last_name,role,can_build_practices,invite_email,head_coach_shares_library,assistant_shares_library,show_on_home"]) { $1 })
             async let practices: [Practice] = api.select("practices", notArchived.merging([
-                "select": "id,team_id,name,status,scheduled_at,scheduled_duration_minutes,location_name_snapshot,series_id"]) { $1 })
+                "select": "id,team_id,name,status,scheduled_at,scheduled_duration_minutes,location_name_snapshot,series_id,practice_activities(count)",
+                "practice_activities.archived_at": "is.null"]) { $1 })
             async let live: [LiveSessionSummary] = api.select("practice_live_sessions", [
                 "select": "id,practice_id,status,controller_user_id,created_at,setup_confirmed_at", "status": "eq.active"])
             async let library = loadLibrary(api)

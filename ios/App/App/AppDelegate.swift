@@ -10,6 +10,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         // Taps on coach reminders route into the app (PushRouter).
         PushRouter.shared.install()
         CuePrefs.applyToLockedPhone()
+        WatchBridge.shared.start()
         return true
     }
 

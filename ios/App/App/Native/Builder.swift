@@ -664,7 +664,8 @@ struct BuilderView: View {
     @State private var addingLocation = false
     @State private var confirmDiscard = false
     @State private var confirmDelete = false
-    @State private var editMode: EditMode = .inactive
+    @State private var showDetails: Bool
+    @State private var showLeft = false
     @State private var width: CGFloat = 0
     /// iPad with room for the plan and the editor side by side.
     private var wide: Bool { Pad.isPad && width >= 860 }
@@ -679,6 +680,8 @@ struct BuilderView: View {
         self.store = store
         let team = route.teamId ?? store.data.teams.first { store.canPlan(teamId: $0.id) }?.id ?? store.data.teams.first?.id ?? ""
         _model = StateObject(wrappedValue: BuilderModel(practiceId: route.practiceId, teamId: team))
+        // A new practice needs its date and team first; an existing one is here to be planned.
+        _showDetails = State(initialValue: route.practiceId == nil)
     }
 
     private var team: Team? { store.team(model.teamId) }
@@ -708,10 +711,10 @@ struct BuilderView: View {
     @ViewBuilder private var sidePanel: some View {
         if let a = editing {
             ActivityEditor(store: store, model: model, activity: a, sport: team?.sport, staff: store.staff(of: model.teamId),
-                           onClose: { editing = nil }) { apply($0) }
+                           onRemove: { remove(a) }, onClose: { editing = nil }) { apply($0) }
                 .id(a.id)
         } else {
-            DrillChooser(store: store, sport: team?.sport, onPick: { model.add(.from($0)) }, inPanel: true)
+            DrillChooser(store: store, sport: team?.sport, onPick: addDrill, stays: true, inPanel: true)
         }
     }
 
@@ -728,13 +731,14 @@ struct BuilderView: View {
                 planSection
                 addSection
                 if !model.isNew {
-                    ROPSection {
-                        Button("Delete practice", role: .destructive) { confirmDelete = true }
-                    }
+                    Button("Delete practice", role: .destructive) { confirmDelete = true }
+                        .font(.barlow(16, .semibold)).foregroundStyle(ROP.danger).frame(maxWidth: .infinity)
+                        .listRowBackground(Color.clear).listRowSeparator(.hidden)
                 }
             }
             .ropForm()
-            .environment(\.editMode, $editMode)
+            // Always: the drag handles are there from the start.
+            .environment(\.editMode, .constant(.active))
             .navigationTitle(model.isNew ? "New practice" : "Edit practice")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -760,7 +764,7 @@ struct BuilderView: View {
             .sheet(item: $sheet) { s in
                 switch s {
                 case .drill:
-                    DrillChooser(store: store, sport: team?.sport) { model.add(.from($0)) }
+                    DrillChooser(store: store, sport: team?.sport, onPick: addDrill, stays: true)
                 case .template:
                     TemplateChooser(store: store, sport: team?.sport) { t in Task { await model.addTemplate(t, store: store) } }
                 case .benchmark:
@@ -771,7 +775,8 @@ struct BuilderView: View {
                 }
             }
             .sheet(item: Binding(get: { wide ? nil : editing }, set: { if !wide { editing = $0 } })) { a in
-                ActivityEditor(store: store, model: model, activity: a, sport: team?.sport, staff: store.staff(of: model.teamId)) { apply($0) }
+                ActivityEditor(store: store, model: model, activity: a, sport: team?.sport, staff: store.staff(of: model.teamId),
+                               onRemove: model.activities.contains { $0.id == a.id } ? { remove(a) } : nil) { apply($0) }
             }
             .sheet(isPresented: $addingLocation) {
                 LocationEditor(store: store, location: nil, teamId: model.teamId) { l in
@@ -805,91 +810,175 @@ struct BuilderView: View {
 
     // MARK: Sections
 
+    /// About the practice, not part of the plan: one tinted panel that folds
+    /// down to a line, so the drills below are what the screen is about.
     private var detailsSection: some View {
-        ROPSection("Details") {
+        Section {
+            VStack(alignment: .leading, spacing: 0) {
+                Button { withAnimation(.snappy) { showDetails.toggle() } } label: {
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Practice details").font(.condensed(17, .bold)).foregroundStyle(ROP.ink)
+                            if !showDetails {
+                                Text(detailsSummary).font(.barlow(14)).foregroundStyle(ROP.textMuted).lineLimit(2)
+                            }
+                        }
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.down").font(.system(size: 13, weight: .bold)).foregroundStyle(ROP.field)
+                            .rotationEffect(.degrees(showDetails ? 180 : 0))
+                    }
+                    .padding(.vertical, 4)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityValue(showDetails ? "Open" : "Closed")
+                if showDetails {
+                    detailsFields.padding(.top, 6)
+                }
+            }
+            .listRowSeparator(.hidden)
+            .listRowInsets(EdgeInsets(top: 12, leading: 26, bottom: 12, trailing: 26))
+            .listRowBackground(
+                RoundedRectangle(cornerRadius: ROP.radiusLarge).fill(ROP.fieldTint)
+                    .overlay(RoundedRectangle(cornerRadius: ROP.radiusLarge).strokeBorder(ROP.fieldTintBorder, lineWidth: 1))
+                    .padding(.horizontal, 10).padding(.vertical, 4))
+        }
+    }
+
+    @ViewBuilder private var detailsFields: some View {
+        VStack(alignment: .leading, spacing: 10) {
             if model.isNew {
-                Picker("Team", selection: $model.teamId) {
-                    ForEach(store.data.teams.filter { store.canPlan(teamId: $0.id) }) { Text($0.name).tag($0.id) }
+                field("Team") {
+                    Picker("Team", selection: $model.teamId) {
+                        ForEach(store.data.teams.filter { store.canPlan(teamId: $0.id) }) { Text($0.name).tag($0.id) }
+                    }
+                    .labelsHidden()
                 }
             } else {
-                LabeledContent("Team", value: team?.name ?? "")
+                field("Team") { Text(team?.name ?? "").foregroundStyle(ROP.textMuted) }
             }
+            Divider()
             Toggle("Scheduled", isOn: $model.hasDate.animation())
             if model.hasDate {
                 DatePicker("Starts", selection: $model.start, displayedComponents: [.date, .hourAndMinute])
                     .environment(\.timeZone, tz)
             }
+            Divider()
             Stepper(value: $model.durationMinutes, in: 0...480, step: 15) {
-                LabeledContent("Length", value: model.durationMinutes > 0 ? PracticeFormat.minutes(model.durationMinutes) : "Not set")
+                field("Length") {
+                    Text(model.durationMinutes > 0 ? PracticeFormat.minutes(model.durationMinutes) : "Not set").foregroundStyle(ROP.textMuted)
+                }
             }
-            Picker("Location", selection: Binding(get: { model.locationId }, set: { model.moveTo($0) })) {
-                Text("No location").tag(String?.none)
-                if let gone = model.goneLocation { Text(gone.name).tag(Optional(gone.id)) }
-                ForEach(model.locationChoices) { Text($0.name).tag(Optional($0.id)) }
+            Divider()
+            field("Location") {
+                Picker("Location", selection: Binding(get: { model.locationId }, set: { id in
+                    if id == Self.newLocation { addingLocation = true } else { model.moveTo(id) }
+                })) {
+                    Text("No location").tag(String?.none)
+                    if let gone = model.goneLocation { Text(gone.name).tag(Optional(gone.id)) }
+                    ForEach(model.locationChoices) { Text($0.name).tag(Optional($0.id)) }
+                    if !model.loading {
+                        Divider()
+                        Label("Add a new location\u{2026}", systemImage: "plus").tag(Optional(Self.newLocation))
+                    }
+                }
+                .labelsHidden()
             }
-            Button("Add a location") { addingLocation = true }.disabled(model.loading)
-            TextField("Notes before practice", text: $model.notes, axis: .vertical)
-                .lineLimit(1...4)
+            Divider()
+            TextField("Notes before practice", text: $model.notes, axis: .vertical).lineLimit(1...4)
         }
+        .padding(.bottom, 4)
+    }
+
+    /// The last choice in the location menu, never a location's id.
+    private static let newLocation = "new"
+
+    private func field<V: View>(_ title: String, @ViewBuilder value: () -> V) -> some View {
+        HStack { Text(title); Spacer(minLength: 12); value() }
+    }
+
+    private var detailsSummary: String {
+        let day = Date.FormatStyle(timeZone: tz).weekday(.abbreviated).month(.abbreviated).day()
+        let location = model.goneLocation?.id == model.locationId ? model.goneLocation?.name : model.locationChoices.first { $0.id == model.locationId }?.name
+        return [team?.name,
+                model.hasDate ? "\(model.start.formatted(day)), \(PracticeFormat.time(model.start, in: tz))" : "Not scheduled",
+                model.durationMinutes > 0 ? PracticeFormat.minutes(model.durationMinutes) : nil,
+                location].compactMap { $0?.nilIfBlank }.joined(separator: " \u{00B7} ")
     }
 
     private var planSection: some View {
         ROPSection {
             if model.activities.isEmpty && !model.loading {
-                Text("Nothing planned yet. Add a drill, a template, or your own activity below.")
+                Text("Nothing planned yet. Start with a drill from your library.")
                     .font(.barlow(15)).foregroundStyle(ROP.textMuted)
             }
             ForEach(Array(model.activities.enumerated()), id: \.element.id) { i, a in
                 Button { edit(a) } label: {
                     ActivityRow(number: i + 1, activity: a, startsAt: startTime(of: i), tz: tz)
-                        .overlay(alignment: .leading) {
-                            if wide && editing?.id == a.id { Capsule().fill(ROP.field).frame(width: 4).offset(x: -12) }
-                        }
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(wide && editing?.id == a.id ? .isSelected : [])
+                .contextMenu {
+                    Button { edit(a) } label: { Label("Edit", systemImage: "pencil") }
+                    Button(role: .destructive) { remove(a) } label: { Label("Remove", systemImage: "trash") }
+                }
+                .accessibilityAction(named: "Remove") { remove(a) }
+                .planRow(selected: wide && editing?.id == a.id)
             }
             .onMove { model.activities.move(fromOffsets: $0, toOffset: $1) }
-            .onDelete { model.activities.remove(atOffsets: $0) }
         } header: {
             HStack {
                 SectionLabel("Run of practice")
                 Spacer()
-                Text(totalLabel).font(.mono(13)).textCase(nil).foregroundStyle(overPlan ? ROP.caution : ROP.textDim)
-                if model.activities.count > 1 {
-                    Button(editMode.isEditing ? "Done" : "Reorder") {
-                        withAnimation { editMode = editMode.isEditing ? .inactive : .active }
+                if model.durationMinutes > 0 {
+                    Button { showLeft.toggle() } label: {
+                        Text(showLeft ? leftLabel : "\(model.planMinutes) / \(model.durationMinutes) min")
+                            .font(.mono(13, .medium)).textCase(nil)
+                            .foregroundStyle(overPlan ? ROP.caution : ROP.field)
+                            .padding(.horizontal, 10).padding(.vertical, 5)
+                            .background(overPlan ? ROP.caution.opacity(0.12) : ROP.fieldTint, in: Capsule())
+                            .contentShape(Capsule())
                     }
-                    .font(.barlow(14, .semibold)).tint(ROP.field).padding(.leading, 8)
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Switches between minutes planned and minutes left")
+                } else {
+                    Text(PracticeFormat.minutes(model.planMinutes)).font(.mono(13)).textCase(nil).foregroundStyle(ROP.textDim)
                 }
             }
-        } footer: {
-            if overPlan { Text("The plan runs \(model.planMinutes - model.durationMinutes) min longer than the practice.") }
         }
     }
 
+    private func remove(_ a: BuilderActivity) {
+        if editing?.id == a.id { editing = nil }
+        withAnimation { model.activities.removeAll { $0.id == a.id } }
+    }
+
+    private var leftLabel: String {
+        let left = model.durationMinutes - model.planMinutes
+        return left > 0 ? "\(left) min left to plan" : (left < 0 ? "\(-left) min over" : "Fully planned")
+    }
+
+    /// The library first, since most plans are made of drills; the rest as
+    /// tiles, with the small set pieces together under Practice component.
     private var addSection: some View {
-        ROPSection("Add") {
-            Button { if wide { editing = nil } else { sheet = .drill } } label: { Label("Drill from My Drills", systemImage: "figure.run") }
-            Button { sheet = .template } label: { Label("From a template", systemImage: "doc.on.doc") }
-            Button { edit(BuilderActivity()) } label: { Label("Custom activity", systemImage: "square.and.pencil") }
-            Button {
+        AddToPlanSection(
+            onLibrary: { if wide { editing = nil } else { sheet = .drill } },
+            onStations: {
                 edit(BuilderActivity(type: "station_block", name: "Stations",
                                      stations: [BuilderStation(name: "Station 1"), BuilderStation(name: "Station 2")]))
-            } label: { Label("Station block", systemImage: "square.grid.2x2") }
-            Menu {
-                ForEach(BuilderComponent.checklists, id: \.name) { c in
-                    Button { model.add(BuilderActivity(type: "checklist", name: c.name, minutes: c.minutes, coachId: headCoachId)) } label: {
-                        Label(c.name, systemImage: c.icon)
-                    }
-                }
-                if BuilderComponent.scrimmageSports.contains(team?.sport?.lowercased() ?? "") {
-                    Button { model.add(scrimmage()) } label: { Label("Scrimmage", systemImage: "baseball.diamond.bases") }
-                }
-                if !store.data.library.lockedFeatures.contains("benchmarks.access") {
-                    Button { sheet = .benchmark } label: { Label("Benchmark", systemImage: "gauge.with.dots.needle.33percent") }
-                }
-            } label: { Label("Intro, closer, checklist and more", systemImage: "checklist") }
+            },
+            onBenchmark: store.data.library.lockedFeatures.contains("benchmarks.access") ? nil : { sheet = .benchmark },
+            onTemplate: { sheet = .template },
+            onCustom: { edit(BuilderActivity()) },
+            onChecklist: { c in model.add(BuilderActivity(type: "checklist", name: c.name, minutes: c.minutes, coachId: headCoachId)) },
+            onScrimmage: BuilderComponent.scrimmageSports.contains(team?.sport?.lowercased() ?? "") ? { model.add(scrimmage()) } : nil)
+    }
+
+    private func addDrill(_ d: Drill) {
+        model.add(.from(d))
+        // Equipment added to the coach's list along with it.
+        if !Set(d.equipmentIds).isSubset(of: model.assets.map(\.id)) {
+            Task { if let api = try? await store.api() { await model.loadAssets(api) } }
         }
     }
 
@@ -910,10 +999,6 @@ struct BuilderView: View {
         }
     }
 
-    private var totalLabel: String {
-        // Plain minutes ("42 / 90 min") so it fits beside the title and Reorder.
-        model.durationMinutes > 0 ? "\(model.planMinutes) / \(model.durationMinutes) min" : PracticeFormat.minutes(model.planMinutes)
-    }
     private var overPlan: Bool { model.durationMinutes > 0 && model.planMinutes > model.durationMinutes }
 
     private func startTime(of index: Int) -> Date? {
@@ -958,7 +1043,8 @@ private struct ActivityRow: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
-            Text("\(number)").font(.mono(14, .medium)).foregroundStyle(ROP.textDim).frame(minWidth: 18, alignment: .trailing)
+            Text("\(number)").font(.condensed(15, .bold)).foregroundStyle(.white)
+                .frame(minWidth: 26, minHeight: 26).background(ROP.field, in: Circle())
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     if activity.type != "activity" {
@@ -989,6 +1075,68 @@ private struct ActivityRow: View {
     }
 }
 
+extension View {
+    /// An activity in the plan: a white card with a green edge, which reaches
+    /// far enough right to hold the list's own drag handle.
+    func planRow(selected: Bool = false) -> some View {
+        listRowBackground(
+            RoundedRectangle(cornerRadius: ROP.radiusLarge).fill(ROP.surface)
+                .overlay(alignment: .leading) { Rectangle().fill(ROP.field).frame(width: 5) }
+                .clipShape(RoundedRectangle(cornerRadius: ROP.radiusLarge))
+                .overlay(RoundedRectangle(cornerRadius: ROP.radiusLarge).strokeBorder(selected ? ROP.field : ROP.border, lineWidth: selected ? 2 : 1))
+                .padding(.horizontal, 10).padding(.vertical, 4))
+            .listRowSeparator(.hidden)
+            .listRowInsets(EdgeInsets(top: 12, leading: 26, bottom: 12, trailing: 10))
+    }
+}
+
+/// What can go in a plan, shared by the Builder and the template editor.
+struct AddToPlanSection: View {
+    var onLibrary: () -> Void
+    var onStations: () -> Void
+    var onBenchmark: (() -> Void)?
+    var onTemplate: (() -> Void)?
+    var onCustom: () -> Void
+    var onChecklist: (BuilderComponent.Checklist) -> Void
+    var onScrimmage: (() -> Void)?
+
+    var body: some View {
+        Section {
+            VStack(spacing: 8) {
+                Button(action: onLibrary) { Label("Add from library", systemImage: "plus") }.buttonStyle(.ropPrimary)
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
+                    Button(action: onStations) { tile("Station block", "square.grid.2x2") }
+                    if let onBenchmark { Button(action: onBenchmark) { tile("Benchmark", "gauge.with.dots.needle.33percent") } }
+                    Menu {
+                        ForEach(BuilderComponent.checklists, id: \.name) { c in
+                            Button { onChecklist(c) } label: { Label(c.name, systemImage: c.icon) }
+                        }
+                        if let onScrimmage { Button(action: onScrimmage) { Label("Scrimmage", systemImage: "baseball.diamond.bases") } }
+                    } label: { tile("Practice component", "checklist") }
+                    .accessibilityHint("Intro, closer, checklist, water break and more")
+                    Button(action: onCustom) { tile("Custom activity", "square.and.pencil") }
+                    if let onTemplate { Button(action: onTemplate) { tile("From a template", "doc.on.doc") } }
+                }
+                .buttonStyle(.plain)
+            }
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+            .listRowInsets(EdgeInsets(top: 4, leading: 10, bottom: 12, trailing: 10))
+        }
+    }
+
+    private func tile(_ title: String, _ icon: String) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: icon).font(.system(size: 15, weight: .semibold)).foregroundStyle(ROP.field).frame(width: 20)
+            Text(title).font(.barlow(15, .semibold)).foregroundStyle(ROP.ink).lineLimit(1).minimumScaleFactor(0.8)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 12).frame(minHeight: 48)
+        .background(RoundedRectangle(cornerRadius: ROP.radiusMedium).strokeBorder(ROP.border, style: StrokeStyle(lineWidth: 1.2, dash: [4, 3])))
+        .contentShape(Rectangle())
+    }
+}
+
 // MARK: - Activity editor
 
 struct ActivityEditor: View {
@@ -997,6 +1145,8 @@ struct ActivityEditor: View {
     @State var activity: BuilderActivity
     let sport: String?
     var staff: [StaffMember] = []
+    /// Takes it out of the plan, when it's already in one.
+    var onRemove: (() -> Void)?
     /// Set when shown beside the plan on iPad: every change goes straight in.
     var onClose: (() -> Void)?
     var onSave: (BuilderActivity) -> Void
@@ -1090,6 +1240,9 @@ struct ActivityEditor: View {
                         Text(setupNote)
                             .font(.barlow(14)).foregroundStyle(ROP.textMuted)
                     }
+                }
+                if let onRemove {
+                    ROPSection { Button("Remove from plan", role: .destructive) { onRemove(); if onClose == nil { dismiss() } } }
                 }
             }
             .ropForm()

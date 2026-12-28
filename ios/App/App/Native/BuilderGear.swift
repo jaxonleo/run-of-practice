@@ -492,7 +492,7 @@ struct StationFields<Extra: View>: View {
     var body: some View {
         ROPSection {
             TextField("Station name", text: $station.name)
-            Button(station.libraryId == nil ? "Use a drill from My Drills" : "Change drill") { choosingDrill = true }
+            Button(station.libraryId == nil ? "Use a drill from the library" : "Change drill") { choosingDrill = true }
                 .sheet(isPresented: $choosingDrill) { DrillChooser(store: store, sport: sport, onPick: use) }
         }
         extra

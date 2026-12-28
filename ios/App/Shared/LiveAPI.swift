@@ -143,6 +143,8 @@ struct LiveSessionRow: Decodable, Equatable {
     let pausedAt: String?
     let totalPausedSeconds: Int
     let scrimmageRoundIdx: Int?
+    var setupConfirmedAt: String? = nil
+    var createdAt: String? = nil
 }
 
 // live_control_state: everything a native live screen needs in one call.

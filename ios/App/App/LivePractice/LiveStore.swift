@@ -17,6 +17,8 @@ final class LiveStore: ObservableObject {
     let practiceId: String
 
     @Published var teamName: String
+    /// When it was scheduled and for how long, to tell how far behind it is.
+    var schedule: (start: Date?, minutes: Int?) = (nil, nil)
     @Published private(set) var session: LiveSessionRow?
     @Published private(set) var activities: [PlanActivity] = []
     /// Groups, who's here and focus notes for the current activity
@@ -50,13 +52,6 @@ final class LiveStore: ObservableObject {
     // True once the server has this device for push alerts; LockedCues stays
     // off then, so a locked phone never gets both.
     private var serverAlerts = false
-    private var pushEnvironment: String {
-        #if DEBUG
-        return "sandbox"
-        #else
-        return "production"
-        #endif
-    }
     private lazy var tokenAPI = LiveAPI(baseURL: api.baseURL, anonKey: api.anonKey, accessToken: api.anonKey)
 
     init(api: LiveAPI, userId: String, sessionId: String, practiceId: String, teamName: String) {
@@ -138,8 +133,7 @@ final class LiveStore: ObservableObject {
     /// Sounds and voice on or off, here and in Settings.
     func toggleAudio() {
         let on = !CuePrefs.isOn
-        UserDefaults.standard.set(on, forKey: CuePrefs.onKey)
-        CuePrefs.applyToLockedPhone()
+        CuePrefs.setAll(on)
         if on { cues.say("Audio on") } else { cues.stopAll() }
     }
 
@@ -152,7 +146,8 @@ final class LiveStore: ObservableObject {
         cues.deactivate()
         CuePrefs.liveScreenOpen = false
         LockedCues.clear()
-        WatchBridge.shared.clear()
+        // Closing the screen leaves the watch running the practice.
+        if let session, session.status != "active" { WatchBridge.shared.clear() }
         lifecycleObservers.forEach { NotificationCenter.default.removeObserver($0) }
         lifecycleObservers = []
         if #available(iOS 16.2, *) { (activityController as? LiveActivityController)?.end() }
@@ -183,6 +178,7 @@ final class LiveStore: ObservableObject {
             "sessionId": sessionId,
             "practiceId": practiceId,
             "teamName": teamName,
+            "warningSeconds": CuePrefs.warningSeconds,
         ])
     }
 
@@ -205,7 +201,7 @@ final class LiveStore: ObservableObject {
         guard let controlToken else { pendingPush.append((kind, deviceToken)); return }
         Task {
             let ok: Bool? = try? await tokenAPI.rpc("live_control_register_push", [
-                "p_token": controlToken, "p_kind": kind, "p_device_token": deviceToken, "p_environment": pushEnvironment,
+                "p_token": controlToken, "p_kind": kind, "p_device_token": deviceToken, "p_environment": PushServer.environment,
             ])
             if ok == true, kind == "alert" {
                 serverAlerts = true
@@ -465,6 +461,7 @@ final class LiveStore: ObservableObject {
 
     // MARK: Derived state (Shared/LivePlan.swift)
 
+    var pace: LivePlan.Pace? { plan.pace(scheduledStart: schedule.start, minutes: schedule.minutes) }
     var plan: LivePlan { LivePlan(session: session, activities: activities, userId: userId, now: now) }
     var index: Int { plan.index }
     var current: PlanActivity? { plan.current }

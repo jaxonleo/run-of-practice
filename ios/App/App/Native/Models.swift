@@ -90,6 +90,9 @@ struct Practice: Codable, Identifiable, Hashable {
     let scheduledDurationMinutes: Int?
     let locationNameSnapshot: String?
     var seriesId: String? = nil
+    /// practice_activities(count): how many activities its plan has.
+    var practiceActivities: [PlanCount]? = nil
+    struct PlanCount: Codable, Hashable { let count: Int }
 
     var date: Date? { Timestamp.parse(scheduledAt) }
     var isCancelled: Bool { status == "cancelled" }
