@@ -6,6 +6,7 @@ struct SignInView: View {
     @ObservedObject var auth: AuthModel
     @State private var email = ""
     @State private var code = ""
+    @State private var password = ""
     @State private var codeSent = false
     @State private var working = false
     @State private var resent = false
@@ -14,6 +15,7 @@ struct SignInView: View {
     @FocusState private var focused: Bool
 
     private var trimmedEmail: String { email.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var isReview: Bool { trimmedEmail.lowercased() == AppConfig.reviewEmail }
     private var trimmedCode: String { code.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
@@ -58,12 +60,24 @@ struct SignInView: View {
                     .autocorrectionDisabled()
                     .submitLabel(.send)
                     .focused($focused)
-                    .onSubmit(sendCode)
+                    .onSubmit { if !isReview { sendCode() } }
                     .accessibilityLabel("Email")
+                if isReview {
+                    SecureField("Password", text: $password)
+                        .textFieldStyle(ROPTextFieldStyle())
+                        .submitLabel(.go)
+                        .onSubmit(signInForReview)
+                }
                 errorText
-                Button(working ? "Sending…" : "Send Code", action: sendCode)
-                    .buttonStyle(.ropPrimary)
-                    .disabled(trimmedEmail.isEmpty || working)
+                if isReview {
+                    Button(working ? "Signing in…" : "Sign In", action: signInForReview)
+                        .buttonStyle(.ropPrimary)
+                        .disabled(password.isEmpty || working)
+                } else {
+                    Button(working ? "Sending…" : "Send Code", action: sendCode)
+                        .buttonStyle(.ropPrimary)
+                        .disabled(trimmedEmail.isEmpty || working)
+                }
                 legal
             } else {
                 HStack(spacing: 12) {
@@ -182,6 +196,16 @@ struct SignInView: View {
             } catch {
                 self.error = error.localizedDescription
             }
+            working = false
+        }
+    }
+
+    private func signInForReview() {
+        guard !password.isEmpty, !working else { return }
+        working = true; error = nil
+        Task {
+            do { try await auth.signIn(email: trimmedEmail, password: password) }
+            catch { self.error = "That didn't work. Check the password and try again." }
             working = false
         }
     }

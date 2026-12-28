@@ -116,6 +116,7 @@ struct HomeView: View {
     @State private var markingOut = false
     @State private var showingSettings = false
     @State private var sendingFeedback = false
+    @State private var showingFAQ = false
     @State private var settingUpSeries = false
     @State private var creatingTeam = false
     @State private var teamRoute: TeamRoute?
@@ -146,6 +147,7 @@ struct HomeView: View {
         .navigationTitle("Home")
         .screenHeader { header }
         .navigationDestination(isPresented: $showingSettings) { SettingsView(store: store, auth: auth) }
+        .navigationDestination(isPresented: $showingFAQ) { FAQView() }
         .navigationDestination(for: Team.self) { TeamDetailView(store: store, live: live, team: $0) }
         .navigationDestination(item: $teamRoute) { TeamDetailView(store: store, live: live, team: $0.team, tab: $0.tab, history: $0.history) }
         .sheet(isPresented: $sendingFeedback) { FeedbackSheet(store: store) }
@@ -320,6 +322,7 @@ struct HomeView: View {
 
     private func open(_ step: GettingStartedCard.Step) {
         switch step {
+        case .sample: live.startSample(sport: store.data.teams.first?.sport)
         case .team: creatingTeam = true
         case .players:
             if let t = store.data.teams.first(where: { store.canManage(teamId: $0.id) }) { teamRoute = TeamRoute(team: t, tab: .roster) }
@@ -360,8 +363,13 @@ struct HomeView: View {
             .accessibilityLabel(name.isEmpty ? part : "\(part), \(name)")
             .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 8)
-            Button { sendingFeedback = true } label: { HeaderCircle(systemImage: "questionmark") }
-                .accessibilityLabel("Send feedback")
+            Menu {
+                Button { showingFAQ = true } label: { Label("FAQs", systemImage: "questionmark.circle") }
+                Button { live.startSample(sport: store.data.teams.first?.sport) } label: { Label("Sample practice", systemImage: "play.circle") }
+                Button { sendingFeedback = true } label: { Label("Send feedback", systemImage: "bubble.left") }
+                Link(destination: URL(string: "mailto:contact@runofpractice.com")!) { Label("Email us", systemImage: "envelope") }
+            } label: { HeaderCircle(systemImage: "questionmark") }
+                .accessibilityLabel("Help")
             if showsSettings { Button { showingSettings = true } label: { HeaderCircle(systemImage: "gearshape") }
                 .accessibilityLabel("Settings") }
         }
@@ -654,7 +662,7 @@ private struct UpNextCard: View {
                 Text(team?.name ?? "Practice").font(.condensed(28, .black)).foregroundStyle(cancelled ? ROP.textDim : ROP.ink)
                     .strikethrough(cancelled)
                 Text(details(players: players)).font(.barlow(14)).foregroundStyle(ROP.textMuted)
-                PlanStatusChip(count: store.activityCount(practice.id), minutes: practice.scheduledDurationMinutes)
+                PlanStatusChip(count: store.activityCount(practice.id), planned: store.plannedMinutes(practice.id), booked: practice.scheduledDurationMinutes)
                 if cancelled {
                     Button("View practice") { onOpen(practice) }.buttonStyle(.ropOutline)
                 } else if !planned {
@@ -790,18 +798,32 @@ private struct LiveNowCard: View {
 
 struct PlanStatusChip: View {
     let count: Int
-    let minutes: Int?
+    /// Minutes in the plan, and minutes booked for the practice.
+    let planned: Int
+    let booked: Int?
+
+    /// Same line as planningState in constants.js: done at 90% of the time booked.
+    private var complete: Bool {
+        guard count > 0 else { return false }
+        guard let booked, booked > 0 else { return true }
+        return Double(planned) >= Double(booked) * 0.9 && planned <= booked
+    }
+    private var label: String {
+        guard count > 0 else { return "Not planned yet" }
+        let activities = "\(count) \(count == 1 ? "activity" : "activities")"
+        guard let booked, booked > 0 else { return "\(activities) · \(planned) min" }
+        return "\(activities) · \(planned) of \(booked) min planned"
+    }
+
     var body: some View {
-        let planned = count > 0
         HStack(spacing: 6) {
-            Image(systemName: planned ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
-            Text(planned ? "\(count) \(count == 1 ? "activity" : "activities")" + (minutes.map { " · \(PracticeFormat.minutes($0))" } ?? "")
-                         : "Not planned yet")
+            Image(systemName: complete ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
+            Text(label)
         }
         .font(.condensed(14, .bold))
-        .foregroundStyle(planned ? ROP.field : ROP.caution)
+        .foregroundStyle(complete ? ROP.field : ROP.caution)
         .padding(.horizontal, 10).padding(.vertical, 5)
-        .background(planned ? ROP.fieldTint : ROP.cautionTint, in: Capsule())
+        .background(complete ? ROP.fieldTint : ROP.cautionTint, in: Capsule())
     }
 }
 

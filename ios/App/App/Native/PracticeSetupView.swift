@@ -136,6 +136,9 @@ final class SetupStore: ObservableObject {
     // coaches marking different players at once can't overwrite each
     // other), so only send a tap when it actually changes that id.
     private func toggle(kind: String, key: String, id: String, to value: Bool) {
+        // The server flips whatever it holds, so a tap before the list has
+        // loaded could mark someone the wrong way round.
+        guard row != nil else { return }
         pending[key] = value
         Task {
             do {

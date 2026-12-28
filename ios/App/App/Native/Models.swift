@@ -93,17 +93,39 @@ struct Practice: Codable, Identifiable, Hashable {
     /// practice_activities(count): how many activities its plan has.
     var practiceActivities: [PlanCount]? = nil
     struct PlanCount: Codable, Hashable { let count: Int }
+    /// Its live runs. Ending a practice completes the run, not the practice
+    /// row, so this is how a finished one is known (as on the website).
+    var practiceLiveSessions: [Run]? = nil
+    struct Run: Codable, Hashable { let status: String }
 
     var date: Date? { Timestamp.parse(scheduledAt) }
     var isCancelled: Bool { status == "cancelled" }
-    var isCompleted: Bool { status == "completed" }
+    var isCompleted: Bool { status == "completed" || practiceLiveSessions?.contains { $0.status == "completed" } == true }
 }
 
 /// One activity row, only what list screens need (count, rough length).
 struct ActivitySummary: Codable, Hashable {
+    struct Block: Codable, Hashable {
+        struct Station: Codable, Hashable { let archivedAt: String? }
+        let stationDurationSeconds: Int?
+        let transitionDurationSeconds: Int?
+        let stations: [Station]?
+    }
     let practiceId: String
     let type: String
     let durationMinutes: Int?
+    /// A station block's length comes from its stations, not durationMinutes.
+    var stationBlocks: Block?
+
+    /// actSecs in constants.js.
+    var minutes: Int {
+        guard type == "station_block" else { return durationMinutes ?? 10 }
+        func mins(_ seconds: Int?, _ fallback: Int) -> Int {
+            Int((Double((seconds ?? 0) == 0 ? fallback : seconds!) / 60).rounded())
+        }
+        let n = (stationBlocks?.stations ?? []).filter { $0.archivedAt == nil }.count
+        return n * mins(stationBlocks?.stationDurationSeconds, 600) + max(0, n - 1) * mins(stationBlocks?.transitionDurationSeconds, 120)
+    }
 }
 
 struct LiveSessionSummary: Codable, Identifiable, Hashable {

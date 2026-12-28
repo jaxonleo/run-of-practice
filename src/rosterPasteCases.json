@@ -1,0 +1,12 @@
+[
+ {"why":"names only","text":"Sam Lee\nAva Maria Cruz\nMo","out":[["Sam","Lee","",[]],["Ava","Maria Cruz","",[]],["Mo","","",[]]]},
+ {"why":"numbers beside names","text":"12 Sam Lee\n#7 Ava Cruz\nMo Diaz #3\nJo Park 21","out":[["Sam","Lee","12",[]],["Ava","Cruz","7",[]],["Mo","Diaz","3",[]],["Jo","Park","21",[]]]},
+ {"why":"numbered list and bullets","text":"1. Sam Lee\n2) Ava Cruz\n- Mo Diaz\n• Jo Park","out":[["Sam","Lee","",[]],["Ava","Cruz","",[]],["Mo","Diaz","",[]],["Jo","Park","",[]]]},
+ {"why":"commas with number and position","text":"Sam Lee, 12, SS\nAva Cruz, P/1B\nMo Diaz, 00","out":[["Sam","Lee","12",["SS"]],["Ava","Cruz","",["P","1B"]],["Mo","Diaz","00",[]]]},
+ {"why":"last name first","text":"Lee, Sam\nCruz, Ava, 7","out":[["Sam","Lee","",[]],["Ava","Cruz","7",[]]]},
+ {"why":"spreadsheet columns","text":"Sam\tLee\t12\nAva\tCruz\t7","out":[["Sam","Lee","12",[]],["Ava","Cruz","7",[]]]},
+ {"why":"spreadsheet with a header, last name first","text":"#\tLast Name\tFirst Name\tPosition\n12\tLee\tSam\tss\n\tCruz\tAva\t","out":[["Sam","Lee","12",["SS"]],["Ava","Cruz","",[]]]},
+ {"why":"plain csv","text":"First Name,Last Name,Number\nSam,Lee,12","out":[["Sam","Lee","12",[]]]},
+ {"why":"blank lines and stray numbers","text":"\n  \n12\nSam Lee\r\n","out":[["Sam","Lee","",[]]]},
+ {"why":"a first name that is also a position","text":"C Smith\nP, 4","out":[["C","Smith","",[]],["P","","4",[]]]}
+]

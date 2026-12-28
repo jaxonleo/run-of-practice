@@ -22,5 +22,10 @@ enum AppConfig {
     // (it must also be on the project's Auth redirect allow list), and iOS
     // opens it in the app via Associated Domains (App.entitlements).
 
+    /// Apple's reviewer can't open our email, so this one address signs in
+    /// with a password (set on the account in the Supabase dashboard, given
+    /// to Apple in App Store Connect, never kept here).
+    static let reviewEmail = "appreview@runofpractice.com"
+
     static let websiteURL = URL(string: "https://runofpractice.com")!
 }

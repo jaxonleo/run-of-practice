@@ -72,6 +72,10 @@ final class AuthModel: ObservableObject {
         try await client.auth.signInWithOTP(email: email, redirectTo: AppConfig.signInLinkURL, shouldCreateUser: true)
     }
 
+    func signIn(email: String, password: String) async throws {
+        try await client.auth.signIn(email: email, password: password)
+    }
+
     func verify(email: String, code: String) async throws {
         do {
             try await client.auth.verifyOTP(email: email, token: code, type: .email)

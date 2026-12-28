@@ -49,6 +49,8 @@ final class AppStore: ObservableObject {
     }
     func staff(of teamId: String) -> [StaffMember] { data.staff.filter { $0.teamId == teamId } }
     func activityCount(_ practiceId: String) -> Int { data.activities.filter { $0.practiceId == practiceId }.count }
+    /// What the plan adds up to, which isn't always the time that's booked.
+    func plannedMinutes(_ practiceId: String) -> Int { data.activities.filter { $0.practiceId == practiceId }.reduce(0) { $0 + $1.minutes } }
     func isPlanned(_ p: Practice) -> Bool { activityCount(p.id) > 0 || (p.practiceActivities?.first?.count ?? 0) > 0 }
 
     /// Where a practice stands. Once its day has passed it no longer needs a
@@ -235,7 +237,7 @@ final class AppStore: ObservableObject {
             async let staff: [StaffMember] = api.select("team_staff", notArchived.merging([
                 "select": "id,team_id,user_id,first_name,last_name,role,can_build_practices,invite_email,head_coach_shares_library,assistant_shares_library,show_on_home"]) { $1 })
             async let practices: [Practice] = api.select("practices", notArchived.merging([
-                "select": "id,team_id,name,status,scheduled_at,scheduled_duration_minutes,location_name_snapshot,series_id,practice_activities(count)",
+                "select": "id,team_id,name,status,scheduled_at,scheduled_duration_minutes,location_name_snapshot,series_id,practice_activities(count),practice_live_sessions(status)",
                 "practice_activities.archived_at": "is.null"]) { $1 })
             async let live: [LiveSessionSummary] = api.select("practice_live_sessions", [
                 "select": "id,practice_id,status,controller_user_id,created_at,setup_confirmed_at", "status": "eq.active"])
@@ -280,7 +282,7 @@ final class AppStore: ObservableObject {
             let upcomingIds = next.practices.filter { ($0.date ?? .distantPast) >= startOfWeek }.map(\.id)
             if !upcomingIds.isEmpty {
                 next.activities = (try? await api.select("practice_activities", [
-                    "select": "practice_id,type,duration_minutes", "archived_at": "is.null",
+                    "select": "practice_id,type,duration_minutes,station_blocks(station_duration_seconds,transition_duration_seconds,stations(archived_at))", "archived_at": "is.null",
                     "practice_id": "in.(\(upcomingIds.joined(separator: ",")))",
                 ])) ?? []
             }

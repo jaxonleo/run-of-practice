@@ -126,6 +126,10 @@ struct TeamEditor: View {
             Picker("Sport", selection: $sport) {
                 ForEach(sportOptions, id: \.self) { Text($0).tag($0) }
             }
+        } footer: {
+            if !StarterPractice.hasDrills(sport) {
+                Text("\(["General", "Other"].contains(sport) ? "There are" : "\(sport) has") no ready-made drills yet. Everything else works, and you can add your own.")
+            }
         }
         ROPSection("Team color") {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 38), spacing: 10)], spacing: 10) {

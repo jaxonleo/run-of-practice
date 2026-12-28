@@ -74,6 +74,7 @@ struct TeamDetailView: View {
     @State private var sort: RosterSort = .firstName
     @State private var invites: [TeamInvite] = []
     @State private var editingPlayer: PlayerSheet?
+    @State private var pastingRoster = false
     @State private var coachEditor: CoachEditorMode?
     @State private var permissionsFor: StaffKey?
     @State private var removeCoach: StaffMember?
@@ -128,6 +129,7 @@ struct TeamDetailView: View {
         }
         .sheet(isPresented: $editingTeam) { TeamEditor(store: store, team: team) { dismiss() } }
         .sheet(item: $editingPlayer) { PlayerEditor(store: store, team: team, player: $0.player) }
+        .sheet(isPresented: $pastingRoster) { RosterPasteView(store: store, team: team) }
         .sheet(item: $coachEditor) { CoachEditor(store: store, mode: $0) { Task { await reloadInvites() } } }
         .sheet(item: $permissionsFor) { PermissionsSheet(store: store, team: team, staffId: $0.id) }
         .ropConfirm("Remove \(removeCoach?.name ?? "coach")?", isPresented: Binding(get: { removeCoach != nil }, set: { if !$0 { removeCoach = nil } }),
@@ -183,10 +185,11 @@ struct TeamDetailView: View {
                     }
                     .buttonStyle(.ropSmallGhost)
                 }
+                if canManage { Button("Paste") { pastingRoster = true }.buttonStyle(.ropSmallGhost).accessibilityLabel("Paste a roster") }
                 if canManage { Button("+ Add") { editingPlayer = PlayerSheet(player: nil) }.buttonStyle(.ropSmallOutline) }
             }
             if players.isEmpty {
-                Card { EmptyState(icon: "person", title: "No players yet", message: canManage ? "Add your first player to get started." : nil) }
+                Card { EmptyState(icon: "person", title: "No players yet", message: canManage ? "Paste your whole roster at once, or add players one at a time." : nil) }
             } else if sort == .position {
                 ForEach(positionGroups(players), id: \.title) { group in
                     SectionLabel("\(group.title) (\(group.players.count))", color: group.title == "No position" ? ROP.textDim : ROP.fieldAccent)

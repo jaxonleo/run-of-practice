@@ -352,11 +352,12 @@ enum GettingStarted {
 /// The website's Getting Started checklist. Every step's state comes from
 /// real data, so it can't drift, and it goes away once they're all done.
 struct GettingStartedCard: View {
-    enum Step { case team, players, library, schedule, plan }
+    enum Step { case sample, team, players, library, schedule, plan }
 
     @ObservedObject var store: AppStore
     var onStep: (Step) -> Void
     @AppStorage private var hidden: Bool
+    @AppStorage(StarterPractice.sampleDoneKey) private var sampleSeen = false
 
     init(store: AppStore, onStep: @escaping (Step) -> Void) {
         self.store = store
@@ -369,6 +370,7 @@ struct GettingStartedCard: View {
         let canManage = d.teams.contains { store.canManage(teamId: $0.id) }
         let canPlan = d.teams.contains { store.canPlan(teamId: $0.id) }
         return [
+            ("Try a sample practice", sampleSeen || d.hasCompleted == true, .sample),
             ("Create a team", !d.teams.isEmpty, .team),
             ("Add players", !d.players.isEmpty, canManage ? .players : nil),
             ("Build out your library", !d.library.drills.isEmpty, .library),
@@ -382,7 +384,7 @@ struct GettingStartedCard: View {
     var body: some View {
         let rows = rows
         // hasCompleted is nil until it's known, so the card never flashes.
-        if !hidden, store.data.hasCompleted != nil, rows.contains(where: { !$0.done }) {
+        if !hidden, store.data.hasCompleted != nil, rows.contains(where: { !$0.done && $0.step != .sample }) {
             VStack(alignment: .leading, spacing: 0) {
                 HStack {
                     SectionLabel("Getting started")

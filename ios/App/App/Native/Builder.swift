@@ -766,7 +766,11 @@ struct BuilderView: View {
                 case .drill:
                     DrillChooser(store: store, sport: team?.sport, onPick: addDrill, stays: true)
                 case .template:
-                    TemplateChooser(store: store, sport: team?.sport) { t in Task { await model.addTemplate(t, store: store) } }
+                    TemplateChooser(store: store, sport: team?.sport, onStarter: { s in
+                        // A length the coach hasn't set follows the plan.
+                        if model.activities.isEmpty, model.durationMinutes == 0 || (model.isNew && model.durationMinutes == 90) { model.durationMinutes = s.minutes }
+                        model.activities += s.builderActivities(lead: headCoachId)
+                    }) { t in Task { await model.addTemplate(t, store: store) } }
                 case .benchmark:
                     BenchmarkChooser(store: store, teamId: model.teamId, sport: team?.sport) { bm, v in
                         model.add(BuilderActivity(type: "benchmark", name: bm.title, minutes: v.plannedMinutes ?? 10,
@@ -1115,7 +1119,7 @@ struct AddToPlanSection: View {
                     } label: { tile("Practice component", "checklist") }
                     .accessibilityHint("Intro, closer, checklist, water break and more")
                     Button(action: onCustom) { tile("Custom activity", "square.and.pencil") }
-                    if let onTemplate { Button(action: onTemplate) { tile("From a template", "doc.on.doc") } }
+                    if let onTemplate { Button(action: onTemplate) { tile("Start with a plan", "doc.on.doc") } }
                 }
                 .buttonStyle(.plain)
             }
@@ -1299,6 +1303,7 @@ struct ActivityEditor: View {
 private struct TemplateChooser: View {
     @ObservedObject var store: AppStore
     let sport: String?
+    var onStarter: (StarterPractice) -> Void
     var onPick: (PracticeTemplate) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var templates: [PracticeTemplate]?
@@ -1307,38 +1312,42 @@ private struct TemplateChooser: View {
     var body: some View {
         NavigationStack {
             Group {
-                if let templates {
-                    if templates.isEmpty {
-                        EmptyState(icon: "doc.on.doc", title: "No templates yet", message: "Templates you make in the Library show up here.")
-                    } else {
-                        List(sorted(templates)) { t in
-                            Button { onPick(t); dismiss() } label: {
-                                HStack {
-                                    VStack(alignment: .leading) {
-                                        Text(t.name).font(.barlow(16, .semibold)).foregroundStyle(ROP.ink)
-                                        Text("\(t.activities.count) activities · \(t.sport ?? "General")").font(.barlow(13)).foregroundStyle(ROP.textDim)
-                                    }
-                                    Spacer()
-                                    Text(PracticeFormat.minutes(t.minutes)).font(.mono(13)).foregroundStyle(ROP.field)
-                                }
-                            }
-                            .ropRow()
+                List {
+                    ROPSection("Ready-made practices") {
+                        ForEach(StarterPractice.forSport(sport)) { s in
+                            Button { onStarter(s); dismiss() } label: { row(s.name, s.about, s.minutes) }
                         }
                     }
-                } else if failed {
-                    EmptyState(icon: "wifi.exclamationmark", title: "Couldn't load templates")
-                        .frame(maxHeight: .infinity)
-                } else {
-                    ProgressView()
+                    ROPSection("Your templates") {
+                        if let templates {
+                            if templates.isEmpty { Text("Templates you make in the Library show up here.").font(.barlow(14)).foregroundStyle(ROP.textDim) }
+                            ForEach(sorted(templates)) { t in
+                                Button { onPick(t); dismiss() } label: { row(t.name, "\(t.activities.count) activities · \(t.sport ?? "General")", t.minutes) }
+                            }
+                        } else if failed {
+                            Text("Couldn't load your templates.").font(.barlow(14)).foregroundStyle(ROP.textDim)
+                        } else { ProgressView() }
+                    }
                 }
             }
             .ropForm()
-            .navigationTitle("Add a template")
+            .navigationTitle("Start with a plan")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
         }
         .task {
             do { templates = try await store.loadTemplates() } catch { failed = true }
+        }
+    }
+
+    private func row(_ title: String, _ detail: String, _ minutes: Int) -> some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.barlow(16, .semibold)).foregroundStyle(ROP.ink)
+                Text(detail).font(.barlow(13)).foregroundStyle(ROP.textDim).multilineTextAlignment(.leading)
+            }
+            Spacer()
+            Text(PracticeFormat.minutes(minutes)).font(.mono(13)).foregroundStyle(ROP.field)
         }
     }
 
