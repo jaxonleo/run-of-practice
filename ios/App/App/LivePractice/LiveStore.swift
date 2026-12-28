@@ -52,7 +52,17 @@ final class LiveStore: ObservableObject {
     // True once the server has this device for push alerts; LockedCues stays
     // off then, so a locked phone never gets both.
     private var serverAlerts = false
-    private lazy var tokenAPI = LiveAPI(baseURL: api.baseURL, anonKey: api.anonKey, accessToken: api.anonKey)
+    private lazy var tokenAPI: LiveAPI = {
+        let t = LiveAPI(baseURL: api.baseURL, anonKey: api.anonKey, accessToken: api.anonKey)
+        t.timeout = 5
+        return t
+    }()
+    // Taps made without signal, replayed when it's back (Shared/LiveOffline).
+    private let offline = LiveOfflineQueue()
+    /// The newest row the server sent, which offline taps are replayed onto.
+    private var serverRow: LiveSessionRow?
+    /// True while taps are waiting for signal.
+    @Published private(set) var waitingToSync = false
 
     init(api: LiveAPI, userId: String, sessionId: String, practiceId: String, teamName: String) {
         self.api = api
@@ -62,12 +72,56 @@ final class LiveStore: ObservableObject {
         self.teamName = teamName
     }
 
+    /// Set for the sample practice, which runs on this phone alone.
+    private(set) var sample: StarterPractice?
+    var isSample: Bool { sample != nil }
+
+    convenience init(sample: StarterPractice) {
+        // Never used to send anything: every request is guarded by isSample.
+        self.init(api: LiveAPI(baseURL: AppConfig.supabaseURL, anonKey: "", accessToken: ""), userId: "sample",
+                  sessionId: "sample", practiceId: "sample", teamName: "Sample practice")
+        self.sample = sample
+        activities = sample.livePlan
+        let now = Timestamp.string(Date())
+        session = LiveSessionRow(id: "sample", status: "active", controllerUserId: "sample", version: 1,
+                                 currentPracticeActivityId: activities.first?.id, currentRotationNumber: 0, inTransition: false, inBlockIntro: false,
+                                 currentPhaseStartedAt: now, pausedAt: nil, totalPausedSeconds: 0, scrimmageRoundIdx: 0, setupConfirmedAt: now, createdAt: now)
+        detail = sample.sampleDetail(for: activities.first?.id)
+        schedule = (nil, sample.minutes)
+    }
+
+    private func sendSample(_ command: String, _ args: [String: Any]) {
+        guard let row = session else { return }
+        let step = command == "auto_advance" ? "advance" : command
+        switch LivePredictor.apply(step, activityId: args["activity_id"] as? String, deltaSeconds: args["delta_seconds"] as? Int ?? 0,
+                                   to: row, activities: activities, at: Date()) {
+        case .row(let next):
+            session = next
+            if detail?.activityId != next.currentPracticeActivityId { detail = sample?.sampleDetail(for: next.currentPracticeActivityId) }
+            if command != "auto_advance" { cues.tap() }
+        case .end:
+            session?.status = "completed"
+            cues.stopAll()
+            UIApplication.shared.isIdleTimerDisabled = false
+        case .nothing: break
+        }
+    }
+
     // MARK: Lifecycle
 
     /// The practice running on this phone, for Siri and Shortcuts.
     static weak var current: LiveStore?
 
     func start() {
+        if isSample {
+            cues.activate()
+            CuePrefs.liveScreenOpen = true
+            UIApplication.shared.isIdleTimerDisabled = true
+            ticker = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
+                Task { @MainActor in self?.tick() }
+            }
+            return
+        }
         Self.current = self
         cues.activate()
         CuePrefs.liveScreenOpen = true
@@ -147,7 +201,7 @@ final class LiveStore: ObservableObject {
         CuePrefs.liveScreenOpen = false
         LockedCues.clear()
         // Closing the screen leaves the watch running the practice.
-        if let session, session.status != "active" { WatchBridge.shared.clear() }
+        if !isSample, let session, session.status != "active" { WatchBridge.shared.clear() }
         lifecycleObservers.forEach { NotificationCenter.default.removeObserver($0) }
         lifecycleObservers = []
         if #available(iOS 16.2, *) { (activityController as? LiveActivityController)?.end() }
@@ -211,13 +265,22 @@ final class LiveStore: ObservableObject {
     }
 
     func loadState() async {
+        guard !isSample else { return }
         guard let controlToken else { return await loadSession() }
         do {
             let state: ControlState = try await tokenAPI.rpc("live_control_state", ["p_token": controlToken])
-            if state.activities != activities { activities = state.activities }
+            if state.activities != serverPlan {
+                serverPlan = state.activities
+                let known = Dictionary(activities.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+                let merged = state.activities.map { $0.keepingExtras(from: known[$0.id]) }
+                if merged != activities { activities = merged }
+                // The plan is new to this phone or was edited: get its
+                // checklists and equipment too.
+                Task { await loadPlan(quietly: true) }
+            }
             if let name = state.teamName, name != teamName { teamName = name; publishToWatch() }
-            apply(state.session)
             lastSynced = Date()
+            await receive(state.session)
         } catch {
             // Offline for a moment: keep showing the last known state; the
             // sync dot in the header turns amber after a few missed polls.
@@ -304,6 +367,7 @@ final class LiveStore: ObservableObject {
     func mark(_ playerId: String, _ newStatus: String) {
         guard status(of: playerId) != newStatus else { return }
         pendingStatus[playerId] = newStatus
+        if isSample { return }
         Task {
             do {
                 let _: [IgnoredValue] = try await api.insert("session_attendance", [
@@ -323,6 +387,7 @@ final class LiveStore: ObservableObject {
     /// general one for the whole practice (general: true; what the end
     /// screen saves, shown as End of Practice Notes on the website).
     func addNote(_ text: String, playerIds: [String], stationId: String?, general: Bool = false) async throws {
+        guard !isSample else { throw LiveAPI.Failure(message: "Notes aren't saved in the sample practice.") }
         var row: [String: Any] = ["practice_id": practiceId, "text": text, "created_by": userId]
         if !general, let id = current?.id { row["practice_activity_id"] = id }
         if !general, let stationId { row["station_id"] = stationId }
@@ -336,7 +401,8 @@ final class LiveStore: ObservableObject {
     }
 
     func loadNotes() async -> [NoteRow] {
-        (try? await api.select("notes", [
+        guard !isSample else { return [] }
+        return (try? await api.select("notes", [
             "select": "id,text,created_at,practice_activity_id,station_id,note_player_tags(player_id)",
             "practice_id": "eq.\(practiceId)", "archived_at": "is.null", "order": "created_at.desc",
         ])) ?? []
@@ -363,7 +429,10 @@ final class LiveStore: ObservableObject {
 
     func jump(to activityId: String) { send("jump_to", ["activity_id": activityId]) }
 
-    private func loadPlan() async {
+    /// The plan as the server's live updates last sent it.
+    private var serverPlan: [PlanActivity] = []
+
+    private func loadPlan(quietly: Bool = false) async {
         do {
             let select = PlanActivity.selectColumns
             let acts: [PlanActivity] = try await api.select("practice_activities", [
@@ -376,22 +445,31 @@ final class LiveStore: ObservableObject {
                 publishToWatch()
             }
         } catch {
-            errorMessage = error.localizedDescription
+            if !quietly { errorMessage = error.localizedDescription }
         }
     }
 
     func loadSession() async {
         do {
             let rows: [LiveSessionRow] = try await api.select("practice_live_sessions", ["select": "*", "id": "eq.\(sessionId)"])
-            if let row = rows.first { apply(row) }
             lastSynced = Date()
+            if let row = rows.first { await receive(row) }
         } catch {
             // Offline for a moment: keep showing the last known state; the
             // sync dot in the header turns amber after a few missed polls.
         }
     }
 
+    /// A polled row. While taps are waiting it means the signal is back, so
+    /// they go out first; the coach's screen never jumps back meanwhile.
+    private func receive(_ row: LiveSessionRow) async {
+        if serverRow == nil || row.version >= serverRow!.version { serverRow = row }
+        guard offline.isPending else { return apply(row) }
+        await replayOffline()
+    }
+
     private func apply(_ row: LiveSessionRow) {
+        if serverRow == nil || row.version >= serverRow!.version { serverRow = row }
         // Never step backwards: a poll that left before a command landed can
         // arrive after it with an older version.
         if let current = session, current.id == row.id, row.version < current.version { return }
@@ -410,31 +488,121 @@ final class LiveStore: ObservableObject {
     // MARK: Commands
 
     func send(_ command: String, _ args: [String: Any] = [:]) {
-        guard let current = session, !sending || command == "auto_advance" else { return }
-        if command != "auto_advance" { sending = true }
+        if isSample { return sendSample(command, args) }
+        guard let current = session else { return }
+        let automatic = command == "auto_advance"
+        // Taps already waiting, or no answer for a while: act on the phone now
+        // and let the server catch up.
+        if offline.isPending || (lastSynced != nil && !syncHealthy) {
+            if command == "end" { endAfterSync(args) } else { sendOffline(command, args) }
+            return
+        }
+        guard !sending || automatic else { return }
+        if !automatic { sending = true }
         Task {
-            defer { if command != "auto_advance" { sending = false } }
+            defer { if !automatic { sending = false } }
+            let id = LiveOfflineQueue.newId()
             do {
-                var params: [String: Any] = [
-                    "p_expected_version": current.version,
-                    "p_operation_id": UUID().uuidString.lowercased(),
-                    "p_command": command,
-                    "p_args": args,
-                ]
-                let result: CommandResult
-                if let controlToken {
-                    params["p_token"] = controlToken
-                    result = try await tokenAPI.rpc("live_control_command", params)
-                } else {
-                    params["p_session_id"] = sessionId
-                    result = try await api.rpc("live_session_command", params)
-                }
+                let result = try await request(command, args, id, current.version)
                 apply(result.session)
                 lastSynced = Date()
-                if command != "auto_advance" { cues.tap() }
+                if !automatic { cues.tap() }
             } catch {
-                if command != "auto_advance" { errorMessage = error.localizedDescription }
+                if LiveOfflineQueue.isConnection(error) {
+                    // Same operation id, in case this one did arrive.
+                    if session?.version == current.version { sendOffline(command, args, operationId: id) }
+                } else if !automatic {
+                    errorMessage = error.localizedDescription
+                }
             }
+        }
+    }
+
+    private func request(_ command: String, _ args: [String: Any], _ operationId: String, _ version: Int) async throws -> CommandResult {
+        var params: [String: Any] = [
+            "p_expected_version": version, "p_operation_id": operationId, "p_command": command, "p_args": args,
+        ]
+        if let controlToken {
+            params["p_token"] = controlToken
+            return try await tokenAPI.rpc("live_control_command", params)
+        }
+        params["p_session_id"] = sessionId
+        return try await api.rpc("live_session_command", params)
+    }
+
+    // MARK: Without signal
+
+    private static let cantEnd = "There's no signal, so the practice can't be ended yet. Try again once you're connected."
+
+    private func sendOffline(_ command: String, _ args: [String: Any], operationId: String = LiveOfflineQueue.newId()) {
+        guard let row = session, isController else { return }
+        let automatic = command == "auto_advance"
+        // A finished transition moved on when its time ran out, even if the
+        // phone was locked then.
+        let at = automatic ? min(Date(), plan.phaseEnd ?? Date()) : Date()
+        let step = automatic ? "advance" : command
+        switch LivePredictor.apply(step, activityId: args["activity_id"] as? String, deltaSeconds: args["delta_seconds"] as? Int ?? 0,
+                                   to: row, activities: activities, at: at) {
+        case .row(let next):
+            // An automatic one that did arrive is recorded under its own
+            // name; the replay lines up by position either way.
+            offline.add(step, args: args, operationId: operationId, before: row, after: next)
+            session = next
+            waitingToSync = true
+            if !automatic { cues.tap() }
+        case .end:
+            errorMessage = Self.cantEnd
+        case .nothing:
+            break
+        }
+    }
+
+    private func replayOffline() async {
+        guard let row = serverRow else { return }
+        let result = await offline.replay(from: row) { [weak self] command, args, id, version in
+            guard let self else { throw URLError(.cancelled) }
+            let answer = try await self.request(command, args, id, version)
+            self.serverRow = answer.session
+            self.lastSynced = Date()
+            return answer
+        }
+        switch result {
+        case .caughtUp(let row):
+            settle(on: row)
+        case .waiting:
+            break
+        case .movedOn(let row):
+            let ended = row.status != "active"
+            settle(on: row)
+            if !ended { errorMessage = "The practice was moved from another device while this phone had no signal. Your screen now matches it." }
+        case .refused(let message):
+            waitingToSync = false
+            session = serverRow
+            errorMessage = message
+        }
+    }
+
+    /// Back on the server's row, whatever this phone had worked out.
+    private func settle(on row: LiveSessionRow) {
+        waitingToSync = false
+        serverRow = row
+        session = row
+        apply(row)
+    }
+
+    /// Ending needs the server: send what's waiting, then end.
+    private func endAfterSync(_ args: [String: Any]) {
+        guard !sending else { return }
+        sending = true
+        Task {
+            defer { sending = false }
+            await loadState()
+            guard !offline.isPending, syncHealthy, let row = session, row.status == "active" else {
+                if session?.status == "active" { errorMessage = Self.cantEnd }
+                return
+            }
+            do { apply(try await request("end", args, LiveOfflineQueue.newId(), row.version).session) }
+            catch { errorMessage = LiveOfflineQueue.isConnection(error) ? Self.cantEnd : error.localizedDescription }
         }
     }
 
@@ -482,7 +650,9 @@ final class LiveStore: ObservableObject {
     var nextLabel: String { plan.nextLabel }
     var upNext: [PlanActivity] { plan.upNext }
 
-    var syncHealthy: Bool { lastSynced.map { now.timeIntervalSince($0) < 8 } ?? false }
+    /// No answer from the server for a while, or taps still waiting to reach it.
+    var noSignal: Bool { waitingToSync || (lastSynced != nil && !syncHealthy) }
+    var syncHealthy: Bool { isSample || (lastSynced.map { now.timeIntervalSince($0) < 8 } ?? false) }
 
     // MARK: Lock screen
 
@@ -504,7 +674,8 @@ final class LiveStore: ObservableObject {
 
     private func scheduleLockedCues() {
         let p = plan
-        guard p.isActive, !p.isPaused, !serverAlerts else { return }
+        // Without signal the server's alerts can't arrive, so the phone's own do.
+        guard p.isActive, !p.isPaused, !serverAlerts || !syncHealthy || waitingToSync else { return }
         LockedCues.schedule(title: p.displayTitle, remaining: p.remaining, phaseSeconds: p.phaseSeconds,
                             following: p.followingTimedPhase)
     }

@@ -15,8 +15,14 @@ final class LiveAPI {
         self.accessToken = accessToken
     }
 
+    /// How long a request waits. Shorter for live controls, so a weak signal
+    /// is noticed quickly.
+    var timeout: TimeInterval = 10
+
     struct Failure: Error, LocalizedError {
         let message: String
+        /// The HTTP status, when the server answered with an error.
+        var status: Int?
         var errorDescription: String? { message }
     }
 
@@ -112,17 +118,27 @@ final class LiveAPI {
         try Self.decoder.decode(T.self, from: try await sendRaw(base))
     }
 
-    private func sendRaw(_ base: URLRequest, timeout: TimeInterval = 10) async throws -> Data {
+    private func sendRaw(_ base: URLRequest, timeout: TimeInterval? = nil) async throws -> Data {
         var request = base
-        request.timeoutInterval = timeout
+        request.timeoutInterval = timeout ?? self.timeout
         request.setValue(anonKey, forHTTPHeaderField: "apikey")
         request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        #if DEBUG && targetEnvironment(simulator)
+        // Stands in for weak signal, set from a terminal while the app runs:
+        // xcrun simctl spawn booted defaults write <bundle id> ropSignal none
+        // ("none": nothing gets out, "lost": sent but the answer never comes).
+        let signal = UserDefaults.standard.string(forKey: "ropSignal")
+        if signal == "none" { throw URLError(.notConnectedToInternet) }
+        #endif
         let (data, response) = try await URLSession.shared.data(for: request)
+        #if DEBUG && targetEnvironment(simulator)
+        if signal == "lost" { throw URLError(.networkConnectionLost) }
+        #endif
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status) else {
             let body = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
-            throw Failure(message: (body?["message"] as? String) ?? (body?["error"] as? String) ?? "Request failed (\(status))")
+            throw Failure(message: (body?["message"] as? String) ?? (body?["error"] as? String) ?? "Request failed (\(status))", status: status)
         }
         return data
     }
@@ -132,17 +148,17 @@ final class LiveAPI {
 
 struct LiveSessionRow: Decodable, Equatable {
     let id: String
-    let status: String
-    let controllerUserId: String
-    let version: Int
-    let currentPracticeActivityId: String?
-    let currentRotationNumber: Int?
-    let inTransition: Bool
-    let inBlockIntro: Bool
-    let currentPhaseStartedAt: String?
-    let pausedAt: String?
-    let totalPausedSeconds: Int
-    let scrimmageRoundIdx: Int?
+    var status: String
+    var controllerUserId: String
+    var version: Int
+    var currentPracticeActivityId: String?
+    var currentRotationNumber: Int?
+    var inTransition: Bool
+    var inBlockIntro: Bool
+    var currentPhaseStartedAt: String?
+    var pausedAt: String?
+    var totalPausedSeconds: Int
+    var scrimmageRoundIdx: Int?
     var setupConfirmedAt: String? = nil
     var createdAt: String? = nil
 }
@@ -193,7 +209,7 @@ struct PlanStation: Decodable, Equatable, Identifiable {
     let archivedAt: String?
     let coach: PersonName?
     let sublocations: PlaceName?
-    let stationEquipment: [PlanEquipment]?
+    var stationEquipment: [PlanEquipment]?
 
     var leader: String? {
         if let c = coach?.full, !c.isEmpty { return c }
@@ -211,7 +227,7 @@ struct PlanStationBlock: Decodable, Equatable {
     let rotate: Bool?
     let stationDurationSeconds: Int?
     let transitionDurationSeconds: Int?
-    let stations: [PlanStation]?
+    var stations: [PlanStation]?
 }
 
 struct ScrimmageConfig: Decodable, Equatable {
@@ -232,9 +248,9 @@ struct PlanActivity: Decodable, Equatable, Identifiable {
     let scrimmageRoundCount: Int?
     let sublocations: PlaceName?
     let coach: PersonName?
-    let stationBlocks: PlanStationBlock?
-    let equipment: [PlanEquipment]
-    let checklistItems: [String]
+    var stationBlocks: PlanStationBlock?
+    var equipment: [PlanEquipment]
+    var checklistItems: [String]
 
     enum CodingKeys: String, CodingKey {
         case id, position, type, name, durationMinutes, description, coachingPoints, helperName
@@ -273,6 +289,24 @@ struct PlanActivity: Decodable, Equatable, Identifiable {
         self.scrimmageConfig = scrimmageConfig; self.scrimmageRoundCount = scrimmageRoundCount
         self.sublocations = nil; self.coach = nil; self.stationBlocks = stationBlocks
         self.equipment = []; self.checklistItems = []
+    }
+
+    /// The server's live updates (live_control_state) carry the plan without
+    /// checklists or equipment, so those are kept from the full plan.
+    func keepingExtras(from full: PlanActivity?) -> PlanActivity {
+        guard let full else { return self }
+        var a = self
+        if a.checklistItems.isEmpty { a.checklistItems = full.checklistItems }
+        if a.equipment.isEmpty { a.equipment = full.equipment }
+        if let mine = a.stationBlocks?.stations {
+            let theirs = full.stationBlocks?.stations ?? []
+            a.stationBlocks?.stations = mine.map { station in
+                var st = station
+                if st.stationEquipment == nil { st.stationEquipment = theirs.first { $0.id == st.id }?.stationEquipment }
+                return st
+            }
+        }
+        return a
     }
 
     /// PostgREST select for a practice's plan with its stations and leaders.
@@ -325,6 +359,8 @@ enum Timestamp {
         return f
     }()
     private static let plain = ISO8601DateFormatter()
+
+    static func string(_ date: Date) -> String { formatter.string(from: date) }
 
     static func parse(_ s: String?) -> Date? {
         guard var s = s else { return nil }

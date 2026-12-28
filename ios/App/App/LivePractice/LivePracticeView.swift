@@ -47,7 +47,7 @@ struct LivePracticeView: View {
             Button("End Practice", role: .destructive) { store.endPractice() }
             Button("Keep going", role: .cancel) {}
         } message: {
-            Text("This finishes the practice for everyone.")
+            Text(store.isSample ? "This finishes the sample." : "This finishes the practice for everyone.")
         }
         .sheet(item: $sheet) { which in
             switch which {
@@ -228,7 +228,7 @@ struct LivePracticeView: View {
     private func actionBar(showsPlan: Bool) -> some View {
         HStack(spacing: 8) {
             if showsPlan { actionButton("Plan", "list.bullet") { sheet = .overview } }
-            actionButton("Note", "square.and.pencil") { sheet = .note }
+            if !store.isSample { actionButton("Note", "square.and.pencil") { sheet = .note } }
             actionButton(store.presentCount.map { "\($0)/\(store.rosterCount)" } ?? "Attendance", "person.2") { sheet = .attendance }
                 .accessibilityLabel("Attendance")
         }
@@ -272,6 +272,12 @@ struct LivePracticeView: View {
             if let sub = subtitle {
                 Text(sub).font(.system(size: 16, weight: .medium)).foregroundColor(Palette.muted)
             }
+            if store.isSample {
+                Text("Made-up players on this phone only. Nothing is saved. Tap Next to move along.")
+                    .font(.system(size: 14, weight: .medium)).foregroundColor(Palette.muted).padding(.top, 4)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if store.noSignal { noSignalBanner.padding(.top, 8) }
             if !store.isController {
                 controllerBanner.padding(.top, 8)
             }
@@ -290,6 +296,22 @@ struct LivePracticeView: View {
         guard let cur = store.current else { return nil }
         let parts = [cur.leader.map { "Coach: \($0)" }, cur.sublocations?.name].compactMap { $0 }
         return parts.isEmpty ? nil : parts.joined(separator: "  ·  ")
+    }
+
+    private var noSignalBanner: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Image(systemName: "wifi.slash").font(.system(size: 14, weight: .bold)).foregroundColor(Palette.caution)
+            Text(store.isController
+                 ? "No signal. Keep running practice from this phone. Everyone else catches up when you're back."
+                 : "No signal. This is the last update from the coach running practice.")
+                .font(.system(size: 14, weight: .medium)).foregroundColor(.white)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .padding(12)
+        .background(Palette.card)
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .accessibilityElement(children: .combine)
     }
 
     private var controllerBanner: some View {
@@ -553,8 +575,14 @@ struct LivePracticeView: View {
     private var ended: some View {
         VStack(spacing: 12) {
             Image(systemName: "checkmark.circle.fill").font(.system(size: 56)).foregroundColor(Palette.accent)
-            Text("Practice complete").font(.system(size: 28, weight: .black)).foregroundColor(.white)
+            Text(store.isSample ? "That's a full practice" : "Practice complete").font(.system(size: 28, weight: .black)).foregroundColor(.white)
+            if store.isSample {
+                Text("With your own team, your assistants see the same screen, groups come from who showed up, and the practice is saved.")
+                    .font(.system(size: 16)).foregroundColor(Palette.muted).multilineTextAlignment(.center)
+                Button("Done") { store.close() }.buttonStyle(.borderedProminent).tint(Palette.field).controlSize(.large).padding(.top, 8)
+            }
         }
+        .padding(28)
     }
 }
 
@@ -600,8 +628,9 @@ private struct StationCard: View {
                 Text(players.map(store.playerName).joined(separator: ", "))
                     .font(.system(size: 16, weight: .semibold)).foregroundColor(.white)
                     .accessibilityLabel("Players: \(players.map(store.playerName).joined(separator: ", "))")
-            } else if store.detail != nil {
-                Text("No group here this round").font(.system(size: 14)).foregroundColor(Palette.muted)
+            } else if let detail = store.detail {
+                // With no signal, groups are only known for drills already opened.
+                Text(detail.activityId == store.current?.id ? "No group here this round" : store.noSignal ? "Groups show when you're back online" : "Loading groups…").font(.system(size: 14)).foregroundColor(Palette.muted)
             }
             if let c = station.coachingPoints, !c.isEmpty {
                 VStack(alignment: .leading, spacing: 3) {
