@@ -1,6 +1,6 @@
 # Run of Practice — Build Status
 
-**Last updated:** 2026-12-27 (**not committed; migration `20261228000000` on local and staging only, production still needs it**) -- Jax's first round of feedback from the production build on a real iPhone: Watch connection, behind-schedule message, sign-in confirmation, Builder and library picker rework, past-practice wording, reminders and sounds in one place. See the 2026-12-27 Session Log entry.
+**Last updated:** 2026-12-27 (**on `main`; migration `20261228000000` shipped to staging and production**; Release build installed on Jax's iPhone, the App Store release still to come) -- Jax's first round of feedback from the production build on a real iPhone: Watch connection, behind-schedule message, sign-in confirmation, Builder and library picker rework, past-practice wording, reminders and sounds in one place. See the 2026-12-27 Session Log entry.
 
 **Previous:** 2026-12-26 (eleventh; **on `main`; migration `20261227000000`, the new `delete-account` function and the website shipped to staging and production**; the app part waits for the App Store release) -- iOS stage 3: a real iPad app with a player board for a TV, account deletion in the app and on the website, Capacitor removed, notifications asked for in context, privacy policy and FAQ updated. See the 2026-12-26 (eleventh) Session Log entry.
 
@@ -741,7 +741,7 @@ Sessions are grouped by theme rather than strictly re-sorted when a later sessio
 
 ### 2026-12-27 -- iOS: first feedback from the real phone
 
-Jax tested the production build and sent 13 points. All are built; **nothing committed or shipped**, and `20261228000000` must reach production before the app's warning time and test reminder work there.
+Jax tested the production build and sent 13 points. All are built and **shipped 2026-12-27** (production check SAFE, backup `20261227_211809`, migration `20261228000000`). Not yet tried on real devices: the Watch fix and the sign-in mail buttons. The two email templates still need pasting into the production dashboard.
 
 - **Watch.** Closing the phone's live screen told the Watch the practice was over; now only ending the practice (or signing out) does. The Watch asks the phone when it opens, says whether the iPhone is connected, and drops a finished practice next time it opens. Settings shows the Watch's state (`WatchBridge.swift`, `WatchStore.swift`).
 - **Behind schedule.** `LivePlan.pace` mirrors the website's `livePace`: "25 min behind schedule. Make up 25 min in the rest of the plan to end at 9:19 AM." Only when the practice has a length.
