@@ -410,6 +410,13 @@ export function groupByAttribute(players,n,getValue,getLabel,maxSize){
 }
 
 // ── Constants ────────────────────────────────────────────────────────────────
+// Sports with drills in the public library. Others work the same, with the
+// coach's own drills; pickers say so instead of leaving them to find out.
+export const SPORTS_WITH_DRILLS=["Baseball","Basketball","Football","Lacrosse","Soccer","Softball","Volleyball"];
+export function sportNote(sport){
+  if(!sport||SPORTS_WITH_DRILLS.includes(sport))return "";
+  return (sport==="General"||sport==="Other"?"There are":sport+" has")+" no ready-made drills yet. Everything else works, and you can add your own.";
+}
 export const SPORTS=["Basketball","Soccer","Baseball","Lacrosse","Football","Softball","Volleyball","Hockey","Tennis","Swimming","General","Other"];
 export function articleFor(word){ return /^[aeiou]/i.test(word) ? "an" : "a"; }
 // Curated, contrast-safe team palette -- each color must work as a dot, as
@@ -536,8 +543,7 @@ export const PRACTICE_COMPONENT_TYPES=[
   {key:"other",label:"Other",kind:"checklist",defaultName:"Other",defaultDuration:5,description:"For anything that doesn't fit the categories above, like a guest speaker or a team photo. Name it once it's added -- it's a one-off, not saved to your library.",defaultOn:false},
 ];
 // Which sports the Scrimmage tile is offered for. Softball is treated
-// identically to baseball (same nine positions, same P/C eligibility) even
-// though it has no skill categories yet.
+// identically to baseball (same nine positions, same P/C eligibility).
 export const SCRIMMAGE_SPORTS=["Baseball","Softball"];
 export function sportSupportsScrimmage(sport){return SCRIMMAGE_SPORTS.includes(sport);}
 const PRACTICE_COMPONENT_TYPES_KEY="rop_practice_component_types";
@@ -1063,8 +1069,8 @@ export function buildDefaultScrimmageConfig(durationMinutes,perRoundMinutes,skil
 // section 8: a scrimmage "counts a little toward every area". Default tag
 // selection is the first tag alphabetically (scope='global') in every
 // category for the team's sport, so the even-split covers hitting,
-// fielding, pitching, base running, and so on. Softball has no categories
-// today -> returns [] and the block stays untagged (the existing untagged
+// fielding, pitching, base running, and so on. A sport with no categories
+// returns [] and the block stays untagged (the existing untagged
 // path handles it). `skillCategories` / `skillTags` come straight from
 // `data`; each category is { id, name, sport }, each tag { id, name,
 // categoryId, scope }.

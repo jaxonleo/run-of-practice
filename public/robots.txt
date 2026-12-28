@@ -1,0 +1,9 @@
+User-agent: *
+Disallow: /live/
+Disallow: /preview/
+Disallow: /brec/
+Disallow: /admin/
+Disallow: /app/
+Allow: /
+
+Sitemap: https://www.runofpractice.com/sitemap.xml

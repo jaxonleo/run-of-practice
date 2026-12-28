@@ -1,0 +1,1392 @@
+[
+ {
+  "id": "baseball-60",
+  "sport": "Baseball",
+  "name": "First practice of the season",
+  "about": "Throwing, ground balls, hitting and base running.",
+  "minutes": 60,
+  "activities": [
+   {
+    "type": "checklist",
+    "name": "Intro",
+    "minutes": 3,
+    "items": [
+     "Say what today is about",
+     "Check shoes, water and equipment"
+    ]
+   },
+   {
+    "type": "activity",
+    "minutes": 8,
+    "name": "Throwing Progression Ladder",
+    "description": "Standard pre-practice throwing build-up: fifteen throws at thirty feet, fifteen at forty-five, fifteen at sixty, then back in. Nobody throws at full effort until the third distance. You'll need: Bucket of Balls.",
+    "coachingPoints": "Build up, don't warm up by throwing hard. Every throw on a line to the chest.",
+    "grouping": "partners",
+    "numGroups": null
+   },
+   {
+    "type": "station_block",
+    "name": "Skill stations",
+    "stationMinutes": 8,
+    "transitionMinutes": 2,
+    "stations": [
+     {
+      "name": "Ground Ball Fundamentals",
+      "description": "Coach rolls firm grounders, alternating forehand and backhand. Field, footwork, throw to the bucket target. You'll need: Bucket of Balls.",
+      "coachingPoints": "Fielding triangle: feet wide, glove out front. Right, left, throw. Work through the ball, never around it.",
+      "grouping": "whole",
+      "numGroups": null
+     },
+     {
+      "name": "Tee Work: Bat Path",
+      "description": "Hitters rotate through tee stations into a net: middle tee, inside tee moved up, outside tee moved back. Five swings per station. You'll need: Batting Tees, Bucket of Balls, Hitting Net, Bat, Batting Helmet.",
+      "coachingPoints": "Short to the ball, long through it. Match the tee depth to the pitch location.",
+      "grouping": "groups",
+      "numGroups": 3
+     },
+     {
+      "name": "Rounding First Base",
+      "description": "Runners start with a swing, run the first half of the lane straight, then bank out and touch the inside corner of the bag looking into right field. Six reps, three straight through and three with a turn. You'll need: Throw-Down Bases, Batting Helmet.",
+      "coachingPoints": "Bank out at the halfway point, don't curve the whole way. Peek at the ball once you round it.",
+      "grouping": "whole",
+      "numGroups": null
+     }
+    ]
+   },
+   {
+    "type": "checklist",
+    "name": "Water Break",
+    "minutes": 3,
+    "items": []
+   },
+   {
+    "type": "activity",
+    "minutes": 12,
+    "name": "Situations Scrimmage",
+    "description": "Live half-inning scrimmage where the coach sets the score, inning, outs, and runners before every at-bat. Play it out, then stop and ask two players what they were thinking before the pitch. You'll need: Bucket of Balls, Throw-Down Bases, Bat, Batting Helmet, Catcher's Gear.",
+    "coachingPoints": "Know the situation before the pitch, every pitch. Say your job out loud to the guy next to you.",
+    "grouping": "whole",
+    "numGroups": null
+   },
+   {
+    "type": "checklist",
+    "name": "Closer",
+    "minutes": 4,
+    "items": [
+     "What went well",
+     "One thing to work on at home",
+     "Next practice, then pick up equipment"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "baseball-90",
+  "sport": "Baseball",
+  "name": "Full team practice",
+  "about": "Four busy stations, then team defense.",
+  "minutes": 90,
+  "activities": [
+   {
+    "type": "checklist",
+    "name": "Intro",
+    "minutes": 4,
+    "items": [
+     "Say what today is about",
+     "Check shoes, water and equipment"
+    ]
+   },
+   {
+    "type": "activity",
+    "minutes": 8,
+    "name": "Throwing Progression Ladder",
+    "description": "Standard pre-practice throwing build-up: fifteen throws at thirty feet, fifteen at forty-five, fifteen at sixty, then back in. Nobody throws at full effort until the third distance. You'll need: Bucket of Balls.",
+    "coachingPoints": "Build up, don't warm up by throwing hard. Every throw on a line to the chest.",
+    "grouping": "partners",
+    "numGroups": null
+   },
+   {
+    "type": "activity",
+    "minutes": 10,
+    "name": "Infield Pop-Up Priority Calls",
+    "description": "Coach fungos short pop-ups into the triangle between the mound, first, and second. Whoever calls it three times loud and early takes it and everyone else peels off and echoes the call. You'll need: Fungo Bat, Bucket of Balls.",
+    "coachingPoints": "Call it loud, call it early, call it three times. Everyone else says his name back.",
+    "grouping": "whole",
+    "numGroups": null
+   },
+   {
+    "type": "station_block",
+    "name": "Skill stations",
+    "stationMinutes": 8,
+    "transitionMinutes": 2,
+    "stations": [
+     {
+      "name": "Front Toss Rhythm Rounds",
+      "description": "Coach front-tosses from behind an L-screen at game-like rhythm, mixing speeds slightly. Hitters take rounds of six, calling ball or strike before swinging. You'll need: L-Screen, Bucket of Balls, Hitting Net, Bat, Batting Helmet.",
+      "coachingPoints": "See it early, load on time. Let your eyes decide before your hands do.",
+      "grouping": "groups",
+      "numGroups": 3
+     },
+     {
+      "name": "Short-Distance Fungo",
+      "description": "Coach hits fungos from halfway between home and each position at a softer pace. Fielders work their pre-pitch move, hop read, and approach without having to rush the throw. You'll need: Fungo Bat, Bucket of Balls.",
+      "coachingPoints": "Move before the ball is hit. Pick your hop, then go get it.",
+      "grouping": "groups",
+      "numGroups": 2
+     },
+     {
+      "name": "Drop-Step Fly Ball Reads",
+      "description": "Outfielders line up facing the coach, who points left or right and throws a ball over that shoulder. Player drop-steps, turns, and runs it down without backpedaling. You'll need: Bucket of Balls.",
+      "coachingPoints": "Open the hips, never backpedal. Turn and run, then find the ball.",
+      "grouping": "groups",
+      "numGroups": 2
+     },
+     {
+      "name": "Bucket Target Throws",
+      "description": "Set a bucket on its side at each base. Players throw from their position and score a point for hitting the bucket and a half point for a one-hop that reaches it. Ten throws each. You'll need: Bucket of Balls, Throw-Down Bases.",
+      "coachingPoints": "Throw to the chest, not to the glove. A firm one-hop beats a throw over his head.",
+      "grouping": "groups",
+      "numGroups": 3
+     }
+    ]
+   },
+   {
+    "type": "checklist",
+    "name": "Water Break",
+    "minutes": 4,
+    "items": []
+   },
+   {
+    "type": "activity",
+    "minutes": 11,
+    "name": "Cutoffs and Relays",
+    "description": "Coach fungos balls to the outfield gaps with a called play; outfielder hits the cutoff man, who relays to the called base. Rotate outfield, cutoff, and base positions. You'll need: Fungo Bat, Bucket of Balls, Throw-Down Bases.",
+    "coachingPoints": "Line up the relay with your hands up and call the base. Two low, hard throws beat one rainbow.",
+    "grouping": "whole",
+    "numGroups": null
+   },
+   {
+    "type": "activity",
+    "minutes": 9,
+    "name": "Situations Scrimmage",
+    "description": "Live half-inning scrimmage where the coach sets the score, inning, outs, and runners before every at-bat. Play it out, then stop and ask two players what they were thinking before the pitch. You'll need: Bucket of Balls, Throw-Down Bases, Bat, Batting Helmet, Catcher's Gear.",
+    "coachingPoints": "Know the situation before the pitch, every pitch. Say your job out loud to the guy next to you.",
+    "grouping": "whole",
+    "numGroups": null
+   },
+   {
+    "type": "checklist",
+    "name": "Closer",
+    "minutes": 4,
+    "items": [
+     "What went well",
+     "One thing to work on at home",
+     "Next practice, then pick up equipment"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "softball-60",
+  "sport": "Softball",
+  "name": "First practice of the season",
+  "about": "Throwing, fielding, hitting and base running.",
+  "minutes": 60,
+  "activities": [
+   {
+    "type": "checklist",
+    "name": "Intro",
+    "minutes": 3,
+    "items": [
+     "Say what today is about",
+     "Check shoes, water and equipment"
+    ]
+   },
+   {
+    "type": "activity",
+    "minutes": 8,
+    "name": "Throwing Progression",
+    "description": "Partners start close: wrist flips, one knee, standing, then step and throw. Move back every ten throws.",
+    "coachingPoints": "Four-seam grip. Elbow at shoulder height. Point the front shoulder at your target.",
+    "grouping": "partners",
+    "numGroups": null
+   },
+   {
+    "type": "station_block",
+    "name": "Skill stations",
+    "stationMinutes": 8,
+    "transitionMinutes": 2,
+    "stations": [
+     {
+      "name": "Charge and Throw",
+      "description": "Coach rolls slow ones from the plate. Infielders charge, field on the run and throw to first. You'll need: Bucket of Balls, Throw-Down Bases.",
+      "coachingPoints": "Go get it. Short game means no waiting back. Field off the glove-side foot and throw on the next step.",
+      "grouping": "groups",
+      "numGroups": 2
+     },
+     {
+      "name": "Tee Work: Inside, Middle, Outside",
+      "description": "Three tees, one per station: inside, middle and outside pitch. Five swings at each, then rotate. You'll need: Batting Tees, Hitting Net, Bucket of Balls, Bat.",
+      "coachingPoints": "Hit the inside ball out front, the outside ball deeper. Hands inside the ball. Finish balanced.",
+      "grouping": "groups",
+      "numGroups": 3
+     },
+     {
+      "name": "Release and Read",
+      "description": "Runners take their release lead while the coach bats, takes or lets one get past the catcher. Go, hold or get back. You'll need: Throw-Down Bases, Bucket of Balls, Batting Helmet.",
+      "coachingPoints": "Three hard steps, then read. Down on a line drive means freeze. Ball in the dirt means go.",
+      "grouping": "groups",
+      "numGroups": 2
+     }
+    ]
+   },
+   {
+    "type": "checklist",
+    "name": "Water Break",
+    "minutes": 3,
+    "items": []
+   },
+   {
+    "type": "activity",
+    "minutes": 12,
+    "name": "21 Outs",
+    "description": "Full defense makes 21 outs in a row from coach-hit balls. An error sends the count back to the start of that inning. You'll need: Bucket of Balls, Throw-Down Bases, Batting Helmet.",
+    "coachingPoints": "Next ball matters most. Talk every play. Same effort on out 21 as on out 1.",
+    "grouping": "whole",
+    "numGroups": null
+   },
+   {
+    "type": "checklist",
+    "name": "Closer",
+    "minutes": 4,
+    "items": [
+     "What went well",
+     "One thing to work on at home",
+     "Next practice, then pick up equipment"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "softball-90",
+  "sport": "Softball",
+  "name": "Full team practice",
+  "about": "Four busy stations, then team defense.",
+  "minutes": 90,
+  "activities": [
+   {
+    "type": "checklist",
+    "name": "Intro",
+    "minutes": 4,
+    "items": [
+     "Say what today is about",
+     "Check shoes, water and equipment"
+    ]
+   },
+   {
+    "type": "activity",
+    "minutes": 8,
+    "name": "Throwing Progression",
+    "description": "Partners start close: wrist flips, one knee, standing, then step and throw. Move back every ten throws.",
+    "coachingPoints": "Four-seam grip. Elbow at shoulder height. Point the front shoulder at your target.",
+    "grouping": "partners",
+    "numGroups": null
+   },
+   {
+    "type": "activity",
+    "minutes": 10,
+    "name": "Pop-Up Priority Calls",
+    "description": "Full defense out. Coach throws balls into the gaps between fielders. Loudest call three times takes it. You'll need: Bucket of Balls.",
+    "coachingPoints": "Outfield over infield, middle over corners. Call it at the top. Everyone else gets out of the way.",
+    "grouping": "whole",
+    "numGroups": null
+   },
+   {
+    "type": "station_block",
+    "name": "Skill stations",
+    "stationMinutes": 8,
+    "transitionMinutes": 2,
+    "stations": [
+     {
+      "name": "Short Front Toss",
+      "description": "Coach kneels behind a screen about 15 feet away and tosses firm underhand strikes. Eight swings, then switch with the shaggers. You'll need: L-Screen, Bucket of Balls, Bat, Batting Helmet.",
+      "coachingPoints": "Load early and slow. Foot down before the ball is halfway. Swing at strikes only.",
+      "grouping": "groups",
+      "numGroups": 3
+     },
+     {
+      "name": "Four-Corner Ground Balls",
+      "description": "A group at each infield spot. Coaches hit to two spots at a time, throws go to first, then the groups rotate one spot. You'll need: Bucket of Balls, Throw-Down Bases.",
+      "coachingPoints": "Beat the ball to the spot. Right, left, field. Throw through the chest of the first baseman.",
+      "grouping": "groups",
+      "numGroups": 4
+     },
+     {
+      "name": "Drop-Step Fly Balls",
+      "description": "Outfielders start facing the coach. Coach points left or right, they drop-step and run to catch a ball thrown over that shoulder. You'll need: Bucket of Balls, Cones.",
+      "coachingPoints": "Open the hips, no backpedal. Run on the balls of your feet. Catch above the eyes.",
+      "grouping": "groups",
+      "numGroups": 2
+     },
+     {
+      "name": "Sacrifice Bunt Lanes",
+      "description": "Cones mark a lane inside each foul line. Two bunts to the first-base side, two to third, then rotate. You'll need: Bucket of Balls, Cones, Bat, Batting Helmet.",
+      "coachingPoints": "Bat at the top of the zone. Bend the knees to go down, not the bat. Catch the ball with the barrel.",
+      "grouping": "groups",
+      "numGroups": 2
+     }
+    ]
+   },
+   {
+    "type": "checklist",
+    "name": "Water Break",
+    "minutes": 4,
+    "items": []
+   },
+   {
+    "type": "activity",
+    "minutes": 11,
+    "name": "Bunt Defense: Who Covers What",
+    "description": "Full infield, runner on first. Coach rolls bunts to three spots. Corners field, second covers first, short covers second. You'll need: Bucket of Balls, Throw-Down Bases, Batting Helmet.",
+    "coachingPoints": "Catcher calls the base, loud. Get one out for sure. Someone always covers third.",
+    "grouping": "whole",
+    "numGroups": null
+   },
+   {
+    "type": "activity",
+    "minutes": 9,
+    "name": "21 Outs",
+    "description": "Full defense makes 21 outs in a row from coach-hit balls. An error sends the count back to the start of that inning. You'll need: Bucket of Balls, Throw-Down Bases, Batting Helmet.",
+    "coachingPoints": "Next ball matters most. Talk every play. Same effort on out 21 as on out 1.",
+    "grouping": "whole",
+    "numGroups": null
+   },
+   {
+    "type": "checklist",
+    "name": "Closer",
+    "minutes": 4,
+    "items": [
+     "What went well",
+     "One thing to work on at home",
+     "Next practice, then pick up equipment"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "basketball-60",
+  "sport": "Basketball",
+  "name": "First practice of the season",
+  "about": "Ball handling, passing, shooting and defense.",
+  "minutes": 60,
+  "activities": [
+   {
+    "type": "checklist",
+    "name": "Intro",
+    "minutes": 3,
+    "items": [
+     "Say what today is about",
+     "Check shoes, water and equipment"
+    ]
+   },
+   {
+    "type": "activity",
+    "minutes": 8,
+    "name": "Pound Dribble Series",
+    "description": "Stationary hard dribbles at three heights: waist, knee, and ankle. Thirty seconds each hand at each height with the off hand up as a shield. You'll need: Basketballs.",
+    "coachingPoints": "Pound it, don't pat it. Eyes up the whole time, feel the floor come back.",
+    "grouping": "whole",
+    "numGroups": null
+   },
+   {
+    "type": "station_block",
+    "name": "Skill stations",
+    "stationMinutes": 8,
+    "transitionMinutes": 2,
+    "stations": [
+     {
+      "name": "One-Hand Form Sequence",
+      "description": "Starting three feet from the rim, the shooter takes ten one-handed shots with the guide hand behind the back, then adds the guide hand and steps back to the block. Twenty shots total. You'll need: Basketballs.",
+      "coachingPoints": "Elbow under the ball, wrist snaps down. If it spins sideways, your hand is off center.",
+      "grouping": "groups",
+      "numGroups": 4
+     },
+     {
+      "name": "Star Passing",
+      "description": "Five players at five spots pass in a star pattern and follow their pass to the next spot. Add a second ball once the first pattern is clean. You'll need: Basketballs.",
+      "coachingPoints": "Pass and go, don't pass and watch. Call his name before you throw it.",
+      "grouping": "groups",
+      "numGroups": 2
+     },
+     {
+      "name": "Closeout Reps",
+      "description": "Defender starts in the paint, sprints at a shooter receiving a pass on the wing, and breaks down into a high-hand closeout, then contains one live dribble. You'll need: Basketballs.",
+      "coachingPoints": "Sprint two-thirds, chop the last third. High hand to the shot, don't fly by.",
+      "grouping": "groups",
+      "numGroups": 2
+     }
+    ]
+   },
+   {
+    "type": "checklist",
+    "name": "Water Break",
+    "minutes": 3,
+    "items": []
+   },
+   {
+    "type": "activity",
+    "minutes": 12,
+    "name": "Continuous 5v5 No Whistle",
+    "description": "Live five-on-five where the ball never stops, with makes taken out immediately and misses pushed the other way. Four-minute blocks with ninety seconds between. You'll need: Basketballs, Pinnies.",
+    "coachingPoints": "Sprint the floor both ways. Talk more when you are tired, not less.",
+    "grouping": "groups",
+    "numGroups": 2
+   },
+   {
+    "type": "checklist",
+    "name": "Closer",
+    "minutes": 4,
+    "items": [
+     "What went well",
+     "One thing to work on at home",
+     "Next practice, then pick up equipment"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "basketball-90",
+  "sport": "Basketball",
+  "name": "Full team practice",
+  "about": "Four skill stations, then team offense and defense.",
+  "minutes": 90,
+  "activities": [
+   {
+    "type": "checklist",
+    "name": "Intro",
+    "minutes": 4,
+    "items": [
+     "Say what today is about",
+     "Check shoes, water and equipment"
+    ]
+   },
+   {
+    "type": "activity",
+    "minutes": 8,
+    "name": "Cone Change-of-Direction Series",
+    "description": "Dribble a line of four cones executing a called move at each: crossover, between the legs, behind the back. Finish with a layup, then return with the weak hand leading. You'll need: Basketballs, Cones.",
+    "coachingPoints": "Change speed with the change of direction. The move is the setup, the burst is the escape.",
+    "grouping": "whole",
+    "numGroups": null
+   },
+   {
+    "type": "activity",
+    "minutes": 10,
+    "name": "Partner Pass Series",
+    "description": "Pairs 12 feet apart cycle chest passes, bounce passes, and one-hand off-the-move passes, 15 each, stepping into every throw. Finish with a rapid-fire 30-second round. You'll need: Basketballs.",
+    "coachingPoints": "Step to your target and snap it. Thumbs down on the follow-through.",
+    "grouping": "partners",
+    "numGroups": null
+   },
+   {
+    "type": "station_block",
+    "name": "Skill stations",
+    "stationMinutes": 8,
+    "transitionMinutes": 2,
+    "stations": [
+     {
+      "name": "Catch-and-Shoot Spots",
+      "description": "Passer under the rim feeds shooters rotating through five perimeter spots. Shooter shows hands ready, catches on the hop, and shoots in rhythm. Five makes per spot. You'll need: Basketballs, Cones.",
+      "coachingPoints": "Feet set and hands up before the pass arrives. Catch already loaded.",
+      "grouping": "groups",
+      "numGroups": 2
+     },
+     {
+      "name": "Hesitation and Go",
+      "description": "Player attacks a cone at speed, rises up slightly as if to shoot, then explodes past on the same hand. Six each direction, then six finishing with a pass to a partner. You'll need: Basketballs, Cones.",
+      "coachingPoints": "Sell it with your eyes and shoulders, not just the ball. Go on the half beat he relaxes.",
+      "grouping": "groups",
+      "numGroups": 3
+     },
+     {
+      "name": "Help and Recover 2v2",
+      "description": "Two offensive players on one side, two defenders. Ball handler drives, the help defender steps in to stop the ball, then recovers to his own man on the kick-out. Six reps each pair. You'll need: Basketballs, Pinnies.",
+      "coachingPoints": "Help early, recover on the flight of the ball. Sprint back, don't drift back.",
+      "grouping": "groups",
+      "numGroups": 2
+     },
+     {
+      "name": "Free Throw Routine Reps",
+      "description": "Every player builds the same pre-shot routine and repeats it for two sets of ten, saying the routine out loud on the first five. Track makes each round. You'll need: Basketballs.",
+      "coachingPoints": "Same routine, same breath, every time. The routine is the shot.",
+      "grouping": "groups",
+      "numGroups": 4
+     }
+    ]
+   },
+   {
+    "type": "checklist",
+    "name": "Water Break",
+    "minutes": 4,
+    "items": []
+   },
+   {
+    "type": "activity",
+    "minutes": 11,
+    "name": "Shell Drill 4v4",
+    "description": "Four offensive players pass around the perimeter while four defenders jump to ball-you-man positions on every pass. Progress from no drives to live drives with help. You'll need: Basketballs, Pinnies.",
+    "coachingPoints": "Move on the pass, not the catch. See your man and the ball on every swing.",
+    "grouping": "groups",
+    "numGroups": 2
+   },
+   {
+    "type": "activity",
+    "minutes": 9,
+    "name": "Continuous 3v2 to 2v1",
+    "description": "Three attack two defenders down the floor; on the make or stop, the two defenders outlet and attack the other way against one retreating attacker. Runs continuously. You'll need: Basketballs.",
+    "coachingPoints": "Sprint wide lanes and make the defense commit before you pass.",
+    "grouping": "groups",
+    "numGroups": 2
+   },
+   {
+    "type": "checklist",
+    "name": "Closer",
+    "minutes": 4,
+    "items": [
+     "What went well",
+     "One thing to work on at home",
+     "Next practice, then pick up equipment"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "soccer-60",
+  "sport": "Soccer",
+  "name": "First practice of the season",
+  "about": "Touches, passing, finishing and small-sided games.",
+  "minutes": 60,
+  "activities": [
+   {
+    "type": "checklist",
+    "name": "Intro",
+    "minutes": 3,
+    "items": [
+     "Say what today is about",
+     "Check shoes, water and equipment"
+    ]
+   },
+   {
+    "type": "activity",
+    "minutes": 8,
+    "name": "Dribble Maze",
+    "description": "Cones scattered across a 20x20 grid; every player dribbles freely, avoiding cones and other players. On the whistle, change speed or direction on command. You'll need: Soccer Balls, Cones.",
+    "coachingPoints": "Small touches, eyes up between every touch.",
+    "grouping": "whole",
+    "numGroups": null
+   },
+   {
+    "type": "station_block",
+    "name": "Skill stations",
+    "stationMinutes": 8,
+    "transitionMinutes": 2,
+    "stations": [
+     {
+      "name": "Receive and Turn Gates",
+      "description": "Player checks to a server, receives with the back foot, and turns to play through one of two gates behind him. Twelve reps, alternating which shoulder he opens over. You'll need: Soccer Balls, Cones.",
+      "coachingPoints": "Look over your shoulder before it comes. Half turn as you receive, don't receive and then turn.",
+      "grouping": "groups",
+      "numGroups": 3
+     },
+     {
+      "name": "Touch, Touch, Shoot",
+      "description": "Player receives at twenty-five yards, takes two touches forward past a cone, and strikes. Ten reps each foot. You'll need: Soccer Balls, Portable Goals, Cones.",
+      "coachingPoints": "Big first touch out of your feet, then hit it. Don't take a third touch and let him get set.",
+      "grouping": "groups",
+      "numGroups": 3
+     },
+     {
+      "name": "Rondo 4v1",
+      "description": "Four players keep the ball from one defender inside an 8x8 grid. The defender who wins the ball swaps in for the passer who lost it. You'll need: Soccer Balls, Cones, Pinnies.",
+      "coachingPoints": "Open your body before the ball arrives so you already know your next pass.",
+      "grouping": "groups",
+      "numGroups": 4
+     }
+    ]
+   },
+   {
+    "type": "checklist",
+    "name": "Water Break",
+    "minutes": 3,
+    "items": []
+   },
+   {
+    "type": "activity",
+    "minutes": 12,
+    "name": "3v3 to Small Goals",
+    "description": "Two simultaneous 3v3 games on 25x20 fields with small cone goals, no keepers. Three-minute games, losers rotate off if numbers allow. You'll need: Soccer Balls, Cones, Pinnies.",
+    "coachingPoints": "First look forward. Score fast before the defense is set.",
+    "grouping": "groups",
+    "numGroups": 4
+   },
+   {
+    "type": "checklist",
+    "name": "Closer",
+    "minutes": 4,
+    "items": [
+     "What went well",
+     "One thing to work on at home",
+     "Next practice, then pick up equipment"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "soccer-90",
+  "sport": "Soccer",
+  "name": "Full team practice",
+  "about": "Four skill stations, then possession and transition.",
+  "minutes": 90,
+  "activities": [
+   {
+    "type": "checklist",
+    "name": "Intro",
+    "minutes": 4,
+    "items": [
+     "Say what today is about",
+     "Check shoes, water and equipment"
+    ]
+   },
+   {
+    "type": "activity",
+    "minutes": 8,
+    "name": "Sole and Inside Touch Grid",
+    "description": "Players dribble inside a fifteen yard grid using only the sole roll and inside-of-the-foot touches, keeping the ball within a stride at all times. Three ninety second rounds. You'll need: Soccer Balls, Cones.",
+    "coachingPoints": "Small touches, head up. If the ball gets more than a step away, it isn't yours anymore.",
+    "grouping": "whole",
+    "numGroups": null
+   },
+   {
+    "type": "activity",
+    "minutes": 10,
+    "name": "Passing Gates",
+    "description": "Pairs pass through a two-cone gate five yards apart, one touch to receive, one to pass. After ten clean passes, move to a new gate at a longer distance. You'll need: Soccer Balls, Cones.",
+    "coachingPoints": "Inside of the foot, lock the ankle, pass to your partner's back foot.",
+    "grouping": "partners",
+    "numGroups": null
+   },
+   {
+    "type": "station_block",
+    "name": "Skill stations",
+    "stationMinutes": 8,
+    "transitionMinutes": 2,
+    "stations": [
+     {
+      "name": "Finishing Circuit",
+      "description": "Three lines outside the box: lay-off and shoot, dribble and shoot, run onto a cross and finish. Shoot, retrieve your ball, rotate to the next line. You'll need: Soccer Balls, Cones, Portable Goals.",
+      "coachingPoints": "Pick your corner before the ball arrives, then hit it low and hard.",
+      "grouping": "groups",
+      "numGroups": 3
+     },
+     {
+      "name": "Rondo 5v2",
+      "description": "Five players around a fifteen yard square with two defenders in the middle. Two-touch maximum, and the defender who wins it swaps with the player who lost it. You'll need: Soccer Balls, Cones, Pinnies.",
+      "coachingPoints": "Move before you receive, not after. Split the two of them whenever the gap opens.",
+      "grouping": "groups",
+      "numGroups": 3
+     },
+     {
+      "name": "Move of the Week Progression",
+      "description": "One move, such as the step-over, scissors, or Cruyff turn, taught in three stages: alone with no defender, against a passive defender, then live one-on-one. Four minutes at each stage. You'll need: Soccer Balls, Cones.",
+      "coachingPoints": "Sell it with your shoulders and your eyes. Explode out of the move, the move itself beats nobody.",
+      "grouping": "groups",
+      "numGroups": 3
+     },
+     {
+      "name": "Defend the Two-on-One",
+      "description": "One defender faces two attackers and has to delay, force the pass, and buy time for a recovering teammate who enters after four seconds. Six reps each. You'll need: Soccer Balls, Portable Goals, Pinnies.",
+      "coachingPoints": "Don't dive in, you'll lose both of them. Cut the pass and slow the ball down.",
+      "grouping": "groups",
+      "numGroups": 2
+     }
+    ]
+   },
+   {
+    "type": "checklist",
+    "name": "Water Break",
+    "minutes": 4,
+    "items": []
+   },
+   {
+    "type": "activity",
+    "minutes": 11,
+    "name": "Six-Pass Possession Game",
+    "description": "Seven-on-seven in a forty yard grid where six consecutive passes counts as a goal. No shooting, purely retention. Four three-minute rounds. You'll need: Soccer Balls, Cones, Pinnies.",
+    "coachingPoints": "Support at an angle, never in a straight line behind him. Backward pass is a good pass.",
+    "grouping": "groups",
+    "numGroups": 2
+   },
+   {
+    "type": "activity",
+    "minutes": 9,
+    "name": "Transition 3v2 Waves",
+    "description": "Three attackers go against two defenders toward goal. The instant the ball is lost or scored, the defenders outlet to a new ball and attack the other way with a teammate joining. You'll need: Soccer Balls, Cones, Portable Goals, Pinnies.",
+    "coachingPoints": "Attack immediately after winning it. The first five seconds are the advantage.",
+    "grouping": "groups",
+    "numGroups": 2
+   },
+   {
+    "type": "checklist",
+    "name": "Closer",
+    "minutes": 4,
+    "items": [
+     "What went well",
+     "One thing to work on at home",
+     "Next practice, then pick up equipment"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "football-60",
+  "sport": "Football",
+  "name": "First practice of the season",
+  "about": "No contact: footwork, catching and ball security.",
+  "minutes": 60,
+  "activities": [
+   {
+    "type": "checklist",
+    "name": "Intro",
+    "minutes": 3,
+    "items": [
+     "Say what today is about",
+     "Check shoes, water and equipment"
+    ]
+   },
+   {
+    "type": "activity",
+    "minutes": 8,
+    "name": "Ladder Footwork Series",
+    "description": "Four patterns through an agility ladder: one foot in each, two feet in each, lateral shuffle, and in-in-out-out. Two trips through each pattern. You'll need: Agility Ladder.",
+    "coachingPoints": "Stay on the balls of the feet, eyes up. Speed comes after the pattern is clean.",
+    "grouping": "groups",
+    "numGroups": 3
+   },
+   {
+    "type": "station_block",
+    "name": "Skill stations",
+    "stationMinutes": 8,
+    "transitionMinutes": 2,
+    "stations": [
+     {
+      "name": "Thumbs and Pinkies Catching",
+      "description": "Partner throws balls above the chest and below the waist in an alternating pattern from ten yards. Receiver catches thumbs together on the high ones and pinkies together on the low ones. Twenty catches. You'll need: Footballs.",
+      "coachingPoints": "High ball thumbs in, low ball pinkies in. Catch it out front where you can see it.",
+      "grouping": "partners",
+      "numGroups": null
+     },
+     {
+      "name": "High and Tight Carry Checks",
+      "description": "Backs jog a twenty yard path while two coaches swipe at the ball from both sides. Any loose carry means the rep starts over. Four trips each. You'll need: Footballs, Blocking Pads, Helmet, Shoulder Pads.",
+      "coachingPoints": "Five points of pressure: fingers over the tip, ball on the ribs, elbow down. Never carry it like a loaf of bread.",
+      "grouping": "groups",
+      "numGroups": 2
+     },
+     {
+      "name": "Handoff Exchange Circle",
+      "description": "Players jog a continuous circle exchanging one ball with proper mesh: quarterback seats the ball, runner forms the pocket, secures, and hands to the next. You'll need: Footballs.",
+      "coachingPoints": "Inside elbow up, eyes forward. Take the ball with your pocket, never your eyes.",
+      "grouping": "groups",
+      "numGroups": 2
+     }
+    ]
+   },
+   {
+    "type": "checklist",
+    "name": "Water Break",
+    "minutes": 3,
+    "items": []
+   },
+   {
+    "type": "activity",
+    "minutes": 12,
+    "name": "Play Execution on Air",
+    "description": "Full offense runs the install plays against no defense at full speed: break the huddle, align, execute assignments, finish ten yards downfield. You'll need: Footballs, Cones.",
+    "coachingPoints": "Perfect alignment and full-speed finish. Walkthrough pace teaches walkthrough habits.",
+    "grouping": "whole",
+    "numGroups": null
+   },
+   {
+    "type": "checklist",
+    "name": "Closer",
+    "minutes": 4,
+    "items": [
+     "What went well",
+     "One thing to work on at home",
+     "Next practice, then pick up equipment"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "football-90",
+  "sport": "Football",
+  "name": "Full team practice",
+  "about": "Skill stations, form work on bags, then team plays.",
+  "minutes": 90,
+  "activities": [
+   {
+    "type": "checklist",
+    "name": "Intro",
+    "minutes": 4,
+    "items": [
+     "Say what today is about",
+     "Check shoes, water and equipment"
+    ]
+   },
+   {
+    "type": "activity",
+    "minutes": 8,
+    "name": "Ladder Footwork Series",
+    "description": "Four patterns through an agility ladder: one foot in each, two feet in each, lateral shuffle, and in-in-out-out. Two trips through each pattern. You'll need: Agility Ladder.",
+    "coachingPoints": "Stay on the balls of the feet, eyes up. Speed comes after the pattern is clean.",
+    "grouping": "groups",
+    "numGroups": 3
+   },
+   {
+    "type": "activity",
+    "minutes": 10,
+    "name": "Stance and Get-Off",
+    "description": "Linemen align in a three-point stance; on a varied cadence, everyone fires out three steps low and flat. Coach checks stance and first step every rep. You'll need: Cones, Helmet, Shoulder Pads.",
+    "coachingPoints": "Flat back, weight balanced, explode on the sound. Not the guess.",
+    "grouping": "whole",
+    "numGroups": null
+   },
+   {
+    "type": "station_block",
+    "name": "Skill stations",
+    "stationMinutes": 8,
+    "transitionMinutes": 2,
+    "stations": [
+     {
+      "name": "Route Tree on Air",
+      "description": "Receivers run the route tree one route at a time against no defense: slant, out, curl, post, go. Throw on every rep. You'll need: Footballs, Cones.",
+      "coachingPoints": "Sell every route like a go until the break, then snap it off sharp.",
+      "grouping": "groups",
+      "numGroups": 3
+     },
+     {
+      "name": "Drive Block on Bags",
+      "description": "Blocker fires from stance into a held blocking pad, strikes with hands inside, and drives it five yards on a straight line. Three reps, rotate holders. You'll need: Blocking Pads, Helmet, Shoulder Pads.",
+      "coachingPoints": "Low pad wins. Strike up and through with your hips behind your hands.",
+      "grouping": "groups",
+      "numGroups": 3
+     },
+     {
+      "name": "Shoulder Tackle on the Bag",
+      "description": "Defender strikes a held bag with the shoulder, wraps both arms, and squeezes without driving. Six reps each shoulder at bag level before any live work. You'll need: Tackle Bags, Helmet, Shoulder Pads.",
+      "coachingPoints": "Hit with the shoulder, see what you hit. The head goes to the side, never through.",
+      "grouping": "groups",
+      "numGroups": 3
+     },
+     {
+      "name": "Switch Hands at the Cone",
+      "description": "Runner carries the ball in the outside arm, switches hands cleanly at a mid-path cone, and finishes with it in the new outside arm. Six trips. You'll need: Footballs, Cones.",
+      "coachingPoints": "Outside arm always, so the ball is away from the defender. Switch it in one motion against your chest.",
+      "grouping": "groups",
+      "numGroups": 2
+     }
+    ]
+   },
+   {
+    "type": "checklist",
+    "name": "Water Break",
+    "minutes": 4,
+    "items": []
+   },
+   {
+    "type": "activity",
+    "minutes": 11,
+    "name": "Play Execution on Air",
+    "description": "Full offense runs the install plays against no defense at full speed: break the huddle, align, execute assignments, finish ten yards downfield. You'll need: Footballs, Cones.",
+    "coachingPoints": "Perfect alignment and full-speed finish. Walkthrough pace teaches walkthrough habits.",
+    "grouping": "whole",
+    "numGroups": null
+   },
+   {
+    "type": "activity",
+    "minutes": 9,
+    "name": "Two-Minute Drill",
+    "description": "Offense starts on its own forty with ninety seconds and one timeout, working the sideline and the clock. Run it twice, once needing a field goal and once needing a touchdown. You'll need: Footballs, Pinnies, Helmet, Shoulder Pads.",
+    "coachingPoints": "Get out of bounds or get down. Everyone sprints to the line, nobody celebrates.",
+    "grouping": "whole",
+    "numGroups": null
+   },
+   {
+    "type": "checklist",
+    "name": "Closer",
+    "minutes": 4,
+    "items": [
+     "What went well",
+     "One thing to work on at home",
+     "Next practice, then pick up equipment"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "lacrosse-60",
+  "sport": "Lacrosse",
+  "name": "First practice of the season",
+  "about": "Catching, scooping, dodging and shooting.",
+  "minutes": 60,
+  "activities": [
+   {
+    "type": "checklist",
+    "name": "Intro",
+    "minutes": 3,
+    "items": [
+     "Say what today is about",
+     "Check shoes, water and equipment"
+    ]
+   },
+   {
+    "type": "activity",
+    "minutes": 8,
+    "name": "Partner Passing Progression",
+    "description": "Pairs 15 yards apart work through right-hand only, left-hand only, then quick-catch-and-throw. Twenty reps per phase. You'll need: Lacrosse Balls, Lacrosse Stick.",
+    "coachingPoints": "Top hand to your ear, step to your target, snap the wrists through.",
+    "grouping": "partners",
+    "numGroups": null
+   },
+   {
+    "type": "station_block",
+    "name": "Skill stations",
+    "stationMinutes": 8,
+    "transitionMinutes": 2,
+    "stations": [
+     {
+      "name": "Rolling Ball Scoops",
+      "description": "Coach rolls balls away from, toward, and across the player, who has to adjust his approach angle for each. Five reps of each direction. You'll need: Lacrosse Balls, Lacrosse Stick, Gloves, Helmet.",
+      "coachingPoints": "Get your feet beside the ball before you scoop. Run through it, don't stop over it.",
+      "grouping": "groups",
+      "numGroups": 3
+     },
+     {
+      "name": "Switch Hands on the Whistle",
+      "description": "Players cradle and pass with a partner, switching hands every time the coach blows the whistle at random intervals. Three minutes continuous. You'll need: Lacrosse Balls, Lacrosse Stick, Gloves, Helmet.",
+      "coachingPoints": "Switch high across your chest, never down by your waist. Protect it through the switch.",
+      "grouping": "partners",
+      "numGroups": null
+     },
+     {
+      "name": "Corner Placement Shooting",
+      "description": "Hang targets or call corners: each shooter gets five shots to hit the called corner from ten yards. Track makes; winner picks the next corner. You'll need: Lacrosse Balls, Goals, Shooting Targets, Lacrosse Stick, Helmet, Gloves.",
+      "coachingPoints": "Look the corner in, aim for far pipe low. Placement beats power.",
+      "grouping": "groups",
+      "numGroups": 2
+     }
+    ]
+   },
+   {
+    "type": "checklist",
+    "name": "Water Break",
+    "minutes": 3,
+    "items": []
+   },
+   {
+    "type": "activity",
+    "minutes": 12,
+    "name": "Ground Ball to 3v2 Break",
+    "description": "Coach rolls a ground ball to three attackers; the player who scoops immediately leads a 3v2 fast break against two recovering defenders. You'll need: Lacrosse Balls, Goals, Pinnies, Lacrosse Stick, Helmet, Gloves.",
+    "coachingPoints": "Scoop, head up, first pass ahead of the defense within two steps.",
+    "grouping": "groups",
+    "numGroups": 2
+   },
+   {
+    "type": "checklist",
+    "name": "Closer",
+    "minutes": 4,
+    "items": [
+     "What went well",
+     "One thing to work on at home",
+     "Next practice, then pick up equipment"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "lacrosse-90",
+  "sport": "Lacrosse",
+  "name": "Full team practice",
+  "about": "Four skill stations, then team transition.",
+  "minutes": 90,
+  "activities": [
+   {
+    "type": "checklist",
+    "name": "Intro",
+    "minutes": 4,
+    "items": [
+     "Say what today is about",
+     "Check shoes, water and equipment"
+    ]
+   },
+   {
+    "type": "activity",
+    "minutes": 8,
+    "name": "Partner Passing Progression",
+    "description": "Pairs 15 yards apart work through right-hand only, left-hand only, then quick-catch-and-throw. Twenty reps per phase. You'll need: Lacrosse Balls, Lacrosse Stick.",
+    "coachingPoints": "Top hand to your ear, step to your target, snap the wrists through.",
+    "grouping": "partners",
+    "numGroups": null
+   },
+   {
+    "type": "activity",
+    "minutes": 10,
+    "name": "Approach and Breakdown",
+    "description": "Defenders sprint from the crease toward a coach-held ball, break down into a controlled stance in the last three yards, and mirror two lateral moves. You'll need: Cones, Lacrosse Stick.",
+    "coachingPoints": "Sprint, chop your feet, stick out front. Never arrive out of control.",
+    "grouping": "whole",
+    "numGroups": null
+   },
+   {
+    "type": "station_block",
+    "name": "Skill stations",
+    "stationMinutes": 8,
+    "transitionMinutes": 2,
+    "stations": [
+     {
+      "name": "Shooting on the Run Arc",
+      "description": "Player sweeps across the top of the arc, receives a feed at the cone, and shoots on the run without breaking stride. Alternate sweeping from each wing. You'll need: Lacrosse Balls, Cones, Goals, Lacrosse Stick, Helmet, Gloves.",
+      "coachingPoints": "Run through the shot with your hips and shoulders turning to the target.",
+      "grouping": "groups",
+      "numGroups": 2
+     },
+     {
+      "name": "Scoop and Protect",
+      "description": "After scooping, the player immediately brings the stick to a protected cradle position by his ear while jogging five yards. Fifteen reps. You'll need: Lacrosse Balls, Lacrosse Stick, Gloves, Helmet.",
+      "coachingPoints": "Scoop, stick up, turn away from pressure. The ball is not yours until it's protected.",
+      "grouping": "groups",
+      "numGroups": 3
+     },
+     {
+      "name": "Slide and Fill Triangle",
+      "description": "Three defenders cover three attackers. When the ball carrier beats his man, the adjacent defender slides and the third fills behind him. Ten reps with the dodger changing each time. You'll need: Lacrosse Balls, Goals, Pinnies, Lacrosse Stick, Gloves, Helmet.",
+      "coachingPoints": "Slide early, fill immediately. The second slide is what actually saves the goal.",
+      "grouping": "groups",
+      "numGroups": 2
+     },
+     {
+      "name": "Three-Man Star Passing",
+      "description": "Three players in a triangle pass in one direction for ninety seconds, then reverse. Add a second ball once the pattern is clean. You'll need: Lacrosse Balls, Lacrosse Stick, Gloves, Helmet.",
+      "coachingPoints": "Call his name before you throw. Step to the pass, don't reach for it.",
+      "grouping": "groups",
+      "numGroups": 3
+     }
+    ]
+   },
+   {
+    "type": "checklist",
+    "name": "Water Break",
+    "minutes": 4,
+    "items": []
+   },
+   {
+    "type": "activity",
+    "minutes": 11,
+    "name": "Four-on-Three Break",
+    "description": "Four attackers push against three defenders in a triangle. Ball must be moved at least twice before a shot, so the reps teach reading the rotation. Ten possessions. You'll need: Lacrosse Balls, Goals, Pinnies, Lacrosse Stick, Gloves, Helmet.",
+    "coachingPoints": "Move it, don't carry it. Second pass is the one that scores.",
+    "grouping": "groups",
+    "numGroups": 2
+   },
+   {
+    "type": "activity",
+    "minutes": 9,
+    "name": "Full-Field Clear Relay",
+    "description": "Goalie outlets to a defender, and the team moves the ball goal-to-goal through midfield cones with a minimum of four passes, finishing with a shot. Race the clock. You'll need: Lacrosse Balls, Cones, Goals, Lacrosse Stick, Helmet, Gloves.",
+    "coachingPoints": "Move the ball faster than anyone can run. Pass ahead, never backward under pressure.",
+    "grouping": "groups",
+    "numGroups": 2
+   },
+   {
+    "type": "checklist",
+    "name": "Closer",
+    "minutes": 4,
+    "items": [
+     "What went well",
+     "One thing to work on at home",
+     "Next practice, then pick up equipment"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "volleyball-60",
+  "sport": "Volleyball",
+  "name": "First practice of the season",
+  "about": "Passing, setting, serving and moving together.",
+  "minutes": 60,
+  "activities": [
+   {
+    "type": "checklist",
+    "name": "Intro",
+    "minutes": 3,
+    "items": [
+     "Say what today is about",
+     "Check shoes, water and equipment"
+    ]
+   },
+   {
+    "type": "activity",
+    "minutes": 8,
+    "name": "Partner Platform Pepper",
+    "description": "Pairs pass back and forth on a flat forearm platform from ten feet, working to 25 consecutive controlled passes without the ball touching the floor. You'll need: Volleyballs.",
+    "coachingPoints": "Flat platform away from your body, angle it to the target. Legs pass the ball, not arms.",
+    "grouping": "partners",
+    "numGroups": null
+   },
+   {
+    "type": "station_block",
+    "name": "Skill stations",
+    "stationMinutes": 8,
+    "transitionMinutes": 2,
+    "stations": [
+     {
+      "name": "Pass to the Target Cone",
+      "description": "Coach tosses from across the net and passers must land the ball inside a cone target at the setter position. Fifteen passes each, counting only balls that land in the target. You'll need: Volleyballs, Net, Cones.",
+      "coachingPoints": "Pass it high enough that the setter can walk under it. Angle, don't swing.",
+      "grouping": "groups",
+      "numGroups": 3
+     },
+     {
+      "name": "Setter Triangle",
+      "description": "Tosser at position 6, setter at the net, target at position 4. Setter squares to target and delivers hittable sets from tosses of varying quality. Ten reps, rotate. You'll need: Volleyballs, Net.",
+      "coachingPoints": "Square your shoulders to zone 4 and finish with hands extended to the target.",
+      "grouping": "groups",
+      "numGroups": 3
+     },
+     {
+      "name": "Standing Float Serve Progression",
+      "description": "Servers work three stages: contact with no step, then one step, then the full approach, ten serves at each stage from behind the attack line before moving back. You'll need: Volleyballs, Net.",
+      "coachingPoints": "Firm flat hand, contact the middle of the ball, stop the follow through. No spin means no spin at all.",
+      "grouping": "groups",
+      "numGroups": 2
+     }
+    ]
+   },
+   {
+    "type": "checklist",
+    "name": "Water Break",
+    "minutes": 3,
+    "items": []
+   },
+   {
+    "type": "activity",
+    "minutes": 12,
+    "name": "Free Ball Transition Pass",
+    "description": "Coach tosses a free ball over the net, the team calls it loudly, releases off the net, and passes it to the setter. Fifteen reps with the whole rotation on court. You'll need: Volleyballs, Net.",
+    "coachingPoints": "Call free ball loud, then get off the net. Pass it higher than a serve so everyone can transition.",
+    "grouping": "groups",
+    "numGroups": 2
+   },
+   {
+    "type": "checklist",
+    "name": "Closer",
+    "minutes": 4,
+    "items": [
+     "What went well",
+     "One thing to work on at home",
+     "Next practice, then pick up equipment"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "volleyball-90",
+  "sport": "Volleyball",
+  "name": "Full team practice",
+  "about": "Four skill stations, then rallies.",
+  "minutes": 90,
+  "activities": [
+   {
+    "type": "checklist",
+    "name": "Intro",
+    "minutes": 4,
+    "items": [
+     "Say what today is about",
+     "Check shoes, water and equipment"
+    ]
+   },
+   {
+    "type": "activity",
+    "minutes": 8,
+    "name": "Partner Platform Pepper",
+    "description": "Pairs pass back and forth on a flat forearm platform from ten feet, working to 25 consecutive controlled passes without the ball touching the floor. You'll need: Volleyballs.",
+    "coachingPoints": "Flat platform away from your body, angle it to the target. Legs pass the ball, not arms.",
+    "grouping": "partners",
+    "numGroups": null
+   },
+   {
+    "type": "activity",
+    "minutes": 10,
+    "name": "Butterfly Serve Receive",
+    "description": "Continuous loop: serve from one end line, receiver passes to a target at the net, then everyone follows their ball. Server to receiver, receiver to target, target to serving line. You'll need: Volleyballs, Net.",
+    "coachingPoints": "Beat the ball to your spot and be stopped before contact.",
+    "grouping": "whole",
+    "numGroups": null
+   },
+   {
+    "type": "station_block",
+    "name": "Skill stations",
+    "stationMinutes": 8,
+    "transitionMinutes": 2,
+    "stations": [
+     {
+      "name": "Hitting Lines from the Pass",
+      "description": "Full sequence of pass, set, and hit running continuously from both outside positions. Each hitter gets eight swings before rotating. You'll need: Volleyballs, Net.",
+      "coachingPoints": "Adjust your approach to the set you actually get. Swing at the ball you have, not the one you wanted.",
+      "grouping": "groups",
+      "numGroups": 2
+     },
+     {
+      "name": "Back Set Accuracy",
+      "description": "Setter works back sets to a cone target behind him, starting from a toss and progressing to a pass. Fifteen back sets, then fifteen alternating front and back. You'll need: Volleyballs, Net, Cones.",
+      "coachingPoints": "Arch back from the hips, not the neck. Same contact point whether it goes forward or back.",
+      "grouping": "groups",
+      "numGroups": 3
+     },
+     {
+      "name": "Block Footwork at the Pin",
+      "description": "Blockers work a two-step and then a three-step crossover move from the pin to the middle, jumping and landing under control at the end of each. Ten reps of each pattern. You'll need: Net, Cones.",
+      "coachingPoints": "Open with the lead foot, crossover, then square up before you jump. Never jump while you are still drifting.",
+      "grouping": "groups",
+      "numGroups": 3
+     },
+     {
+      "name": "Dig the Hard-Driven Ball",
+      "description": "Coach hits from a box or the attack line at a defender in a low base position from fifteen feet. Twenty digs, focusing on getting the ball up rather than to a target. You'll need: Volleyballs, Net.",
+      "coachingPoints": "Low base and still when he contacts. Just get it up high, the second contact fixes everything.",
+      "grouping": "groups",
+      "numGroups": 3
+     }
+    ]
+   },
+   {
+    "type": "checklist",
+    "name": "Water Break",
+    "minutes": 4,
+    "items": []
+   },
+   {
+    "type": "activity",
+    "minutes": 11,
+    "name": "Dig-Set-Hit Continuous",
+    "description": "Coach attacks at three defenders; they dig to the setter, set, and hit back over, then immediately defend the next attack. Play continuous two-minute rounds. You'll need: Volleyballs, Net.",
+    "coachingPoints": "Low and stopped before the attack. Dig the ball high and to the middle.",
+    "grouping": "groups",
+    "numGroups": 2
+   },
+   {
+    "type": "activity",
+    "minutes": 9,
+    "name": "6v6 Wash Scrimmage",
+    "description": "Full-rotation scrimmage where a team must win two rallies in a row (serve rally plus a coach-entered free ball) to earn the point; a split washes to zero. You'll need: Volleyballs, Net.",
+    "coachingPoints": "Talk every rally. Call the ball, call the hitter, call the coverage.",
+    "grouping": "groups",
+    "numGroups": 2
+   },
+   {
+    "type": "checklist",
+    "name": "Closer",
+    "minutes": 4,
+    "items": [
+     "What went well",
+     "One thing to work on at home",
+     "Next practice, then pick up equipment"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "general-60",
+  "sport": "General",
+  "name": "Practice outline",
+  "about": "The shape of a good practice for any sport. Fill in your own drills.",
+  "minutes": 60,
+  "activities": [
+   {
+    "type": "checklist",
+    "name": "Intro",
+    "minutes": 3,
+    "items": [
+     "Say what today is about",
+     "Check shoes, water and equipment"
+    ]
+   },
+   {
+    "type": "activity",
+    "minutes": 8,
+    "name": "Warm-up",
+    "description": "Light movement, then something with the equipment your sport uses.",
+    "coachingPoints": "",
+    "grouping": "whole",
+    "numGroups": null
+   },
+   {
+    "type": "station_block",
+    "name": "Skill stations",
+    "stationMinutes": 8,
+    "transitionMinutes": 2,
+    "stations": [
+     {
+      "name": "Main skill",
+      "description": "The skill today is about. Small groups, lots of turns.",
+      "coachingPoints": "",
+      "grouping": "whole",
+      "numGroups": null
+     },
+     {
+      "name": "Second skill",
+      "description": "Something they already know, at game speed.",
+      "coachingPoints": "",
+      "grouping": "whole",
+      "numGroups": null
+     },
+     {
+      "name": "Movement",
+      "description": "Footwork, balance or speed.",
+      "coachingPoints": "",
+      "grouping": "whole",
+      "numGroups": null
+     }
+    ]
+   },
+   {
+    "type": "checklist",
+    "name": "Water Break",
+    "minutes": 3,
+    "items": []
+   },
+   {
+    "type": "activity",
+    "minutes": 12,
+    "name": "Team play",
+    "description": "A game or scrimmage that uses today's skill.",
+    "coachingPoints": "",
+    "grouping": "whole",
+    "numGroups": null
+   },
+   {
+    "type": "checklist",
+    "name": "Closer",
+    "minutes": 4,
+    "items": [
+     "What went well",
+     "One thing to work on at home",
+     "Next practice, then pick up equipment"
+    ]
+   }
+  ]
+ }
+]

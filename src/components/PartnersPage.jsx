@@ -8,7 +8,7 @@ import { submitPartnerApplication } from "../supabase.js";
 // he approves and renews each free Pro quarter from /admin/partners.
 
 const CONTACT_EMAIL = "contact@runofpractice.com";
-const SPORTS = ["Basketball", "Baseball", "Softball", "Soccer", "Volleyball", "Football", "Lacrosse", "Hockey", "Other"];
+const SPORTS = ["Basketball", "Baseball", "Softball", "Soccer", "Volleyball", "Football", "Lacrosse", "Other"];
 
 const CSS = `
 .pt{background:#fff;color:var(--ink);min-height:100dvh;font-family:'Barlow',sans-serif;}

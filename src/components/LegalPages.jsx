@@ -89,7 +89,7 @@ export { ConsultationRequestForm };
 // plain history pop there would land on Settings' top-level list, not back
 // inside Account specifically. location.state.openSection carries that
 // intent across the navigation for the one caller that needs it.
-function LegalLayout({ title, children, updated = LAST_UPDATED, draft = false }) {
+export function LegalLayout({ title, children, updated = LAST_UPDATED, draft = false }) {
   const navigate = useNavigate();
   const location = useLocation();
   const goBack = () => {
@@ -103,7 +103,7 @@ function LegalLayout({ title, children, updated = LAST_UPDATED, draft = false })
     </div>
     <div style={{ maxWidth: 640, margin: "0 auto", padding: "24px 20px 60px" }}>
       {draft && <div style={{ fontSize: 13, background: "var(--caution-tint)", border: "1px solid var(--caution-tint-border)", color: "var(--caution)", borderRadius: 8, padding: "10px 12px", marginBottom: 14, lineHeight: 1.5 }}>Draft for review. This version takes effect when paid plans launch; the current version still applies until then.</div>}
-      <div style={{ fontSize: 13, color: "var(--text-dim)", marginBottom: 20 }}>Last updated: {updated}</div>
+      {updated && <div style={{ fontSize: 13, color: "var(--text-dim)", marginBottom: 20 }}>Last updated: {updated}</div>}
       <div style={{ fontSize: 14.5, lineHeight: 1.7, color: "var(--ink-soft)" }}>
         {children}
       </div>

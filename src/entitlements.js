@@ -29,6 +29,9 @@ export const FEATURE_FLAGS = {
   BILLING_ENABLED: true,
   PRO_PREVIEW_ENABLED: false, // no 14-day-preview flow built yet
   EARLY_ACCESS_OFFER_ENABLED: false, // eligibility rule not decided yet
+  // Set to the App Store address the day the iPhone app is released. The home
+  // page then says it's available and links to it, instead of "on the way".
+  IOS_APP_STORE_URL: "",
   ORGANIZATION_LEAD_FORM_ENABLED: false, // pricing page's Org CTA is a plain mailto for now
 };
 

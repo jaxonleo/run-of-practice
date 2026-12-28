@@ -220,6 +220,12 @@ export async function createPlayer(teamId, { firstName, lastName, jersey, positi
   if (error) console.error('createPlayer:', error)
   return { error }
 }
+// A pasted roster: one insert, so either every player is added or none.
+export async function createPlayers(teamId, players) {
+  const { error } = await supabase.from('players').insert(players.map(p => ({ team_id: teamId, first_name: p.firstName, last_name: p.lastName || '', jersey_number: p.jersey || null, positions: p.positions || [] })))
+  if (error) console.error('createPlayers:', error)
+  return { error }
+}
 export async function updatePlayer(id, { firstName, lastName, jersey, positions, bats, throws, notes }) {
   const { error } = await supabase.from('players').update({ first_name: firstName, last_name: lastName || '', jersey_number: jersey || null, positions: positions || [], bats: bats || null, throws: throws || null, notes: notes || null }).eq('id', id)
   if (error) console.error('updatePlayer:', error)

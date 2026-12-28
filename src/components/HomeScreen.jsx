@@ -13,6 +13,7 @@ import FuturePracticeGuardModal from "./FuturePracticeGuardModal.jsx";
 import { EntitlementLockedMessage } from "./EntitlementNotice.jsx";
 import { catalogIdForError } from "../upsellCatalog.js";
 import { ProEndedHomeCard } from "./ProEndedNote.jsx";
+import { sampleSeen } from "./SamplePractice.jsx";
 
 // §1: "35/60 min" pill. Shows for any practice with a scheduled duration,
 // planned or not -- an unplanned practice reads "0/60 min" so the gap is
@@ -59,6 +60,7 @@ function GettingStartedCard({ data, hasCompleted, coachId, mode, goToBuilder, go
     ? data.teams.some(t => t.organizationId === mode.orgId)
     : data.teams.some(t => isHeadCoach(t, coachId) || (t.coaches || []).some(c => c.userId === coachId && c.canBuildPractices));
   const steps = [
+    { label: "Try a sample practice", done: sampleSeen() || hasCompleted, onClick: () => navigate("/sample" + (firstTeam ? "?sport=" + encodeURIComponent(firstTeam.sport || "") : "")) },
     { label: "Create a team", done: data.teams.length > 0, onClick: () => navigate("/teams", { state: { openAddTeam: true } }) },
     { label: "Add players", done: data.teams.some(t => t.players.length > 0), onClick: () => navigate(firstTeam ? "/team/" + firstTeam.id + "/roster" : "/teams") },
     { label: isOrgMode ? "Build out the club's library" : "Build out your library", done: libraryDone, onClick: () => navigate("/library") },
@@ -723,6 +725,8 @@ export default function HomeScreen({ data, allTeams, liveId, goToBuilder, goToRu
             too. FAQs replaces it here (task: only Send Feedback / FAQs). */}
         {showHelpMenu && <div className="mini-menu" style={{ minWidth: 170 }}>
           <button className="mm-item" onClick={() => { setShowHelpMenu(false); navigate("/faq"); }}>FAQs</button>
+          <button className="mm-item" onClick={() => { setShowHelpMenu(false); navigate("/sample"); }}>Sample Practice</button>
+          <button className="mm-item" onClick={() => { setShowHelpMenu(false); navigate("/support"); }}>Contact Us</button>
           <button className="mm-item" onClick={() => { setShowHelpMenu(false); setShowFeedback(true); }}>Send Feedback</button>
         </div>}
       </div>

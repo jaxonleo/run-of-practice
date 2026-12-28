@@ -124,6 +124,8 @@ const LP_CSS = `
 .lp-section{padding:56px 0;}
 .lp-section.dark{background:var(--ink);color:#fff;}
 .lp-section.tight{padding:34px 0;}
+.lp-more-btn{display:none;text-align:center;padding:8px 20px 40px;}
+@media (max-width:859px){.lp-section{padding:40px 0;}.lp-more:not(.open){display:none;}.lp-more-btn{display:block;}}
 .lp-eyebrow{font-family:'Barlow Condensed',sans-serif;font-size:18px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--field-accent);margin-bottom:8px;}
 .lp-section.dark .lp-eyebrow{color:var(--field-tint-border);}
 .lp-title{font-family:'Barlow Condensed',sans-serif;font-size:22px;font-weight:900;line-height:1.15;letter-spacing:-.01em;margin-bottom:14px;color:var(--ink);}
@@ -982,6 +984,8 @@ function Section({ id, eyebrow, title, body, visual, reverse, dark, tight, wideV
   </section>);
 }
 
+const APP_URL = FEATURE_FLAGS.IOS_APP_STORE_URL;
+
 const FAQS = [
   ...(LAUNCHED ? [
     { q: "Is Run of Practice free?", a: "Yes. Run of Practice is always free for one team. The Free plan lets you build, schedule and run unlimited practices live, with up to two assistant coaches, unlimited parent-helper links, 20 saved drills and two templates. No credit card needed. Pro ($12 a month or $99 a year) adds up to three teams, unlimited assistant coaches, shared planning, unlimited drills and templates, Benchmarks, and every Goals & Insights tool." },
@@ -990,7 +994,7 @@ const FAQS = [
     { q: "Is Run of Practice free?", a: "Run of Practice is free during early access while the product is being tested and improved." },
   ]),
   { q: "Who is it for?", a: "Run of Practice is designed for head coaches, assistant coaches and anyone helping run an organized practice." },
-  { q: "Do I need to download an app?", a: "No. Run of Practice runs in your phone's or computer's browser. On a phone, you can add it to your home screen so it opens like an app. A native iOS app with Apple Watch support is on the roadmap." },
+  { q: "Do I need to download an app?", a: "No. Run of Practice runs in your phone's or computer's browser. On a phone, you can add it to your home screen so it opens like an app. " + (APP_URL ? "There's also an iPhone, iPad and Apple Watch app in the App Store." : "An iPhone, iPad and Apple Watch app is on the way.") },
   { q: "Does every helper need an account?", a: "No. Assistant coaches sign in with their own account, and they're covered by the head coach's plan. They don't need a subscription. Parent helpers and other one-time helpers just open the practice link: no account, no download." },
   ...(LAUNCHED ? [
     { q: "Can my assistant coaches help plan?", a: "Yes, on Pro. Delegate a single station to an assistant and they plan just that station. Or share practice planning so they can build whole practices with you. On Free, assistants can view practices and run them live." },
@@ -1018,6 +1022,9 @@ function FAQ() {
 }
 
 export default function LandingPage({ onGetStarted }) {
+  // Phones get the main points first; the rest opens on request. Wide
+  // screens always show everything (see .lp-more).
+  const [showAll, setShowAll] = useState(false);
   return (<div id="top" className="lp" style={{ minHeight: "100dvh" }}>
     <style>{LP_CSS}</style>
     <Header onGetStarted={onGetStarted} />
@@ -1028,9 +1035,9 @@ export default function LandingPage({ onGetStarted }) {
       <div className="lp-hero-sub">Schedule practices, build the plan, and run it live with your assistants and helpers. Less time explaining what happens next. More time coaching.</div>
       <div className="lp-btnrow">
         <button className="btn primary blg" onClick={onGetStarted}>Try It Free</button>
-        <a href="#how-it-works" className="btn ghost blg" style={{ textDecoration: "none" }}>See How It Works</a>
+        <a href="/sample" className="btn ghost blg" style={{ textDecoration: "none" }}>Run a Sample Practice</a>
       </div>
-      <div style={{ fontSize: 12, color: "var(--text-dim)", marginTop: 12 }}>{LAUNCHED ? "Free to start. No credit card needed." : "Free during early access."}</div>
+      <div style={{ fontSize: 12, color: "var(--text-dim)", marginTop: 12 }}>{LAUNCHED ? "Free to start. No credit card needed. The sample needs no account." : "Free during early access."}</div>
       <div className="lp-hero-mark-wrap">
         <div className="lp-hero-mark-glow" aria-hidden="true" />
         <img className="lp-hero-mark" src="/hero-mark.png" alt="" />
@@ -1064,6 +1071,8 @@ export default function LandingPage({ onGetStarted }) {
       "Set your total time, then add warmups, drills, stations, breaks and a scrimmage. Pull from your library or write something new. The running total tells you whether the plan fits the time you have.",
     ]} />
 
+    {!showAll && <div className="lp-more-btn"><button className="btn outline blg" onClick={() => setShowAll(true)}>See Every Feature</button></div>}
+    <div className={"lp-more" + (showAll ? " open" : "")}>
     <Section eyebrow="Stations and Groupings" title="Groups built from who actually showed up." visual={<StationsVisual />} body={[
       "Set station lengths, transition time and rotation order. Players can be grouped at random, by the coach, or by position and handedness. If a player is out sick, adjust the groupings on the fly.",
     ]} />
@@ -1097,6 +1106,7 @@ export default function LandingPage({ onGetStarted }) {
       "Set up a repeatable test once: a home-to-first sprint, bat speed, free throws out of ten. Run it as a station during practice, or record it any time. Assistants, or a parent helper with a recording link, can enter results as players finish.",
       "Each test shows every player's result, who meets your target, and how the same players changed since the last time you measured.",
     ]} />
+    </div>
 
     <div className="lp-section tight">
       <div className="lp-wrap">
@@ -1114,10 +1124,11 @@ export default function LandingPage({ onGetStarted }) {
       <div className="lp-wrap" style={{ maxWidth: 760, textAlign: "center" }}>
         <div className="lp-eyebrow-row" style={{ justifyContent: "center" }}>
           <span className="lp-eyebrow">On Your Wrist</span>
-          <span className="lp-pill-roadmap">On the Roadmap</span>
+          {!APP_URL && <span className="lp-pill-roadmap">Coming Soon</span>}
         </div>
         <div className="lp-title">Coach the drill, not the clock.</div>
-        <div className="lp-body">On our roadmap: Run of Practice on your wrist. Current drill, time remaining and coaching focus at a glance, with a tap on the wrist when it's time to rotate. Your phone stays in your pocket. Your eyes stay on your players.</div>
+        <div className="lp-body">{APP_URL ? "Run of Practice for iPhone, iPad and Apple Watch." : "Coming soon: Run of Practice for iPhone, iPad and Apple Watch."} Current drill, time remaining and coaching focus at a glance, with a tap on the wrist when it's time to rotate. Your phone stays in your pocket. Your eyes stay on your players.</div>
+        {APP_URL && <a href={APP_URL} className="btn primary blg" style={{ textDecoration: "none", display: "inline-block", margin: "4px 0 12px" }}>Get the App</a>}
         <div className="lp-watch-stage">
           <div className="lp-watch-col">
             <WatchFrame><WatchLiveScreen /></WatchFrame>
@@ -1174,6 +1185,8 @@ export default function LandingPage({ onGetStarted }) {
           {LAUNCHED && <a href="/partners">Partners</a>}
           <button className="lp-signin" style={{ color: "#c9d6cf" }} onClick={onGetStarted}>Sign In</button>
           <a href={"mailto:" + CONTACT_EMAIL}>Contact</a>
+          <a href="/sample">Sample Practice</a>
+          <a href="/support">Support</a>
           <a href="/terms">Terms of Use</a>
           <a href="/privacy">Privacy Policy</a>
         </div>

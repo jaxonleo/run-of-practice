@@ -34,6 +34,10 @@ import LandingPage from "./components/LandingPage.jsx";
 import { TermsPage, PrivacyPage, FAQPage } from "./components/LegalPages.jsx";
 import PricingPage from "./components/PricingPage.jsx";
 import PartnersPage from "./components/PartnersPage.jsx";
+import SamplePractice from "./components/SamplePractice.jsx";
+import SupportPage from "./components/SupportPage.jsx";
+import PasteRoster from "./components/PasteRoster.jsx";
+import { startersFor, starterActivities } from "./starters.js";
 import AppSignInLinkPage from "./components/AppSignInLinkPage.jsx";
 // Lazy: recharts + its d3-* subpackages are the single largest dependency
 // in this app (~9MB unminified) and this is the only screen that uses
@@ -790,6 +794,8 @@ export default function App(){
       <Route path="/terms" element={<TermsPage/>}/>
       <Route path="/privacy" element={<PrivacyPage/>}/>
       <Route path="/faq" element={<FAQPage/>}/>
+      <Route path="/support" element={<SupportPage/>}/>
+      <Route path="/sample" element={<SampleRoute/>}/>
       {/* Not linked from anywhere yet (landing page, footer, nav) -- Jax
           wants the URL to exist for direct review before it's promoted.
           Same top-level-sibling pattern as /terms|/privacy|/faq: renders
@@ -1177,6 +1183,14 @@ function TeamGoalsRoute(){
   return (<div style={{padding:"16px 16px calc(var(--tab) + 20px)"}}>
     <GoalsScreen data={data} teamId={teamId} coachId={coachId} setSubViewBack={setSubViewBack} mode={mode} refreshTeams={refreshTeams} goToRun={goToRun} refreshPlanning={refreshPlanning}/>
   </div>);
+}
+
+// A practice to try (see SamplePractice). Works signed in or out.
+function SampleRoute(){
+  const {session,setWantsAuth}=useAppCtx();
+  const navigate=useNavigate();
+  const [params]=useSearchParams();
+  return <SamplePractice sport={params.get("sport")} signedIn={!!session} onDone={()=>navigate("/")} onStart={()=>{if(session){navigate("/builder/new");return;}setWantsAuth(true);navigate("/");}}/>;
 }
 
 function BuilderRoute(){
@@ -1851,6 +1865,14 @@ function BuilderScreen({data,openModal,launchRun,editPracticeId,setEditPracticeI
   // is already empty (a fresh/unplanned build) or has drills in it (editing
   // an already-scheduled practice and wanting to pull in a template on top).
   const applyTemplate=tpl=>{setActs(p=>[...p,...stripIdsForCopy(tpl.activities)]);setShowTplPicker(false);};
+  // Ready-made practices: nothing is added to the library or templates, so
+  // they work on every plan. An unset length takes the practice's own.
+  const starters=startersFor(teamSport);
+  const applyStarter=s=>{
+    setActs(p=>[...p,...starterActivities(s,{assignments:defaultAssignIds,coachId:headCoachId})]);
+    if(!schedDuration&&!acts.length)setSchedDuration(s.minutes);
+    setShowTplPicker(false);
+  };
   const headCoach=(team&&(team.coaches.find(c=>c.role==="Head Coach")||team.coaches[0]))||null;
   const headCoachId=(headCoach&&headCoach.id)||"";
   const allPlayerIds=team?team.players.map(p=>p.id):[];
@@ -2155,12 +2177,17 @@ function BuilderScreen({data,openModal,launchRun,editPracticeId,setEditPracticeI
       {showAddLocation&&<AddLocationDialog coachId={coachId} orgId={team&&team.organizationId} onClose={()=>setShowAddLocation(false)} onCreated={async(loc)=>{await refreshPlanning();setLocId(loc.id);}}/>}
       {showTplPicker&&<div className="movly" onClick={e=>{if(e.target===e.currentTarget)setShowTplPicker(false);}}>
         <div className="modal">
-          <div style={{fontFamily:"Barlow Condensed,sans-serif",fontSize:20,fontWeight:900,marginBottom:12}}>Start with a template</div>
-          {teamTemplates.length===0&&<div style={{fontSize:13,color:"var(--text-dim)",marginBottom:12}}>No templates saved yet for {teamSport}.</div>}
+          <div style={{fontFamily:"Barlow Condensed,sans-serif",fontSize:20,fontWeight:900,marginBottom:12}}>Start with a plan</div>
+          {teamTemplates.length>0&&<div className="clbl">Your templates</div>}
           {teamTemplates.map(tpl=>(<div key={tpl.id} className="li tap" onClick={()=>applyTemplate(tpl)}>
             <div className="lim"><div className="lin">{tpl.name}</div><div className="limt">{(tpl.activities||[]).length} activities · {tpl.durMin||0}min</div></div>
             <span style={{color:"var(--field)",fontSize:20,fontWeight:700,flexShrink:0}}>+</span>
           </div>))}
+          <div className="clbl" style={{marginTop:teamTemplates.length?14:0}}>Ready-made practices</div>
+          {starters.map(s=>(<button type="button" key={s.id} className="li tap" style={{width:"100%",textAlign:"left",font:"inherit"}} onClick={()=>applyStarter(s)}>
+            <div className="lim"><div className="lin">{s.name}</div><div className="limt">{s.about} {s.minutes} min</div></div>
+            <span style={{color:"var(--field)",fontSize:20,fontWeight:700,flexShrink:0}}>+</span>
+          </button>))}
           <button className="btn ghost bmd bfull mt10" onClick={()=>setShowTplPicker(false)}>Cancel</button>
         </div>
       </div>}
@@ -2389,8 +2416,8 @@ function BuilderScreen({data,openModal,launchRun,editPracticeId,setEditPracticeI
         </>}
       </div>
       {acts.length===0&&(<div style={{position:"relative",zIndex:1,textAlign:"center",padding:"8px 22px 18px"}}>
-          <div style={{fontSize:13,color:"rgba(255,255,255,.9)",lineHeight:1.7,marginBottom:teamTemplates.length?10:0}}>Nothing added yet.<br/>Add activities {isBB?"from the right":"below"} to begin building your Run of Practice.</div>
-          {teamTemplates.length>0&&<button className="btn bsm" style={{background:"#fff",color:"var(--field)"}} onClick={()=>setShowTplPicker(true)}>Start with a Template</button>}
+          <div style={{fontSize:13,color:"rgba(255,255,255,.9)",lineHeight:1.7,marginBottom:10}}>Nothing added yet.<br/>Start with a ready-made practice and change it, or add activities {isBB?"from the right":"below"}.</div>
+          <button className="btn bsm" style={{background:"#fff",color:"var(--field)"}} onClick={()=>setShowTplPicker(true)}>Start with a Plan</button>
         </div>
       )}
       {/* The "torn edge" strip: a sticky spacer sandwiched between the
@@ -3031,6 +3058,7 @@ function RostersTab({data,openModal,fixedTeamId,refreshTeams,coachId,mode}){
   // class) on the list, same treatment as PlayerProfile below -- no
   // permission-toggle/deep-link/staleness logic touched.
   const isBB=useBigBrowser();
+  const [pasting,setPasting]=useState(false);
   const [teamId,setTeamId]=useState(fixedTeamId||(data.teams[0]?data.teams[0].id:""));
   useEffect(()=>{
     if(fixedTeamId){if(teamId!==fixedTeamId)setTeamId(fixedTeamId);return;}
@@ -3157,7 +3185,11 @@ function RostersTab({data,openModal,fixedTeamId,refreshTeams,coachId,mode}){
               </div>)}
             </div>
           </div>
-          {canManage&&<button className="btn outline bsm" onClick={e=>{e.stopPropagation();openModal("addPlayer",{teamId});}}>+ Add</button>}
+          {canManage&&<div className="row" style={{gap:6}}>
+            <button className="btn ghost bsm" onClick={e=>{e.stopPropagation();setPasting(true);}}>Paste Roster</button>
+            <button className="btn outline bsm" onClick={e=>{e.stopPropagation();openModal("addPlayer",{teamId});}}>+ Add</button>
+          </div>}
+          {pasting&&<PasteRoster team={team} onClose={()=>setPasting(false)} onSaved={async()=>{await refreshTeams();setPasting(false);}}/>}
         </div>
         {(()=>{
           // A plain render function (not a component) so the flat list and
@@ -3182,7 +3214,7 @@ function RostersTab({data,openModal,fixedTeamId,refreshTeams,coachId,mode}){
               {canManage&&openMenu===menuKey&&<div className="mini-menu" style={openMenuUp?{top:"auto",bottom:"calc(100% - 4px)"}:undefined}><button className="mm-item" onClick={e=>{e.stopPropagation();setOpenMenu(null);setViewPlayer(p);}}>Player Profile</button><button className="mm-item mm-danger" onClick={e=>{e.stopPropagation();setOpenMenu(null);setConfirmRemovePlayer(p);}}>Remove</button></div>}
             </div>);
           };
-          if(!team.players.length)return <div className="empty"><div className="emtx">No players yet{canManage?". Tap + Add.":"."}</div></div>;
+          if(!team.players.length)return <div className="empty"><div className="emtx">No players yet{canManage?". Paste your roster, or tap + Add.":"."}</div></div>;
           if(sort.by!=="position")return sorted.map(p=>playerRow(p));
           // Group by position. Headers follow the sport's own position order;
           // a player with several positions shows under each of them; anyone
