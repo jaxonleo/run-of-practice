@@ -1,4 +1,4 @@
-// Pre-import validator for the 6 public drill library JSON files
+// Pre-import validator for the public drill library JSON files
 // (ROP-Public-Drills-Seed-Spec.md). Run this BEFORE
 // scripts/import-public-library.mjs.
 //
@@ -15,6 +15,7 @@
 //   20260707090000_seed_skill_categories.sql          (Baseball/Basketball categories)
 //   20260718040000_seed_public_library_taxonomy.sql   (other 4 sports' categories + all global tags)
 //   20260914010000_public_library_subtag_gaps.sql     (later added sub-tags)
+//   20261229000000_softball_skills.sql                  (Softball categories + tags)
 // Add any future tag-seeding migration to TAG_MIGRATIONS below.
 //
 // Usage: node scripts/validate-public-library.mjs
@@ -25,9 +26,9 @@ import { dirname, join } from 'node:path'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const MIG = join(ROOT, 'supabase', 'migrations')
-const SPORTS = ['Baseball', 'Basketball', 'Football', 'Lacrosse', 'Soccer', 'Volleyball']
-const CATEGORY_MIGRATIONS = ['20260707090000_seed_skill_categories.sql', '20260718040000_seed_public_library_taxonomy.sql']
-const TAG_MIGRATIONS = ['20260718040000_seed_public_library_taxonomy.sql', '20260914010000_public_library_subtag_gaps.sql']
+const SPORTS = ['Baseball', 'Basketball', 'Football', 'Lacrosse', 'Soccer', 'Softball', 'Volleyball']
+const CATEGORY_MIGRATIONS = ['20260707090000_seed_skill_categories.sql', '20260718040000_seed_public_library_taxonomy.sql', '20261229000000_softball_skills.sql']
+const TAG_MIGRATIONS = ['20260718040000_seed_public_library_taxonomy.sql', '20260914010000_public_library_subtag_gaps.sql', '20261229000000_softball_skills.sql']
 const GROUPINGS = ['whole', 'partners', 'groups']
 const FIELDS = ['name', 'description', 'coachingPoints', 'duration', 'grouping', 'numGroups', 'skillTags', 'teamEquipment', 'playerGear']
 const TARGET_PER_CATEGORY = 15

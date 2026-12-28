@@ -7,6 +7,7 @@
 // governs product features, not this).
 //
 // Usage: PROJECT_REF=<ref> SUPABASE_SERVICE_ROLE_KEY=... node scripts/import-public-library.mjs
+// Add ONLY=Softball to import a single sport.
 // PROJECT_REF defaults to production; pass the staging ref to (re)seed staging instead.
 import { createClient } from '@supabase/supabase-js'
 import { readFileSync } from 'node:fs'
@@ -25,7 +26,7 @@ if (!SERVICE_ROLE_KEY) {
 }
 const supabase = createClient(SUPABASE_URL, SERVICE_ROLE_KEY)
 
-const SPORT_FILES = ['Football', 'Lacrosse', 'Soccer', 'Volleyball', 'Baseball', 'Basketball']
+const SPORT_FILES = ['Football', 'Lacrosse', 'Soccer', 'Volleyball', 'Baseball', 'Basketball', 'Softball'].filter(s => !process.env.ONLY || s === process.env.ONLY)
 
 async function upsertCatalog(sport) {
   const { data: existing, error: findErr } = await supabase

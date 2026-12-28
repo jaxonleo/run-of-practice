@@ -1,0 +1,808 @@
+{
+ "sport": "Softball",
+ "drills": [
+  {
+   "name": "Tee Work: Inside, Middle, Outside",
+   "description": "Three tees, one per station: inside, middle and outside pitch. Five swings at each, then rotate.",
+   "coachingPoints": "Hit the inside ball out front, the outside ball deeper. Hands inside the ball. Finish balanced.",
+   "duration": 10,
+   "grouping": "groups",
+   "numGroups": 3,
+   "skillTags": [
+    "Hitting: Bat path",
+    "Hitting: Contact to all fields"
+   ],
+   "teamEquipment": [
+    "Batting Tees",
+    "Hitting Net",
+    "Bucket of Balls"
+   ],
+   "playerGear": [
+    "Bat"
+   ]
+  },
+  {
+   "name": "Short Front Toss",
+   "description": "Coach kneels behind a screen about 15 feet away and tosses firm underhand strikes. Eight swings, then switch with the shaggers.",
+   "coachingPoints": "Load early and slow. Foot down before the ball is halfway. Swing at strikes only.",
+   "duration": 12,
+   "grouping": "groups",
+   "numGroups": 3,
+   "skillTags": [
+    "Hitting: Timing / pitch recognition",
+    "Hitting: Bat path"
+   ],
+   "teamEquipment": [
+    "L-Screen",
+    "Bucket of Balls"
+   ],
+   "playerGear": [
+    "Bat",
+    "Batting Helmet"
+   ]
+  },
+  {
+   "name": "Rise and Drop Read",
+   "description": "Coach mixes tosses at the letters and at the knees. Hitters call \"up\" or \"down\" out loud before they swing or take.",
+   "coachingPoints": "See the ball out of the hand. Lay off the high one until it's truly a strike. Head stays still.",
+   "duration": 10,
+   "grouping": "groups",
+   "numGroups": 2,
+   "skillTags": [
+    "Hitting: Timing / pitch recognition"
+   ],
+   "teamEquipment": [
+    "L-Screen",
+    "Bucket of Balls"
+   ],
+   "playerGear": [
+    "Bat",
+    "Batting Helmet"
+   ]
+  },
+  {
+   "name": "Opposite-Field Line Drives",
+   "description": "Front toss to the outer half. Hitters score a point for each hard ball past the cones on the opposite side.",
+   "coachingPoints": "Let it travel. Back elbow in. Drive through the ball, don't push it.",
+   "duration": 10,
+   "grouping": "groups",
+   "numGroups": 3,
+   "skillTags": [
+    "Hitting: Contact to all fields"
+   ],
+   "teamEquipment": [
+    "L-Screen",
+    "Bucket of Balls",
+    "Cones"
+   ],
+   "playerGear": [
+    "Bat",
+    "Batting Helmet"
+   ]
+  },
+  {
+   "name": "Slap Footwork, No Ball",
+   "description": "Hitters line up in the left box and walk through the slap: open step, crossover, contact, run. Ten slow reps, then five at game speed.",
+   "coachingPoints": "Crossover goes at the pitcher, not first base. Stay in the box. Hands back until contact.",
+   "duration": 8,
+   "grouping": "groups",
+   "numGroups": 2,
+   "skillTags": [
+    "Hitting: Slapping"
+   ],
+   "teamEquipment": [
+    "Cones"
+   ],
+   "playerGear": [
+    "Bat"
+   ]
+  },
+  {
+   "name": "Slap to the Six Hole",
+   "description": "Front toss to slappers. Put the ball on the ground between short and third, marked with two cones, then run through first.",
+   "coachingPoints": "Contact out front of the plate. Chop down through the top half. Run after contact, not before.",
+   "duration": 10,
+   "grouping": "groups",
+   "numGroups": 2,
+   "skillTags": [
+    "Hitting: Slapping",
+    "Hitting: Bunting / bat control"
+   ],
+   "teamEquipment": [
+    "L-Screen",
+    "Bucket of Balls",
+    "Cones"
+   ],
+   "playerGear": [
+    "Bat",
+    "Batting Helmet"
+   ]
+  },
+  {
+   "name": "Sacrifice Bunt Lanes",
+   "description": "Cones mark a lane inside each foul line. Two bunts to the first-base side, two to third, then rotate.",
+   "coachingPoints": "Bat at the top of the zone. Bend the knees to go down, not the bat. Catch the ball with the barrel.",
+   "duration": 10,
+   "grouping": "groups",
+   "numGroups": 2,
+   "skillTags": [
+    "Hitting: Bunting / bat control"
+   ],
+   "teamEquipment": [
+    "Bucket of Balls",
+    "Cones"
+   ],
+   "playerGear": [
+    "Bat",
+    "Batting Helmet"
+   ]
+  },
+  {
+   "name": "Two-Strike Survival",
+   "description": "Every hitter starts with two strikes. Stay in until you miss or take a strike. Longest at-bat wins the round.",
+   "coachingPoints": "Choke up. Widen the stance. Foul off the close ones and hit the mistake.",
+   "duration": 10,
+   "grouping": "groups",
+   "numGroups": 3,
+   "skillTags": [
+    "Hitting: Timing / pitch recognition",
+    "Hitting: Bunting / bat control"
+   ],
+   "teamEquipment": [
+    "L-Screen",
+    "Bucket of Balls"
+   ],
+   "playerGear": [
+    "Bat",
+    "Batting Helmet"
+   ]
+  },
+  {
+   "name": "Ready, Set, Triangle",
+   "description": "Whole team in lines, no gloves. Coach rolls easy grounders. Freeze in the fielding triangle on every rep.",
+   "coachingPoints": "Ready position as the arm comes around. Feet wide, hands out front. Watch it in, cover with the top hand.",
+   "duration": 8,
+   "grouping": "whole",
+   "numGroups": null,
+   "skillTags": [
+    "Fielding: Glove work / fundamentals"
+   ],
+   "teamEquipment": [
+    "Bucket of Balls"
+   ],
+   "playerGear": []
+  },
+  {
+   "name": "Short Hop Partners",
+   "description": "Partners kneel ten feet apart and throw short hops to each other: ten straight on, ten backhand, ten forehand.",
+   "coachingPoints": "Glove down first. Push through the hop, don't give. Quiet hands.",
+   "duration": 8,
+   "grouping": "partners",
+   "numGroups": null,
+   "skillTags": [
+    "Fielding: Glove work / fundamentals"
+   ],
+   "teamEquipment": [
+    "Bucket of Balls"
+   ],
+   "playerGear": []
+  },
+  {
+   "name": "Charge and Throw",
+   "description": "Coach rolls slow ones from the plate. Infielders charge, field on the run and throw to first.",
+   "coachingPoints": "Go get it. Short game means no waiting back. Field off the glove-side foot and throw on the next step.",
+   "duration": 10,
+   "grouping": "groups",
+   "numGroups": 2,
+   "skillTags": [
+    "Fielding: Footwork on ground balls",
+    "Throwing: Quick release / transfers"
+   ],
+   "teamEquipment": [
+    "Bucket of Balls",
+    "Throw-Down Bases"
+   ],
+   "playerGear": []
+  },
+  {
+   "name": "Four-Corner Ground Balls",
+   "description": "A group at each infield spot. Coaches hit to two spots at a time, throws go to first, then the groups rotate one spot.",
+   "coachingPoints": "Beat the ball to the spot. Right, left, field. Throw through the chest of the first baseman.",
+   "duration": 12,
+   "grouping": "groups",
+   "numGroups": 4,
+   "skillTags": [
+    "Fielding: Footwork on ground balls"
+   ],
+   "teamEquipment": [
+    "Bucket of Balls",
+    "Throw-Down Bases"
+   ],
+   "playerGear": []
+  },
+  {
+   "name": "Corner Crash Reads",
+   "description": "First and third play in. The hitter shows bunt, then bunts or swings away with a soft ball. Corners read and react.",
+   "coachingPoints": "Creep on the windup. Break when the barrel drops. Hands up to protect if she pulls back.",
+   "duration": 10,
+   "grouping": "groups",
+   "numGroups": 2,
+   "skillTags": [
+    "Fielding: Footwork on ground balls",
+    "Team Play: Bunt defense"
+   ],
+   "teamEquipment": [
+    "Bucket of Balls",
+    "Throw-Down Bases"
+   ],
+   "playerGear": [
+    "Bat",
+    "Batting Helmet"
+   ]
+  },
+  {
+   "name": "Pop-Up Priority Calls",
+   "description": "Full defense out. Coach throws balls into the gaps between fielders. Loudest call three times takes it.",
+   "coachingPoints": "Outfield over infield, middle over corners. Call it at the top. Everyone else gets out of the way.",
+   "duration": 10,
+   "grouping": "whole",
+   "numGroups": null,
+   "skillTags": [
+    "Fielding: Pop-up communication",
+    "Team Play: Communication"
+   ],
+   "teamEquipment": [
+    "Bucket of Balls"
+   ],
+   "playerGear": []
+  },
+  {
+   "name": "Drop-Step Fly Balls",
+   "description": "Outfielders start facing the coach. Coach points left or right, they drop-step and run to catch a ball thrown over that shoulder.",
+   "coachingPoints": "Open the hips, no backpedal. Run on the balls of your feet. Catch above the eyes.",
+   "duration": 10,
+   "grouping": "groups",
+   "numGroups": 2,
+   "skillTags": [
+    "Fielding: Outfield reads / routes"
+   ],
+   "teamEquipment": [
+    "Bucket of Balls",
+    "Cones"
+   ],
+   "playerGear": []
+  },
+  {
+   "name": "Do-or-Die Grounders",
+   "description": "Rolled ground balls to the outfield with the winning run on second. Charge, field outside the glove foot and throw home through a cone.",
+   "coachingPoints": "Full speed, then break down. One hand, outside the glove-side foot. Throw low and through the cutoff.",
+   "duration": 10,
+   "grouping": "groups",
+   "numGroups": 2,
+   "skillTags": [
+    "Fielding: Outfield reads / routes",
+    "Throwing: Quick release / transfers"
+   ],
+   "teamEquipment": [
+    "Bucket of Balls",
+    "Cones"
+   ],
+   "playerGear": []
+  },
+  {
+   "name": "Wrist Snap Series",
+   "description": "Partners ten feet apart. Snaps only at the hip, arm still. Fifteen reps, then ten from a half circle.",
+   "coachingPoints": "Loose wrist. Brush the hip. Spin should be tight and straight.",
+   "duration": 8,
+   "grouping": "partners",
+   "numGroups": null,
+   "skillTags": [
+    "Pitching: Windmill mechanics"
+   ],
+   "teamEquipment": [],
+   "playerGear": []
+  },
+  {
+   "name": "K Drill Progression",
+   "description": "Start with the arm at the top, stride foot out, body open like a K. Finish the circle to a catching partner. Fifteen reps.",
+   "coachingPoints": "Weight stays back until the arm comes down. Drag the back foot. Finish tall over the front leg.",
+   "duration": 10,
+   "grouping": "partners",
+   "numGroups": null,
+   "skillTags": [
+    "Pitching: Windmill mechanics"
+   ],
+   "teamEquipment": [],
+   "playerGear": []
+  },
+  {
+   "name": "Walk-Through Windmill",
+   "description": "Pitchers start two steps behind the rubber distance and walk into a full windmill, throwing at easy effort to a catcher.",
+   "coachingPoints": "Let momentum do the work. Long, loose circle. Stay on the power line to the plate.",
+   "duration": 10,
+   "grouping": "partners",
+   "numGroups": null,
+   "skillTags": [
+    "Pitching: Windmill mechanics",
+    "Throwing: Arm care / warm-up"
+   ],
+   "teamEquipment": [],
+   "playerGear": []
+  },
+  {
+   "name": "Four-Corner Command",
+   "description": "Pitchers throw five to each corner. The catcher sets the target and calls hit or miss. Score out of twenty.",
+   "coachingPoints": "Same arm speed every time. Move the stride foot, not the release. Catcher holds the target still.",
+   "duration": 12,
+   "grouping": "groups",
+   "numGroups": 2,
+   "skillTags": [
+    "Pitching: Command",
+    "Pitching: Catching / framing"
+   ],
+   "teamEquipment": [
+    "Throw-Down Bases",
+    "Bucket of Balls"
+   ],
+   "playerGear": [
+    "Catcher's Gear"
+   ]
+  },
+  {
+   "name": "Change-Up Same Look",
+   "description": "Alternate fastball and change-up. A teammate stands in as a hitter with no swing and calls which one she saw, as early as she can.",
+   "coachingPoints": "Arm speed never changes. Commit to it. Miss low, never belt high.",
+   "duration": 10,
+   "grouping": "groups",
+   "numGroups": 2,
+   "skillTags": [
+    "Pitching: Change of speed",
+    "Pitching: Command"
+   ],
+   "teamEquipment": [
+    "Throw-Down Bases",
+    "Bucket of Balls"
+   ],
+   "playerGear": [
+    "Catcher's Gear"
+   ]
+  },
+  {
+   "name": "Comebackers in the Circle",
+   "description": "Pitchers finish a dry pitch, then field a rolled ball and throw to the base the coach calls.",
+   "coachingPoints": "Finish ready to field. Glove up first. Square the feet before you throw.",
+   "duration": 10,
+   "grouping": "groups",
+   "numGroups": 2,
+   "skillTags": [
+    "Pitching: Fielding the circle",
+    "Throwing: Accuracy"
+   ],
+   "teamEquipment": [
+    "Bucket of Balls",
+    "Throw-Down Bases"
+   ],
+   "playerGear": []
+  },
+  {
+   "name": "Framing and Blocking",
+   "description": "Catchers receive five strikes on the edges, then block five in the dirt. Pitchers or a coach feed from 20 feet.",
+   "coachingPoints": "Beat the ball to the spot. Catch the outside of it. On blocks, knees down, glove closes the gap, chin tucked.",
+   "duration": 10,
+   "grouping": "groups",
+   "numGroups": 2,
+   "skillTags": [
+    "Pitching: Catching / framing"
+   ],
+   "teamEquipment": [
+    "Bucket of Balls",
+    "Throw-Down Bases"
+   ],
+   "playerGear": [
+    "Catcher's Gear"
+   ]
+  },
+  {
+   "name": "Throwing Progression",
+   "description": "Partners start close: wrist flips, one knee, standing, then step and throw. Move back every ten throws.",
+   "coachingPoints": "Four-seam grip. Elbow at shoulder height. Point the front shoulder at your target.",
+   "duration": 8,
+   "grouping": "partners",
+   "numGroups": null,
+   "skillTags": [
+    "Throwing: Arm care / warm-up",
+    "Throwing: Arm action"
+   ],
+   "teamEquipment": [],
+   "playerGear": []
+  },
+  {
+   "name": "Quick Hands Box",
+   "description": "Four players at four bases. Catch and throw around the square for 30 seconds. Count clean throws, then go the other way.",
+   "coachingPoints": "Catch with two hands by the ear. Feet move before the ball gets there. Chest-high throws.",
+   "duration": 8,
+   "grouping": "groups",
+   "numGroups": 4,
+   "skillTags": [
+    "Throwing: Quick release / transfers",
+    "Throwing: Accuracy"
+   ],
+   "teamEquipment": [
+    "Throw-Down Bases"
+   ],
+   "playerGear": []
+  },
+  {
+   "name": "Star Throwing",
+   "description": "Ball goes home to short to first to third to second to home. Follow your throw. Try for three clean rounds in a row.",
+   "coachingPoints": "Give a target early. Say the name before the throw. Quick feet beat a strong arm.",
+   "duration": 10,
+   "grouping": "whole",
+   "numGroups": null,
+   "skillTags": [
+    "Throwing: Accuracy",
+    "Team Play: Communication"
+   ],
+   "teamEquipment": [
+    "Throw-Down Bases"
+   ],
+   "playerGear": []
+  },
+  {
+   "name": "Overhand Accuracy Relay",
+   "description": "Two lines race the ball down and back through four players 40 feet apart. A dropped ball goes back to the last thrower.",
+   "coachingPoints": "Turn to the glove side. Hands up as a target. Step where you throw.",
+   "duration": 10,
+   "grouping": "groups",
+   "numGroups": 2,
+   "skillTags": [
+    "Throwing: Accuracy",
+    "Team Play: Cutoffs and relays"
+   ],
+   "teamEquipment": [
+    "Cones"
+   ],
+   "playerGear": []
+  },
+  {
+   "name": "Leave on Release",
+   "description": "Runners on first in waves. A pitcher or coach does a full windmill with no ball. Runners leave as the hand passes the hip.",
+   "coachingPoints": "Back foot pushes, front foot is already going. Time the arm, not the foot. Leaving early is an out.",
+   "duration": 8,
+   "grouping": "whole",
+   "numGroups": null,
+   "skillTags": [
+    "Baserunning: Leaving on release"
+   ],
+   "teamEquipment": [
+    "Throw-Down Bases"
+   ],
+   "playerGear": [
+    "Batting Helmet"
+   ]
+  },
+  {
+   "name": "Release and Read",
+   "description": "Runners take their release lead while the coach bats, takes or lets one get past the catcher. Go, hold or get back.",
+   "coachingPoints": "Three hard steps, then read. Down on a line drive means freeze. Ball in the dirt means go.",
+   "duration": 10,
+   "grouping": "groups",
+   "numGroups": 2,
+   "skillTags": [
+    "Baserunning: Leaving on release",
+    "Baserunning: Stealing bags"
+   ],
+   "teamEquipment": [
+    "Throw-Down Bases",
+    "Bucket of Balls"
+   ],
+   "playerGear": [
+    "Batting Helmet"
+   ]
+  },
+  {
+   "name": "First to Third on a Single",
+   "description": "Runners at first, coach hits a single to different fields. Pick up the third-base coach before second and decide.",
+   "coachingPoints": "Look once at second, then trust the coach. Cut the corner of the bag. Ball behind you, keep going.",
+   "duration": 10,
+   "grouping": "whole",
+   "numGroups": null,
+   "skillTags": [
+    "Baserunning: First-to-third"
+   ],
+   "teamEquipment": [
+    "Throw-Down Bases",
+    "Bucket of Balls"
+   ],
+   "playerGear": [
+    "Batting Helmet"
+   ]
+  },
+  {
+   "name": "Straight-In Slide Station",
+   "description": "One at a time at half speed into a mat or wet grass. Bent leg under, top foot to the bag.",
+   "coachingPoints": "Sit, don't jump. Hands up. Chin on the chest.",
+   "duration": 10,
+   "grouping": "whole",
+   "numGroups": null,
+   "skillTags": [
+    "Baserunning: Sliding technique"
+   ],
+   "teamEquipment": [
+    "Sliding Mat"
+   ],
+   "playerGear": [
+    "Batting Helmet"
+   ]
+  },
+  {
+   "name": "Steal and Slide Timing",
+   "description": "Live pitcher, catcher and a fielder at second. Runners steal on the release. Time each one and try to beat your own best.",
+   "coachingPoints": "Leave on time, not early. No looking back past halfway. Slide to the side away from the tag.",
+   "duration": 10,
+   "grouping": "groups",
+   "numGroups": 2,
+   "skillTags": [
+    "Baserunning: Stealing bags",
+    "Baserunning: Sliding technique"
+   ],
+   "teamEquipment": [
+    "Throw-Down Bases",
+    "Bucket of Balls"
+   ],
+   "playerGear": [
+    "Batting Helmet",
+    "Catcher's Gear"
+   ]
+  },
+  {
+   "name": "Home to First, Run Through",
+   "description": "Take a dry swing, sprint through a cone six feet past first, then look right for the overthrow. Four reps each.",
+   "coachingPoints": "First step is a crossover. Hit the front of the bag. Break down after the base, not before.",
+   "duration": 8,
+   "grouping": "whole",
+   "numGroups": null,
+   "skillTags": [
+    "Baserunning: Leaving on release",
+    "Conditioning: Speed / sprint work"
+   ],
+   "teamEquipment": [
+    "Throw-Down Bases",
+    "Cones"
+   ],
+   "playerGear": [
+    "Batting Helmet"
+   ]
+  },
+  {
+   "name": "Reaction Shuffle",
+   "description": "Partners face each other between two cones. One leads, one mirrors the shuffle for 15 seconds, then switch.",
+   "coachingPoints": "Stay low. Feet never cross. Eyes on the hips.",
+   "duration": 8,
+   "grouping": "partners",
+   "numGroups": null,
+   "skillTags": [
+    "Conditioning: Agility"
+   ],
+   "teamEquipment": [
+    "Cones"
+   ],
+   "playerGear": []
+  },
+  {
+   "name": "Base Path Relay",
+   "description": "Two teams start at home and second. One runner at a time goes all the way around and tags the next. First team done wins.",
+   "coachingPoints": "Round each bag on the inside corner. Lean in. Cheer the next runner.",
+   "duration": 8,
+   "grouping": "groups",
+   "numGroups": 2,
+   "skillTags": [
+    "Conditioning: Speed / sprint work",
+    "Conditioning: Endurance"
+   ],
+   "teamEquipment": [
+    "Throw-Down Bases"
+   ],
+   "playerGear": [
+    "Batting Helmet"
+   ]
+  },
+  {
+   "name": "Core and Legs Circuit",
+   "description": "Four spots, 30 seconds each: squats, plank, side lunges, glute bridges. Two times through.",
+   "coachingPoints": "Slow and clean beats fast. Knees track over toes. Breathe.",
+   "duration": 10,
+   "grouping": "groups",
+   "numGroups": 4,
+   "skillTags": [
+    "Conditioning: Strength"
+   ],
+   "teamEquipment": [],
+   "playerGear": []
+  },
+  {
+   "name": "Pole Tempo Runs",
+   "description": "Run foul line to center at three-quarter speed, walk back. Six reps.",
+   "coachingPoints": "Same pace first to last. Run tall. Relax the shoulders.",
+   "duration": 8,
+   "grouping": "whole",
+   "numGroups": null,
+   "skillTags": [
+    "Conditioning: Endurance"
+   ],
+   "teamEquipment": [
+    "Cones"
+   ],
+   "playerGear": []
+  },
+  {
+   "name": "Bunt Defense: Who Covers What",
+   "description": "Full infield, runner on first. Coach rolls bunts to three spots. Corners field, second covers first, short covers second.",
+   "coachingPoints": "Catcher calls the base, loud. Get one out for sure. Someone always covers third.",
+   "duration": 12,
+   "grouping": "whole",
+   "numGroups": null,
+   "skillTags": [
+    "Team Play: Bunt defense",
+    "Team Play: Communication"
+   ],
+   "teamEquipment": [
+    "Bucket of Balls",
+    "Throw-Down Bases"
+   ],
+   "playerGear": [
+    "Batting Helmet"
+   ]
+  },
+  {
+   "name": "First and Third Defense",
+   "description": "Runners on first and third. The runner on first goes. The catcher throws through, to the cut, or back to the pitcher on the coach's signal.",
+   "coachingPoints": "Know the call before the pitch. Look the runner at third back. One good throw beats two fast ones.",
+   "duration": 12,
+   "grouping": "whole",
+   "numGroups": null,
+   "skillTags": [
+    "Team Play: Situational awareness"
+   ],
+   "teamEquipment": [
+    "Bucket of Balls",
+    "Throw-Down Bases"
+   ],
+   "playerGear": [
+    "Batting Helmet",
+    "Catcher's Gear"
+   ]
+  },
+  {
+   "name": "Slap Defense",
+   "description": "Slappers hit from front toss against a full infield. Shortstop starts a step in, second covers first.",
+   "coachingPoints": "Shortstop moves on contact, not before. Quick throw. Third plays her normal spot.",
+   "duration": 10,
+   "grouping": "whole",
+   "numGroups": null,
+   "skillTags": [
+    "Team Play: Situational awareness",
+    "Fielding: Footwork on ground balls"
+   ],
+   "teamEquipment": [
+    "Bucket of Balls",
+    "Throw-Down Bases"
+   ],
+   "playerGear": [
+    "Bat",
+    "Batting Helmet"
+   ]
+  },
+  {
+   "name": "Relay to the Plate",
+   "description": "Balls hit to the gaps with a runner scoring. Outfield hits the relay, relay throws home, backups move.",
+   "coachingPoints": "Relay lines up with the plate, hands high. Outfield throws to her glove side. Pitcher backs up home.",
+   "duration": 12,
+   "grouping": "whole",
+   "numGroups": null,
+   "skillTags": [
+    "Team Play: Cutoffs and relays"
+   ],
+   "teamEquipment": [
+    "Bucket of Balls",
+    "Throw-Down Bases"
+   ],
+   "playerGear": []
+  },
+  {
+   "name": "Situations: Where's the Play?",
+   "description": "Coach calls the outs, runners and score, then hits a ball. The whole defense answers out loud before the pitch.",
+   "coachingPoints": "Know it before the ball is hit. Lead runner if you can, sure out if you can't. Every player has a job.",
+   "duration": 12,
+   "grouping": "whole",
+   "numGroups": null,
+   "skillTags": [
+    "Team Play: Situational awareness",
+    "Team Play: Communication"
+   ],
+   "teamEquipment": [
+    "Bucket of Balls",
+    "Throw-Down Bases"
+   ],
+   "playerGear": [
+    "Batting Helmet"
+   ]
+  },
+  {
+   "name": "Rundown in Three Throws",
+   "description": "Runner caught between two bases. Run her back toward the base she came from. Out in three throws or fewer.",
+   "coachingPoints": "Ball up where everyone sees it. Run hard at her. Receiver says \"now\".",
+   "duration": 10,
+   "grouping": "groups",
+   "numGroups": 3,
+   "skillTags": [
+    "Team Play: Communication",
+    "Throwing: Accuracy"
+   ],
+   "teamEquipment": [
+    "Throw-Down Bases"
+   ],
+   "playerGear": [
+    "Batting Helmet"
+   ]
+  },
+  {
+   "name": "21 Outs",
+   "description": "Full defense makes 21 outs in a row from coach-hit balls. An error sends the count back to the start of that inning.",
+   "coachingPoints": "Next ball matters most. Talk every play. Same effort on out 21 as on out 1.",
+   "duration": 15,
+   "grouping": "whole",
+   "numGroups": null,
+   "skillTags": [
+    "Team Play: Situational awareness",
+    "Team Play: Communication"
+   ],
+   "teamEquipment": [
+    "Bucket of Balls",
+    "Throw-Down Bases"
+   ],
+   "playerGear": [
+    "Batting Helmet"
+   ]
+  },
+  {
+   "name": "Seven-Inning Scrimmage, Runner on First",
+   "description": "Two teams, coach pitching from behind a screen. Every inning starts with a runner on first and one out.",
+   "coachingPoints": "Move the runner. Play fast between pitches. Hustle on and off.",
+   "duration": 15,
+   "grouping": "groups",
+   "numGroups": 2,
+   "skillTags": [
+    "Team Play: Situational awareness",
+    "Hitting: Timing / pitch recognition"
+   ],
+   "teamEquipment": [
+    "L-Screen",
+    "Bucket of Balls",
+    "Throw-Down Bases"
+   ],
+   "playerGear": [
+    "Bat",
+    "Batting Helmet",
+    "Catcher's Gear"
+   ]
+  },
+  {
+   "name": "Dynamic Warm-Up Lines",
+   "description": "Lines from the foul line to a cone 60 feet out: high knees, skips, side shuffle, carioca, arm circles, two build-up sprints.",
+   "coachingPoints": "Start easy, finish fast. Full range on every rep. Listen on the walk back.",
+   "duration": 8,
+   "grouping": "whole",
+   "numGroups": null,
+   "skillTags": [
+    "Conditioning: Agility",
+    "Throwing: Arm care / warm-up"
+   ],
+   "teamEquipment": [
+    "Cones"
+   ],
+   "playerGear": []
+  }
+ ],
+ "newTagProposals": []
+}
