@@ -1,6 +1,6 @@
 # Run of Practice — Build Status
 
-**Last updated:** 2027-01-01 (second session; **on branch `setup-warmup-and-drills`, not yet on `main`**; no migration or website change; Release build installed on Jax's iPhone and Watch), iOS: the early-arrival warmup in the Builder, on the practice page and on Practice Setup, and a plan whose drills open and can be staffed before practice. Before it: 2027-01-01 (on `main`; migration `20261230000000` on staging and production), Jax's 25-point feedback from building a practice on the phone. Before it: 2026-12-27 (second session; **on `main`; migration `20261229000000`, the softball drills and the website shipped to staging and production**; the app part waits for the App Store release) -- everything from the launch readiness review: the iPhone keeps running practice with no signal, ready-made and sample practices, paste-in rosters, 46 softball drills, link previews and search files, a support page, a shorter home page on phones, a reviewer sign-in, and two live bugs fixed in the app (finished practices shown as not run; checklists missing from the live screen). Next steps: "Launch: what's left" in Known gaps.
+**Last updated:** 2027-01-01 (third session; **on branch `setup-warmup-and-drills`, not yet on `main`**; no migration; website changes wait for the push), live practice made flexible: everything on one screen, move players and add late arrivals, previews, Next from the lock screen, full template editing in both places. Before it: 2027-01-01 (second session; **on branch `setup-warmup-and-drills`, not yet on `main`**; no migration or website change; Release build installed on Jax's iPhone and Watch), iOS: the early-arrival warmup in the Builder, on the practice page and on Practice Setup, and a plan whose drills open and can be staffed before practice. Before it: 2027-01-01 (on `main`; migration `20261230000000` on staging and production), Jax's 25-point feedback from building a practice on the phone. Before it: 2026-12-27 (second session; **on `main`; migration `20261229000000`, the softball drills and the website shipped to staging and production**; the app part waits for the App Store release) -- everything from the launch readiness review: the iPhone keeps running practice with no signal, ready-made and sample practices, paste-in rosters, 46 softball drills, link previews and search files, a support page, a shorter home page on phones, a reviewer sign-in, and two live bugs fixed in the app (finished practices shown as not run; checklists missing from the live screen). Next steps: "Launch: what's left" in Known gaps.
 
 **Previous:** 2026-12-27 (**on `main`; migration `20261228000000` shipped to staging and production**; Release build installed on Jax's iPhone, the App Store release still to come) -- Jax's first round of feedback from the production build on a real iPhone: Watch connection, behind-schedule message, sign-in confirmation, Builder and library picker rework, past-practice wording, reminders and sounds in one place. See the 2026-12-27 Session Log entry.
 
@@ -421,7 +421,7 @@ A live-practice-orchestration app for youth sports coaches: build a practice pla
 - **Pre-Practice Warmup** (what players do when they arrive early; `practices.pre_practice_notes`, same as the website): its own card in the Builder above Run of practice, shown above the plan on the practice page and under the countdown on Practice Setup. Copying a practice or template brings its warmup when the new one is blank.
 - **Drills open on Practice Setup:** instructions, coaching focus, steps, equipment and each station. Stations also open on the practice page. A block says how many stations have no one assigned.
 - **Assigning from either screen** (`RunOfPractice.swift`): a coach, a helper by name, or no one, for a drill or a station, without opening the Builder. Coaches not here are marked. Only people who can plan practices see the control, and only before practice starts.
-- **Limit:** a template's own warmup is edited on the website; the app's template screen does not show it.
+- A template's warmup, name, sport, default team, default location and activities can all be edited in the app and on the website. (An earlier note here said the website edited the warmup. It didn't: it had no field, and saving there erased it. Fixed 2027-01-01, third session.)
 
 ### Public landing page, feedback, and legal
 - **2026-12-27:** `/support` page; `og.png`, page description, `robots.txt` and `sitemap.xml`; on phones the later feature sections sit behind "See Every Feature" (17,800 to about 10,000 pixels tall).
@@ -487,6 +487,9 @@ Production is confirmed on Supabase's **Micro** compute tier (`max_connections=6
 ---
 
 ## Known gaps / deliberately deferred (do not build without checking first)
+
+- **Partners inside a station** (a station whose drill is set to partners or groups) show only on the website; the app shows who is at the station.
+- **Checklist ticks** during a practice stay on the phone that made them.
 
 - **Focus history and coach absences (2027-01-01):** in production since 2027-01-01; the website shows neither yet. Notes that existed then went in with the date they were first entered; wordings replaced before then are not recoverable.
 - **Benchmarks (ROP-Benchmarks handoff) -- SHIPPED TO PRODUCTION 2026-09-09** (`main` at `2cb2d06`; migrations `20260908000000`..`20260908000400` on the prod DB; prod dump `backups/20260909_125239/`; activity check SAFE; post-deploy prod checks passed -- RLS on all tables, anon no data grants, auth gates enforced). Built on a `benchmarks` branch, verified end to end on staging (all seven metric types, the full Library -> Builder -> live-record -> helper-link -> finalize -> report loop, station-benchmark in a live multi-group rotation, 32-assertion RLS/RPC pass). Follow-up passes closed the early gaps -- Measure Again, history "Load more", season-baseline picker + per-assessment "Set baseline", `live_session_id` re-resolve -- and fixed the bugs found along the way (a finalize error hiding the recorder; a Done/Close mix-up in the Measure Again modal; the canonical-vs-display-unit reporting bug where speed read m/s under the "mph" label -- now one shared `formatMeasurement`/`parseDisplayValue` in `benchmarks.js` used by both the recorder and the report, plus a `TargetEditor` fix to store thresholds canonically). 146 `vitest` passing. Still open:
@@ -793,6 +796,27 @@ Every session's work gets one dated, numbered entry below, **newest first**. Whe
 4. If the session changed a known gap, a working convention, added a real gotcha, or changed the feature inventory, edit that section directly — don't rely on someone reading the whole log to find out the app now works differently.
 
 Sessions are grouped by theme rather than strictly re-sorted when a later session revisits an earlier decision — check the inline dates in each entry if exact ordering matters. Numbering is sequential per work session (a same-day follow-up is "Nth session continued," not a new number).
+
+### 2027-01-01 (third session) -- Live practice: room for what really happens
+
+Jax, before his next test practice: templates editable in both places, live content and controls visible without scrolling, coaches taken to their own station, Next from the lock screen, drill previews that don't move the practice, a player list in notes, late players into partner drills, and groups, partners and stations changed by tap or drag.
+
+**App, live screen (`App/LivePractice/`)**
+- iPhone: title, clock, pause, -1, +1, Back and Next are fixed; only the middle scrolls. Checklists come first and can be ticked (on that phone only). Next names what it goes to. The iPad clock is fixed too.
+- `LiveStationPage`: a coach leading a station lands on it when the stations start, with a strip to any other or to all. Matched by `team_staff_id` against the signed-in coach's staff rows.
+- `ActivityPreview`: tapping anything in the plan shows it without moving the practice; "Start this now" asks first and is only for the coach in control. Lead and groups can be changed there.
+- `LiveGroups` + `Shared/LiveGrouping.swift`: tap a player then a group (or a player, to swap), or drag. New group, sit out, shuffle into partners or 2 to 6 groups, also on a whole-team drill. Any coach can, not only the one in control. Saved the website's way, as a fresh `session_groups` set in one insert; edits are kept as what the coach did and reapplied to the newest set, so two coaches' moves both count, and wait on the phone without signal. Attendance marks wait the same way.
+- Late arrivals: marking someone here puts them in the smallest group of every later drill (a player without a partner gets them) and shows them as "Not in a group" in the current one.
+- Notes: every player as a chip to tap; typing @ still works and narrows the list. Save is also in the title bar, clear of the keyboard.
+- Lock screen: pause, +1 min and Next on the Live Activity, without unlocking (`LockScreenIntent`, `LockScreenActions`). Next asks first and the question goes away after 12 seconds. iOS gives apps no press and hold on the lock screen (only on the Dynamic Island, where it shows the same buttons), hence the question. "Yes" sits away from where Next was so a double touch can't skip. The practice's control token is kept in the Keychain so it works after iOS closes the app; cleared when practice ends. It never ends a practice, and coaches not in control get no buttons.
+
+**Templates:** the app's template screen now edits everything the website's does. Website: new warmup field, missing sports added, a template with no location stays that way, and `saveTemplateTree` no longer writes a warmup it wasn't given (saving a template used to erase it).
+
+**Website live screen:** late players can be placed, players move between partners, groups and running stations by tap, and other coaches' moves show within 10 seconds.
+
+**Bugs found while testing:** "Place all" stacked everyone on one station; the lock screen's Yes was under the finger that pressed Next; the iPad plan list didn't open previews. All fixed.
+
+**Checked:** on staging with a real run of a practice on the iPhone and iPad simulators plus the website at phone and 1280 wide, saved rows read back; `scripts/test_live_groups.sh` (new, 12 cases), `test_live_offline.sh`, `test_ios_logic.sh`, 250 vitest, lint. **Not checked:** moving players with no signal, an assistant's own view, dragging and the lock screen on a real phone.
 
 ### 2027-01-01 (second session) -- iOS: early arrivals, and a plan you can open and staff
 
