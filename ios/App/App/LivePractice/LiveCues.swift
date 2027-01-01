@@ -193,6 +193,18 @@ struct SpokenCue {
         }
     }
 
+    /// Speech comes out far quieter than the beep and whistle, too quiet for a
+    /// field. Brings it up to their level, rounding off the peaks.
+    private static func louder(_ words: [AVAudioPCMBuffer]) {
+        func each(_ change: (UnsafeMutablePointer<Float>) -> Void) {
+            for b in words { if let d = b.floatChannelData?[0] { for i in 0..<Int(b.frameLength) { change(d + i) } } }
+        }
+        var peak: Float = 0
+        each { peak = max(peak, abs($0.pointee)) }
+        guard peak > 0.01 else { return }
+        each { $0.pointee = tanh($0.pointee / peak * 3.5) * 0.95 }
+    }
+
     private static func write(sound: CueSound?, spoken: [AVAudioPCMBuffer], to file: URL) -> Bool {
         guard let rate = spoken.first?.format.sampleRate,
               let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: rate, channels: 1, interleaved: false) else { return false }
@@ -215,7 +227,10 @@ struct SpokenCue {
                   (try? source.read(into: whole)) != nil, let fitted = convert(whole) else { return false }
             parts.append(fitted)
         }
-        for b in spoken { guard let fitted = convert(b) else { return false }; parts.append(fitted) }
+        var words: [AVAudioPCMBuffer] = []
+        for b in spoken { guard let fitted = convert(b) else { return false }; words.append(fitted) }
+        louder(words)
+        parts += words
         // Written beside its place and moved in, so a half-made file is never used.
         let files = FileManager.default, draft = file.deletingPathExtension().appendingPathExtension("part.wav")
         do {
