@@ -1,6 +1,6 @@
 # Run of Practice — Build Status
 
-**Last updated:** 2027-01-01 (**on `main`; migration `20261230000000` on staging and production**; Release build installed on Jax's iPhone and Watch) -- Jax's 25-point feedback from building a practice on the phone. Before it: 2026-12-27 (second session; **on `main`; migration `20261229000000`, the softball drills and the website shipped to staging and production**; the app part waits for the App Store release) -- everything from the launch readiness review: the iPhone keeps running practice with no signal, ready-made and sample practices, paste-in rosters, 46 softball drills, link previews and search files, a support page, a shorter home page on phones, a reviewer sign-in, and two live bugs fixed in the app (finished practices shown as not run; checklists missing from the live screen). Next steps: "Launch: what's left" in Known gaps.
+**Last updated:** 2027-01-01 (second session; **on branch `setup-warmup-and-drills`, not yet on `main`**; no migration or website change; Release build installed on Jax's iPhone and Watch), iOS: the early-arrival warmup in the Builder, on the practice page and on Practice Setup, and a plan whose drills open and can be staffed before practice. Before it: 2027-01-01 (on `main`; migration `20261230000000` on staging and production), Jax's 25-point feedback from building a practice on the phone. Before it: 2026-12-27 (second session; **on `main`; migration `20261229000000`, the softball drills and the website shipped to staging and production**; the app part waits for the App Store release) -- everything from the launch readiness review: the iPhone keeps running practice with no signal, ready-made and sample practices, paste-in rosters, 46 softball drills, link previews and search files, a support page, a shorter home page on phones, a reviewer sign-in, and two live bugs fixed in the app (finished practices shown as not run; checklists missing from the live screen). Next steps: "Launch: what's left" in Known gaps.
 
 **Previous:** 2026-12-27 (**on `main`; migration `20261228000000` shipped to staging and production**; Release build installed on Jax's iPhone, the App Store release still to come) -- Jax's first round of feedback from the production build on a real iPhone: Watch connection, behind-schedule message, sign-in confirmation, Builder and library picker rework, past-practice wording, reminders and sounds in one place. See the 2026-12-27 Session Log entry.
 
@@ -417,6 +417,12 @@ A live-practice-orchestration app for youth sports coaches: build a practice pla
 - **Player focus:** saves when leaving the screen; history of changes needs `player_focus_history`.
 - **Spoken alerts on a locked phone:** `SpokenCue` in `LiveCues.swift` writes the sound plus the words into `Library/Sounds/beep.wav` and `whistle.wav`, the names every alert already uses. Siri's own voice is not open to other apps; downloaded Enhanced and Premium voices are.
 
+### iOS: warmup and assigning before practice (2027-01-01; on branch `setup-warmup-and-drills`, on Jax's devices)
+- **Pre-Practice Warmup** (what players do when they arrive early; `practices.pre_practice_notes`, same as the website): its own card in the Builder above Run of practice, shown above the plan on the practice page and under the countdown on Practice Setup. Copying a practice or template brings its warmup when the new one is blank.
+- **Drills open on Practice Setup:** instructions, coaching focus, steps, equipment and each station. Stations also open on the practice page. A block says how many stations have no one assigned.
+- **Assigning from either screen** (`RunOfPractice.swift`): a coach, a helper by name, or no one, for a drill or a station, without opening the Builder. Coaches not here are marked. Only people who can plan practices see the control, and only before practice starts.
+- **Limit:** a template's own warmup is edited on the website; the app's template screen does not show it.
+
 ### Public landing page, feedback, and legal
 - **2026-12-27:** `/support` page; `og.png`, page description, `robots.txt` and `sitemap.xml`; on phones the later feature sections sit behind "See Every Feature" (17,800 to about 10,000 pixels tall).
 - `/` is adaptive on session state: signed-out renders `LandingPage`, signed-in renders the app — deliberately not a hard route split, so an installed PWA icon (`start_url: '/'`) keeps launching straight into the app.
@@ -787,6 +793,12 @@ Every session's work gets one dated, numbered entry below, **newest first**. Whe
 4. If the session changed a known gap, a working convention, added a real gotcha, or changed the feature inventory, edit that section directly — don't rely on someone reading the whole log to find out the app now works differently.
 
 Sessions are grouped by theme rather than strictly re-sorted when a later session revisits an earlier decision — check the inline dates in each entry if exact ordering matters. Numbering is sequential per work session (a same-day follow-up is "Nth session continued," not a new number).
+
+### 2027-01-01 (second session) -- iOS: early arrivals, and a plan you can open and staff
+
+Jax: setup still had no guidance for players who arrive early (missing from the Builder too), and the drills in the run of practice should open so coaches can review the plan and assign coaches and helpers. The website already had all of this. The app had the warmup only as a "Notes before practice" line inside Practice details in the Builder, and showed it nowhere else. Now built as described in the feature inventory. No migration or website change.
+
+**Verified** on staging in the simulator: typed a warmup and saw it on the practice page and Setup; copied a practice and its warmup came too; opened a drill and a station on Setup; assigned a coach and a helper to stations, and a coach then no one to a drill, each checked in the database; the helper showed on the live screen; Setup on iPad in landscape. Both Swift scripts pass; the Release build is signed, points only at production, and is on the iPhone and Watch. **Not verified:** copying a template's warmup, an assistant's view of the control, and the new screens on the real iPhone beyond the app opening.
 
 ### 2027-01-01 -- iOS: feedback from building a practice on the phone
 
