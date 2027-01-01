@@ -140,6 +140,8 @@ struct TemplateDetailView: View {
     @State private var editing: BuilderActivity?
     @State private var reordering = false
     @State private var removing: PracticeTemplate.Activity?
+    @State private var warmup = ""
+    @FocusState private var warmupFocused: Bool
     @Environment(\.dismiss) private var dismiss
 
     private var minutes: Int { activities.reduce(0) { $0 + $1.minutes } }
@@ -158,6 +160,8 @@ struct TemplateDetailView: View {
                     .listRowBackground(Color.clear)
                 }
                 if let error { Text(error).foregroundStyle(ROP.danger) }
+                settings(t)
+                WarmupSection(text: $warmup, focused: $warmupFocused)
                 ROPSection {
                     if activities.isEmpty { Text("No activities yet.").foregroundStyle(ROP.textDim) }
                     ForEach(activities) { a in
@@ -197,6 +201,7 @@ struct TemplateDetailView: View {
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 if template != nil {
+                    if warmupChanged { Button("Save") { warmupFocused = false; saveWarmup() }.fontWeight(.bold) }
                     Menu {
                         Button { newName = template?.name ?? ""; renaming = true } label: { Label("Rename", systemImage: "pencil") }
                         Button(role: .destructive) { confirmArchive = true } label: { Label("Delete template", systemImage: "trash") }
@@ -208,6 +213,9 @@ struct TemplateDetailView: View {
             await load()
             await editor.loadForTemplate(store, templateId: templateId, sport: template?.sport)
         }
+        .scrollDismissesKeyboard(.interactively)
+        .onChange(of: warmupFocused) { _, on in if !on { saveWarmup() } }
+        .onDisappear { saveWarmup() }
         .alert("Rename template", isPresented: $renaming) {
             TextField("Template name", text: $newName)
             Button("Save") { rename() }
@@ -227,6 +235,51 @@ struct TemplateDetailView: View {
                            onRemove: activities.contains { $0.id == a.id } ? { remove(a.id) } : nil) { save($0) }
         }
     }
+
+    private var warmupChanged: Bool { template != nil && warmup.nilIfBlank != template?.prePracticeNotes?.nilIfBlank }
+
+    private func saveWarmup() {
+        guard warmupChanged else { return }
+        let text = warmup.nilIfBlank
+        run { try await store.updateTemplate(templateId, ["pre_practice_notes": orNull(text)]) }
+    }
+
+    /// The same settings as the website's template screen, saved as they change.
+    private func settings(_ t: PracticeTemplate) -> some View {
+        ROPSection("Settings") {
+            Button { newName = t.name; renaming = true } label: { ValueRow(title: "Name", value: t.name) }
+            picker("Sport", current: t.sport ?? "General", options: sports(keeping: t.sport).map { ($0, $0) }) { set(["sport": $0]) }
+            picker("Default team", current: t.defaultTeamId ?? "", options: [("", "None")] + store.data.teams.map { ($0.id, $0.name) }) { id in
+                var v: [String: Any] = ["default_team_id": orNull(id.nilIfBlank)]
+                if let sport = store.team(id)?.sport?.nilIfBlank { v["sport"] = sport }
+                set(v)
+            }
+            picker("Default location", current: t.locationId ?? "", options: [("", "None")] + places(t)) { id in
+                editor.locationId = id.nilIfBlank
+                set(["location_id": orNull(id.nilIfBlank)])
+            }
+        }
+    }
+
+    private func sports(keeping s: String?) -> [String] {
+        let all = TeamRules.sports
+        return s.map { all.contains($0) ? all : all + [$0] } ?? all
+    }
+
+    private func places(_ t: PracticeTemplate) -> [(String, String)] {
+        var all = editor.locations.map { ($0.id, $0.name) }
+        // One this coach can't see any more is still what's set.
+        if let id = t.locationId, !all.contains(where: { $0.0 == id }) { all.append((id, "Current location")) }
+        return all
+    }
+
+    private func picker(_ title: String, current: String, options: [(String, String)], _ set: @escaping (String) -> Void) -> some View {
+        Picker(title, selection: Binding(get: { current }, set: { if $0 != current { set($0) } })) {
+            ForEach(options, id: \.0) { Text($0.1).tag($0.0) }
+        }
+    }
+
+    private func set(_ values: [String: Any]) { run { try await store.updateTemplate(templateId, values) } }
 
     private func addSection(_ t: PracticeTemplate) -> some View {
         AddToPlanSection(
@@ -294,6 +347,7 @@ struct TemplateDetailView: View {
         do {
             template = try await store.loadTemplate(templateId)
             activities = template?.activities ?? []
+            if !warmupFocused { warmup = template?.prePracticeNotes ?? "" }
             error = nil
         } catch { self.error = libraryErrorMessage(error) }
     }
@@ -320,7 +374,7 @@ struct TemplateDetailView: View {
     private func rename() {
         let name = newName.trimmingCharacters(in: .whitespaces)
         guard !name.isEmpty else { return }
-        run { try await store.renameTemplate(templateId, name: name) }
+        run { try await store.updateTemplate(templateId, ["name": name]) }
     }
 
     private func archive() {

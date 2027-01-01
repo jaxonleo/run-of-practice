@@ -22,6 +22,32 @@ struct WarmupCard: View {
     }
 }
 
+/// Writing the warmup, in the Builder and on a template.
+struct WarmupSection: View {
+    @Binding var text: String
+    var focused: FocusState<Bool>.Binding?
+
+    var body: some View {
+        Section {
+            VStack(alignment: .leading, spacing: 5) {
+                Label("Pre-Practice Warmup", systemImage: "figure.walk.arrival").font(.condensed(17, .bold)).foregroundStyle(ROP.field)
+                Text("What should players do if they arrive early? Shown on Practice Setup.")
+                    .font(.barlow(14)).foregroundStyle(ROP.textMuted).fixedSize(horizontal: false, vertical: true)
+                TextField("e.g. Grab a ball and start dribbling", text: $text, axis: .vertical)
+                    .font(.barlow(16)).lineLimit(1...6).padding(.vertical, 6)
+                    .accessibilityLabel("Pre-Practice Warmup")
+                    .modifier(MaybeFocused(focused: focused))
+            }
+            .listRowSeparator(.hidden)
+            .listRowInsets(EdgeInsets(top: 14, leading: 26, bottom: 12, trailing: 26))
+            .listRowBackground(
+                RoundedRectangle(cornerRadius: ROP.radiusLarge).fill(ROP.fieldTint)
+                    .overlay(RoundedRectangle(cornerRadius: ROP.radiusLarge).strokeBorder(ROP.fieldAccent, style: StrokeStyle(lineWidth: 1.5, dash: [6, 4])))
+                    .padding(.horizontal, 10).padding(.vertical, 3))
+        }
+    }
+}
+
 /// Changing who leads a drill or a station. Like the website's, it says who
 /// is running it, not who may edit the plan.
 struct LeadChanger {
@@ -207,4 +233,9 @@ struct OpenChevron: View {
         Image(systemName: "chevron.down").font(.system(size: 12, weight: .bold)).foregroundStyle(ROP.field)
             .rotationEffect(.degrees(open ? 180 : 0)).accessibilityHidden(true)
     }
+}
+
+private struct MaybeFocused: ViewModifier {
+    let focused: FocusState<Bool>.Binding?
+    func body(content: Content) -> some View { if let focused { content.focused(focused) } else { content } }
 }

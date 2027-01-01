@@ -930,7 +930,7 @@ struct BuilderView: View {
             List {
                 detailsSection
                 attendanceSection
-                warmupSection
+                WarmupSection(text: $model.notes)
                 planSection
                 addSection
                 if !model.isNew {
@@ -1137,25 +1137,6 @@ struct BuilderView: View {
     /// What early players do, pinned above the plan. Not an activity, so it
     /// has no minutes and can't be moved. Always there, so nobody has to
     /// remember to add it.
-    private var warmupSection: some View {
-        Section {
-            VStack(alignment: .leading, spacing: 5) {
-                Label("Pre-Practice Warmup", systemImage: "figure.walk.arrival").font(.condensed(17, .bold)).foregroundStyle(ROP.field)
-                Text("What should players do if they arrive early? Shown on Practice Setup.")
-                    .font(.barlow(14)).foregroundStyle(ROP.textMuted).fixedSize(horizontal: false, vertical: true)
-                TextField("e.g. Grab a ball and start dribbling", text: $model.notes, axis: .vertical)
-                    .font(.barlow(16)).lineLimit(1...6).padding(.vertical, 6)
-                    .accessibilityLabel("Pre-Practice Warmup")
-            }
-            .listRowSeparator(.hidden)
-            .listRowInsets(EdgeInsets(top: 14, leading: 26, bottom: 12, trailing: 26))
-            .listRowBackground(
-                RoundedRectangle(cornerRadius: ROP.radiusLarge).fill(ROP.fieldTint)
-                    .overlay(RoundedRectangle(cornerRadius: ROP.radiusLarge).strokeBorder(ROP.fieldAccent, style: StrokeStyle(lineWidth: 1.5, dash: [6, 4])))
-                    .padding(.horizontal, 10).padding(.vertical, 3))
-        }
-    }
-
     private var planSection: some View {
         ROPSection {
             if model.activities.isEmpty && !model.loading {
@@ -1196,7 +1177,7 @@ struct BuilderView: View {
             }
         } header: {
             HStack {
-                SectionLabel("Run of practice")
+                SectionLabel("Run of Practice")
                 Spacer()
                 if model.durationMinutes > 0 {
                     Button { showLeft.toggle() } label: {

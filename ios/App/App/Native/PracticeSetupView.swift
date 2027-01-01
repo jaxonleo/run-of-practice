@@ -416,7 +416,7 @@ struct PracticeSetupView: View {
 
     private var planSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            SectionLabel("Run of practice")
+            SectionLabel("Run of Practice")
             if store.plan?.isEmpty == false {
                 Text(store.canPlan ? "Tap a drill to see it and choose who leads it." : "Tap a drill to see it.")
                     .font(.barlow(13)).foregroundStyle(ROP.textMuted)

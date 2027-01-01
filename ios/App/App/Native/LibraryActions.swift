@@ -300,6 +300,9 @@ struct PracticeTemplate: Decodable, Identifiable, Hashable {
     let id: String
     let name: String
     let sport: String?
+    let defaultTeamId: String?
+    let locationId: String?
+    let prePracticeNotes: String?
     let createdAt: String?
     let updatedAt: String?
     let templateActivities: [Activity]?
@@ -309,7 +312,7 @@ struct PracticeTemplate: Decodable, Identifiable, Hashable {
     }
     var minutes: Int { activities.reduce(0) { $0 + $1.minutes } }
 
-    static let select = "id,name,sport,created_at,updated_at,template_activities(id,position,type,name,duration_minutes,"
+    static let select = "id,name,sport,default_team_id,location_id,pre_practice_notes,created_at,updated_at,template_activities(id,position,type,name,duration_minutes,"
         + "library_activity_id,archived_at,description,coaching_points,"
         + "template_station_blocks(rotate,station_duration_seconds,transition_duration_seconds,template_stations(name,library_activity_id,archived_at,position)))"
 }
@@ -335,8 +338,8 @@ extension AppStore {
         return id
     }
 
-    func renameTemplate(_ id: String, name: String) async throws {
-        try await api().patch("templates", filter: ["id": "eq.\(id)"], values: ["name": name])
+    func updateTemplate(_ id: String, _ values: [String: Any]) async throws {
+        try await api().patch("templates", filter: ["id": "eq.\(id)"], values: values)
     }
 
     func archiveTemplate(_ id: String) async throws {
