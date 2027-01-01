@@ -140,10 +140,10 @@ struct DrillChooser: View {
             }
             .task(id: source) { if source != .mine { await explore.load(store) } }
             .onChange(of: source) { skill = nil }
-            .ropConfirm("This drill needs equipment you don\u{2019}t have", isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } })) {
-                Button("Add with equipment") { finish(asking, haveIt: true) }
-                Button("Add anyway") { finish(asking, haveIt: false) }
-            } message: {
+            .ropConfirm("This drill needs equipment you don\u{2019}t have", isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }), presenting: asking) { drill in
+                Button("Add with equipment") { finish(drill, haveIt: true) }
+                Button("Add anyway") { finish(drill, haveIt: false) }
+            } message: { _ in
                 Text("Missing: \(missing.map(\.name).joined(separator: ", ")). Add \(missing.count == 1 ? "it" : "them") to your equipment, or add the drill and sort out equipment later.")
             }
             .alert("Couldn\u{2019}t add the drill", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {

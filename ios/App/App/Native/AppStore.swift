@@ -175,6 +175,11 @@ final class AppStore: ObservableObject {
         Self.writeCache(data, userId: userId)
     }
 
+    /// A tag just made, on screen before the library reloads.
+    func show(_ tag: SkillTag) {
+        if !data.library.tags.contains(where: { $0.id == tag.id }) { data.library.tags.append(tag) }
+    }
+
     /// The library's Suggested sort ranks against one team's goals.
     func goalReport(teamId: String) async -> GoalReport? {
         guard let api = try? await api() else { return nil }

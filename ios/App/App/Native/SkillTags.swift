@@ -105,9 +105,9 @@ struct SkillTagPicker: View {
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search skill tags")
         .ropInlineTitle(selected == nil ? (category == nil ? "Skill tags" : categories.first?.name ?? "Skill tags") : "Skill tags (\(chosen.count))")
         .navigationDestination(item: $viewing) { SkillTagDetail(store: store, tag: $0, sport: sport) }
-        .alert("New tag in \(addingTo?.name ?? "")", isPresented: Binding(get: { addingTo != nil }, set: { if !$0 { addingTo = nil } })) {
+        .alert("New tag in \(addingTo?.name ?? "")", isPresented: Binding(get: { addingTo != nil }, set: { if !$0 { addingTo = nil } }), presenting: addingTo) { c in
             TextField("Tag name", text: $newTag)
-            Button("Add") { if let c = addingTo { add(c) } }
+            Button("Add") { add(c) }
             Button("Cancel", role: .cancel) {}
         }
     }
@@ -204,8 +204,10 @@ struct SkillTagPicker: View {
         Task {
             do {
                 let t = try await store.createSkillTag(categoryId: cat.id, name: name)
-                await store.refreshLibrary()
+                // Shown at once; the full reload catches up behind it.
+                withAnimation(.snappy) { store.show(t) }
                 tick(t.id)
+                await store.refreshLibrary()
             } catch { self.error = libraryErrorMessage(error) }
         }
     }
