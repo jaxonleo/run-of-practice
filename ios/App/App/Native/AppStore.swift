@@ -201,7 +201,7 @@ final class AppStore: ObservableObject {
     func stopSync() { sync?.stop() }
 
     private var retries = 0
-    private static let practiceColumns = "id,team_id,name,status,scheduled_at,scheduled_duration_minutes,location_name_snapshot,series_id,practice_activities(count),practice_live_sessions(status)"
+    private static let practiceColumns = "id,team_id,name,status,scheduled_at,scheduled_duration_minutes,location_name_snapshot,series_id,pre_practice_notes,practice_activities(count),practice_live_sessions(status)"
 
     /// One practice, right after it's saved, without waiting for the rest.
     func reloadPractice(_ id: String) async {

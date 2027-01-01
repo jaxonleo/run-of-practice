@@ -97,6 +97,8 @@ struct Practice: Codable, Identifiable, Hashable {
     /// row, so this is how a finished one is known (as on the website).
     var practiceLiveSessions: [Run]? = nil
     struct Run: Codable, Hashable { let status: String }
+    /// What players do when they arrive early.
+    var prePracticeNotes: String? = nil
 
     var date: Date? { Timestamp.parse(scheduledAt) }
     var isCancelled: Bool { status == "cancelled" }

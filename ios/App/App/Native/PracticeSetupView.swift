@@ -28,7 +28,10 @@ final class SetupStore: ObservableObject {
     let players: [Player]
     let staff: [StaffMember]
     let userId: String
+    /// May change the plan, so may also change who leads what.
+    let canPlan: Bool
 
+    @Published private(set) var warmup: String?
     @Published private(set) var row: SetupSessionRow?
     @Published private(set) var plan: [PlanActivity]?
     @Published private(set) var now = Date()
@@ -44,13 +47,15 @@ final class SetupStore: ObservableObject {
     private var ticker: Timer?
     private var handedOff = false
 
-    init(sessionId: String, practice: Practice, team: Team?, players: [Player], staff: [StaffMember], userId: String) {
+    init(sessionId: String, practice: Practice, team: Team?, players: [Player], staff: [StaffMember], userId: String, canPlan: Bool) {
         self.sessionId = sessionId
         self.practice = practice
         self.team = team
         self.players = players
         self.staff = staff
         self.userId = userId
+        self.canPlan = canPlan
+        warmup = practice.prePracticeNotes
     }
 
     func start() {
@@ -92,6 +97,21 @@ final class SetupStore: ObservableObject {
         if let acts: [PlanActivity] = try? await api().select("practice_activities", [
             "select": PlanActivity.selectColumns, "practice_id": "eq.\(practice.id)", "archived_at": "is.null", "order": "position",
         ]) { plan = acts }
+        struct Notes: Decodable { let prePracticeNotes: String? }
+        if let rows: [Notes] = try? await api().select("practices", ["select": "pre_practice_notes", "id": "eq.\(practice.id)"]),
+           let r = rows.first { warmup = r.prePracticeNotes }
+    }
+
+    /// Who's leading what, picked from the coaches marked here.
+    var changer: LeadChanger? {
+        guard canPlan, row != nil else { return nil }
+        let coaches = staff.filter { ["head_coach", "assistant_coach"].contains($0.role ?? "") }
+        return LeadChanger(coaches: coaches, away: Set(coaches.map(\.id).filter { !isPresent(coach: $0) })) { [weak self] target, staffId, helper in
+            guard let self, let api = try? await self.api() else { return "You're offline. Connect to change this." }
+            let problem = await LeadChanger.write(api, target, staffId: staffId, helper: helper)
+            await self.loadPlan()
+            return problem
+        }
     }
 
     private func apply(_ r: SetupSessionRow) {
@@ -232,7 +252,7 @@ struct PracticeSetupView: View {
                     header
                     if store.row != nil, !store.isController { controlBanner }
                     HStack(alignment: .top, spacing: 28) {
-                        VStack(alignment: .leading, spacing: 18) { countdown; planSection }
+                        VStack(alignment: .leading, spacing: 18) { countdown; warmup; planSection }
                             .frame(width: width * 0.36)
                         VStack(alignment: .leading, spacing: 18) {
                             attendance
@@ -242,6 +262,7 @@ struct PracticeSetupView: View {
                 } else {
                     header
                     countdown
+                    warmup
                     if store.row != nil, !store.isController { controlBanner }
                     attendance
                     if !store.staff.isEmpty { coaches }
@@ -327,6 +348,11 @@ struct PracticeSetupView: View {
         }
     }
 
+    /// Before attendance: it's for whoever is already there.
+    @ViewBuilder private var warmup: some View {
+        if let text = store.warmup?.nilIfBlank { WarmupCard(text: text) }
+    }
+
     private var controlBanner: some View {
         HStack(spacing: 10) {
             Image(systemName: "person.crop.circle.badge.checkmark").foregroundStyle(ROP.caution)
@@ -391,12 +417,16 @@ struct PracticeSetupView: View {
     private var planSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             SectionLabel("Run of practice")
+            if store.plan?.isEmpty == false {
+                Text(store.canPlan ? "Tap a drill to see it and choose who leads it." : "Tap a drill to see it.")
+                    .font(.barlow(13)).foregroundStyle(ROP.textMuted)
+            }
             if let plan = store.plan {
                 if plan.isEmpty {
                     Text("Nothing planned yet.").font(.barlow(14)).foregroundStyle(ROP.textMuted)
                 }
                 ForEach(Array(Self.timeline(plan, start: store.practice.date).enumerated()), id: \.element.activity.id) { i, item in
-                    PlanRow(number: i + 1, activity: item.activity, start: item.start, timeZone: tz)
+                    PlanRow(number: i + 1, activity: item.activity, start: item.start, timeZone: tz, changer: store.changer)
                 }
             } else {
                 ProgressView().frame(maxWidth: .infinity)
@@ -468,28 +498,68 @@ private struct PresenceChip: View {
     }
 }
 
+/// A line of the plan that opens to what the drill is and who leads it.
 private struct PlanRow: View {
     let number: Int
     let activity: PlanActivity
     let start: Date?
     let timeZone: TimeZone
+    let changer: LeadChanger?
+    @State private var open = false
+
+    private var unled: Int { activity.liveStations.filter { $0.leader?.nilIfBlank == nil }.count }
+    private var hasMore: Bool {
+        activity.isBlock || changer != nil || activity.description?.nilIfBlank != nil || activity.coachingPoints?.nilIfBlank != nil
+            || !activity.checklistItems.isEmpty || !activity.equipmentNames.isEmpty
+    }
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Text("\(number)").font(.mono(13, .medium)).foregroundStyle(ROP.textDim).frame(width: 18, alignment: .trailing)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(activity.name ?? (activity.isBlock ? "Stations" : "Activity")).font(.condensed(19, .bold)).foregroundStyle(ROP.ink)
-                HStack(spacing: 6) {
-                    if let start { Text(PracticeFormat.time(start, in: timeZone)).monospacedDigit() }
-                    if activity.isBlock { Text("· \(activity.liveStations.count) stations") }
-                    if let leader = activity.leader, !leader.isEmpty { Text("· \(leader)").lineLimit(1) }
+        VStack(alignment: .leading, spacing: 10) {
+            Button { withAnimation(.snappy) { open.toggle() } } label: {
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Text("\(number)").font(.mono(13, .medium)).foregroundStyle(ROP.textDim).frame(width: 18, alignment: .trailing)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(activity.name?.nilIfBlank ?? (activity.isBlock ? "Stations" : "Activity"))
+                            .font(.condensed(19, .bold)).foregroundStyle(ROP.ink).multilineTextAlignment(.leading)
+                        HStack(spacing: 6) {
+                            if let start { Text(PracticeFormat.time(start, in: timeZone)).monospacedDigit() }
+                            if activity.isBlock { Text("· \(activity.liveStations.count) stations") }
+                            if let leader = activity.leader, !leader.isEmpty { Text("· \(leader)").lineLimit(1) }
+                            if let area = activity.sublocations?.name?.nilIfBlank { Text("· \(area)").lineLimit(1) }
+                        }
+                        .font(.barlow(13)).foregroundStyle(ROP.textMuted)
+                        if unled > 0 {
+                            Text("\(unled) station\(unled == 1 ? " has" : "s have") no one assigned")
+                                .font(.barlow(13, .semibold)).foregroundStyle(ROP.caution)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                    Text(PracticeFormat.minutes(PracticeDetailView.seconds(activity) / 60)).font(.mono(13, .medium)).foregroundStyle(ROP.field)
+                    if hasMore { OpenChevron(open: open) }
                 }
-                .font(.barlow(13)).foregroundStyle(ROP.textMuted)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
             }
-            Spacer()
-            Text(PracticeFormat.minutes(PracticeDetailView.seconds(activity) / 60)).font(.mono(13, .medium)).foregroundStyle(ROP.field)
+            .buttonStyle(.plain)
+            .allowsHitTesting(hasMore)
+            .accessibilityValue(hasMore ? (open ? "Open" : "Closed") : "")
+            if open {
+                VStack(alignment: .leading, spacing: 10) {
+                    PlanWords(description: activity.description, focus: activity.coachingPoints)
+                    PlanSteps(items: activity.checklistItems)
+                    if !activity.equipmentNames.isEmpty { TagChips(names: activity.equipmentNames) }
+                    if activity.isBlock {
+                        ForEach(Array(activity.liveStations.enumerated()), id: \.element.id) { i, st in
+                            PlanStationRow(station: st, number: i + 1, changer: changer)
+                        }
+                    } else {
+                        LeadControl(name: activity.leader?.nilIfBlank, target: .activity(activity.id), changer: changer, needed: false)
+                    }
+                }
+                .padding(.leading, 28)
+            }
         }
-        .padding(.vertical, 8)
+        .padding(.vertical, 6)
         .overlay(alignment: .bottom) { Rectangle().fill(ROP.border).frame(height: 0.5) }
     }
 }

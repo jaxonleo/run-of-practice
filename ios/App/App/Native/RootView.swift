@@ -221,7 +221,7 @@ final class LivePresenter: ObservableObject {
     private func openSetup(sessionId: String, practice: Practice, store: AppStore) {
         guard flow == nil else { return }
         let setup = SetupStore(sessionId: sessionId, practice: practice, team: store.team(practice.teamId),
-                               players: store.players(of: practice.teamId), staff: store.staff(of: practice.teamId), userId: store.userId)
+                               players: store.players(of: practice.teamId), staff: store.staff(of: practice.teamId), userId: store.userId, canPlan: store.canPlan(teamId: practice.teamId))
         setup.onStarted = { [weak self, weak store] in
             guard let self, let store else { return }
             Task { await self.openLive(sessionId: sessionId, practice: practice, teamName: store.team(practice.teamId)?.name ?? "", userId: store.userId, replacing: true) }

@@ -397,6 +397,7 @@ final class BuilderModel: ObservableObject {
 
     func addTemplate(_ t: PracticeTemplate, store: AppStore) async {
         guard let rows = try? await store.templateActivities(t.id) else { error = "Couldn't load that template. Check your connection."; return }
+        if notes.nilIfBlank == nil, let warmup = await store.templateWarmup(t.id) { notes = warmup }
         // Its areas belong to the template's own location, so they come along
         // only when this practice is there too.
         let home = try? await store.templateLocation(t.id)
@@ -442,12 +443,13 @@ final class BuilderModel: ObservableObject {
     /// comes along on the same team, and areas at the same location; player
     /// groups and the scrimmage lineup don't.
     func addPractice(_ p: Practice, store: AppStore) async {
-        struct Place: Decodable { let locationId: String? }
+        struct Place: Decodable { let locationId: String?; let prePracticeNotes: String? }
         do {
             let api = try await store.api()
             async let rows = loadPlan(api, p.id)
-            async let places: [Place] = api.select("practices", ["select": "location_id", "id": "eq.\(p.id)"])
-            let place = try await places.first?.locationId
+            async let places: [Place] = api.select("practices", ["select": "location_id,pre_practice_notes", "id": "eq.\(p.id)"])
+            let from = try await places.first
+            let place = from?.locationId
             let sameTeam = p.teamId == teamId, sameplace = locationId != nil && place == locationId
             let staff = store.staff(of: teamId)
             let head = staff.first { $0.role == "head_coach" }?.id
@@ -477,6 +479,7 @@ final class BuilderModel: ObservableObject {
                 copies.append(a)
             }
             activities += copies
+            if notes.nilIfBlank == nil, let warmup = from?.prePracticeNotes?.nilIfBlank { notes = warmup }
             await loadAssets(api)   // what these drills need, if it isn't listed yet
         } catch { self.error = "Couldn't copy that practice. Check your connection." }
     }
@@ -927,6 +930,7 @@ struct BuilderView: View {
             List {
                 detailsSection
                 attendanceSection
+                warmupSection
                 planSection
                 addSection
                 if !model.isNew {
@@ -1094,8 +1098,6 @@ struct BuilderView: View {
                 }
                 .labelsHidden()
             }
-            Divider()
-            TextField("Notes before practice", text: $model.notes, axis: .vertical).lineLimit(1...4)
         }
         .padding(.bottom, 4)
     }
@@ -1129,6 +1131,28 @@ struct BuilderView: View {
                                   onEdit: practice.map { p in { markingOut = .forPractice(p) } })
                 .buttonStyle(.borderless)
             }
+        }
+    }
+
+    /// What early players do, pinned above the plan. Not an activity, so it
+    /// has no minutes and can't be moved. Always there, so nobody has to
+    /// remember to add it.
+    private var warmupSection: some View {
+        Section {
+            VStack(alignment: .leading, spacing: 5) {
+                Label("Pre-Practice Warmup", systemImage: "figure.walk.arrival").font(.condensed(17, .bold)).foregroundStyle(ROP.field)
+                Text("What should players do if they arrive early? Shown on Practice Setup.")
+                    .font(.barlow(14)).foregroundStyle(ROP.textMuted).fixedSize(horizontal: false, vertical: true)
+                TextField("e.g. Grab a ball and start dribbling", text: $model.notes, axis: .vertical)
+                    .font(.barlow(16)).lineLimit(1...6).padding(.vertical, 6)
+                    .accessibilityLabel("Pre-Practice Warmup")
+            }
+            .listRowSeparator(.hidden)
+            .listRowInsets(EdgeInsets(top: 14, leading: 26, bottom: 12, trailing: 26))
+            .listRowBackground(
+                RoundedRectangle(cornerRadius: ROP.radiusLarge).fill(ROP.fieldTint)
+                    .overlay(RoundedRectangle(cornerRadius: ROP.radiusLarge).strokeBorder(ROP.fieldAccent, style: StrokeStyle(lineWidth: 1.5, dash: [6, 4])))
+                    .padding(.horizontal, 10).padding(.vertical, 3))
         }
     }
 

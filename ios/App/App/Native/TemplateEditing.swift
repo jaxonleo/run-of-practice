@@ -101,6 +101,12 @@ extension AppStore {
         let rows: [Row] = try await api().select("templates", ["select": "location_id", "id": "eq.\(templateId)"])
         return rows.first?.locationId
     }
+
+    func templateWarmup(_ templateId: String) async -> String? {
+        struct Row: Decodable { let prePracticeNotes: String? }
+        let rows: [Row]? = try? await api().select("templates", ["select": "pre_practice_notes", "id": "eq.\(templateId)"])
+        return rows?.first?.prePracticeNotes?.nilIfBlank
+    }
 }
 
 extension BuilderModel {

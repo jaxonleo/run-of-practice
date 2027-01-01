@@ -233,6 +233,7 @@ struct PracticeDetailView: View {
                         }
                     }
                 }
+                if let warmup = warmup?.nilIfBlank { WarmupCard(text: warmup) }
                 SectionLabel("Plan").padding(.top, 4)
                 if let plan {
                     if plan.isEmpty {
@@ -253,7 +254,7 @@ struct PracticeDetailView: View {
                         }
                     }
                     ForEach(Array(timeline(plan, start: practice.date).enumerated()), id: \.element.activity.id) { i, item in
-                        ActivityCard(number: i + 1, activity: item.activity, startsAt: item.start, timeZone: tz, ahead: ahead, away: awayNames)
+                        ActivityCard(number: i + 1, activity: item.activity, startsAt: item.start, timeZone: tz, ahead: ahead, away: awayNames, changer: changer)
                     }
                 } else if loadFailed {
                     Card { EmptyState(icon: "wifi.exclamationmark", title: "Couldn't load the plan", message: "Pull to try again.") }
@@ -297,6 +298,19 @@ struct PracticeDetailView: View {
         Task {
             do { try await store.cancelPractice(practice, future: future); dismiss() }
             catch { actionError = error.localizedDescription }
+        }
+    }
+
+    /// As last loaded, so a change shows without reopening this page.
+    private var warmup: String? { (store.data.practices.first { $0.id == practice.id } ?? practice).prePracticeNotes }
+
+    private var changer: LeadChanger? {
+        guard ahead, store.canPlan(teamId: practice.teamId) else { return nil }
+        return LeadChanger(coaches: store.coaches(of: practice.teamId), away: out.coaches ?? []) { target, staffId, helper in
+            guard let api = try? await store.api() else { return "You're offline. Connect to change this." }
+            let problem = await LeadChanger.write(api, target, staffId: staffId, helper: helper)
+            await loadPlan()
+            return problem
         }
     }
 
@@ -355,6 +369,8 @@ private struct ActivityCard: View {
     let ahead: Bool
     /// Coaches who have said they can't make it.
     let away: Set<String>
+    /// Nil when this coach can't change who leads what.
+    let changer: LeadChanger?
 
     private var kind: String {
         switch activity.type {
@@ -386,7 +402,8 @@ private struct ActivityCard: View {
                     Text("·").foregroundStyle(ROP.textDim)
                     Text(PracticeFormat.time(startsAt, in: timeZone)).font(.barlow(13, .medium)).monospacedDigit().foregroundStyle(ROP.textDim)
                 }
-                if let leader = activity.leader, !leader.isEmpty {
+                // Shown below instead when it can be changed there.
+                if changer == nil || activity.isBlock, let leader = activity.leader, !leader.isEmpty {
                     Text("·").foregroundStyle(ROP.textDim)
                     Text(away.contains(leader) ? "\(leader) is out" : leader)
                         .font(.barlow(13, away.contains(leader) ? .semibold : .regular)).foregroundStyle(away.contains(leader) ? ROP.caution : ROP.textMuted).lineLimit(1)
@@ -396,46 +413,17 @@ private struct ActivityCard: View {
                     Text(area).font(.barlow(13, .semibold)).foregroundStyle(ROP.fieldAccent).lineLimit(1)
                 }
             }
-            if let d = activity.description, !d.isEmpty {
-                Text(d).font(.barlow(15)).foregroundStyle(ROP.inkSoft)
-            }
-            if let cp = activity.coachingPoints, !cp.isEmpty {
-                VStack(alignment: .leading, spacing: 3) {
-                    SectionLabel("Coaching focus")
-                    Text(cp).font(.barlow(15)).foregroundStyle(ROP.inkSoft)
-                }
-                .padding(10)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(ROP.fieldTint, in: RoundedRectangle(cornerRadius: ROP.radiusMedium))
-            }
-            if !activity.checklistItems.isEmpty {
-                VStack(alignment: .leading, spacing: 4) {
-                    ForEach(Array(activity.checklistItems.enumerated()), id: \.offset) { _, item in
-                        Label(item, systemImage: "circle").font(.barlow(15)).foregroundStyle(ROP.inkSoft)
-                            .labelStyle(ChecklistLabelStyle())
-                    }
-                }
-            }
+            PlanWords(description: activity.description, focus: activity.coachingPoints)
+            PlanSteps(items: activity.checklistItems)
             if !activity.equipmentNames.isEmpty {
                 equipmentLine(activity.equipmentNames)
             }
             if activity.isBlock {
-                VStack(alignment: .leading, spacing: 6) {
-                    ForEach(activity.liveStations) { st in
-                        HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            Image(systemName: "circle.grid.2x2").font(.caption).foregroundStyle(ROP.fieldAccent)
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(st.name ?? "Station").font(.barlow(15, .semibold)).foregroundStyle(ROP.ink)
-                                let who = st.coach?.full.isEmpty == false ? st.coach!.full : st.helperName
-                                let area = st.sublocations?.name ?? ""
-                                if !area.isEmpty { Text(area).font(.barlow(13, .semibold)).foregroundStyle(ROP.fieldAccent) }
-                                if ahead || who?.isEmpty == false { LeadLine(name: who?.nilIfBlank, size: 13, out: who.map(away.contains) ?? false) }
-                                if !st.equipmentNames.isEmpty { equipmentLine(st.equipmentNames, size: 13) }
-                            }
-                        }
-                    }
+                ForEach(Array(activity.liveStations.enumerated()), id: \.element.id) { i, st in
+                    PlanStationRow(station: st, number: i + 1, changer: changer, ahead: ahead, out: st.leader.map(away.contains) ?? false)
                 }
-                .padding(.top, 2)
+            } else if let changer {
+                LeadControl(name: activity.leader?.nilIfBlank, target: .activity(activity.id), changer: changer, needed: false)
             }
         }
     }
