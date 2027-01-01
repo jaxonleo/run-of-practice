@@ -210,19 +210,18 @@ struct MoreOptions<Content: View>: View {
 /// an empty line finishes.
 struct ChecklistSteps: View {
     @Binding var items: [String]
-    @FocusState private var step: Int?
+    @State private var step: Int?
+    @State private var carry = StepField.Carry()
 
     var body: some View {
         ROPSection {
             ForEach(items.indices, id: \.self) { i in
                 HStack {
-                    TextField("Step \(i + 1)", text: Binding(get: { items.indices.contains(i) ? items[i] : "" },
-                                                            set: { if items.indices.contains(i) { items[i] = $0 } }))
-                        .focused($step, equals: i)
-                        // Always "next": changing it while someone types restarts
-                        // the keyboard, which drops letters.
-                        .submitLabel(.next)
-                        .onSubmit { next(after: i) }
+                    StepField(prompt: "Step \(i + 1)",
+                              text: Binding(get: { items.indices.contains(i) ? items[i] : "" },
+                                            set: { if items.indices.contains(i) { items[i] = $0 } }),
+                              index: i, cursor: $step, carry: carry) { next(after: i) }
+                        .frame(minHeight: 44)
                     Button { remove(i) } label: {
                         Image(systemName: "xmark").font(.system(size: 12, weight: .semibold)).foregroundStyle(ROP.textDim)
                             .frame(width: 36, height: 44).contentShape(Rectangle())
@@ -240,23 +239,110 @@ struct ChecklistSteps: View {
     }
 
     private func next(after i: Int) {
-        guard items.indices.contains(i), items[i].nilIfBlank != nil else { step = nil; return }
+        guard items.indices.contains(i), items[i].nilIfBlank != nil else { Keyboard.dismiss(); return }
         // An empty line already waiting below is used first.
-        if items.indices.contains(i + 1), items[i + 1].nilIfBlank == nil { focus(i + 1) } else { add(at: i + 1) }
+        if items.indices.contains(i + 1), items[i + 1].nilIfBlank == nil { step = i + 1 } else { add(at: i + 1) }
     }
 
     private func add(at i: Int) {
         items.insert("", at: i)
-        focus(i)
+        step = i
     }
-
-    /// The new row has to exist before it can take the cursor.
-    private func focus(_ i: Int) { DispatchQueue.main.async { step = i } }
 
     private func remove(_ i: Int) {
         guard items.indices.contains(i) else { return }
+        Keyboard.dismiss()
         step = nil
         items.remove(at: i)
+    }
+}
+
+/// One line of a checklist. SwiftUI's own field closes the keyboard on Return
+/// and opens it again for the next line, and loses what's typed in between.
+/// This one keeps the cursor until the next line takes it.
+private struct StepField: UIViewRepresentable {
+    /// Letters typed after Return, before the next line has the cursor.
+    final class Carry { var waiting = false; var text = "" }
+
+    let prompt: String
+    @Binding var text: String
+    let index: Int
+    @Binding var cursor: Int?
+    let carry: Carry
+    let onReturn: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeUIView(context: Context) -> UITextField {
+        let f = UITextField()
+        f.font = UIFontMetrics(forTextStyle: .body).scaledFont(for: UIFont(name: "Barlow-Medium", size: 16) ?? .systemFont(ofSize: 16))
+        f.adjustsFontForContentSizeCategory = true
+        f.textColor = UIColor.label
+        f.tintColor = UIColor.tintColor
+        f.returnKeyType = .next
+        f.delegate = context.coordinator
+        f.addTarget(context.coordinator, action: #selector(Coordinator.edited), for: .editingChanged)
+        f.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        f.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        return f
+    }
+
+    func updateUIView(_ f: UITextField, context: Context) {
+        context.coordinator.parent = self
+        f.placeholder = prompt
+        if f.text != text { f.text = text }
+        guard cursor == index, !f.isFirstResponder else { return }
+        DispatchQueue.main.async { // once the row is on screen
+            guard context.coordinator.parent.cursor == context.coordinator.parent.index, !f.isFirstResponder else { return }
+            f.becomeFirstResponder()
+        }
+    }
+
+    final class Coordinator: NSObject, UITextFieldDelegate {
+        var parent: StepField
+        init(_ parent: StepField) { self.parent = parent }
+
+        @objc func edited(_ f: UITextField) { parent.text = f.text ?? "" }
+
+        func textFieldDidBeginEditing(_ f: UITextField) {
+            if parent.cursor != parent.index { parent.cursor = parent.index }
+            let typed = parent.carry.text
+            parent.carry.waiting = false
+            parent.carry.text = ""
+            guard let end = typed.firstIndex(of: "\n") else {
+                if !typed.isEmpty { f.insertText(typed) }
+                return
+            }
+            // Return was pressed again already: finish this line, pass on the rest.
+            f.insertText(String(typed[..<end]))
+            parent.carry.text = String(typed[typed.index(after: end)...])
+            DispatchQueue.main.async { _ = self.goOn(f) }
+        }
+
+        func textFieldDidEndEditing(_ f: UITextField) {
+            if parent.cursor == parent.index { parent.cursor = nil }
+        }
+
+        func textField(_ f: UITextField, shouldChangeCharactersIn range: NSRange, replacementString typed: String) -> Bool {
+            guard parent.carry.waiting else { return true }
+            parent.carry.text += typed
+            return false
+        }
+
+        func textFieldShouldReturn(_ f: UITextField) -> Bool {
+            if parent.carry.waiting { parent.carry.text += "\n"; return false }
+            return goOn(f)
+        }
+
+        private func goOn(_ f: UITextField) -> Bool {
+            parent.text = f.text ?? ""
+            if parent.text.nilIfBlank != nil { parent.carry.waiting = true }
+            parent.onReturn()
+            // Never leave typing stuck if the next line can't take the cursor.
+            let carry = parent.carry
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { carry.waiting = false; carry.text = "" }
+            return false
+        }
     }
 }
 
