@@ -836,6 +836,8 @@ struct BuilderView: View {
     @State private var templateName = ""
     @State private var templateSaved: String?
     @State private var markingOut: AbsenceMode?
+    /// A delete dialog is open, or has closed and its answer hasn't run yet.
+    @State private var awaitingAnswer = false
 
     /// An activity, or one station of a block, waiting for a yes.
     fileprivate struct Removal {
@@ -874,6 +876,13 @@ struct BuilderView: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .interactiveDismissDisabled(model.hasChanges)
         .task { await model.load(store) }
+        .onChange(of: removing == nil) { _, closed in
+            guard closed else { awaitingAnswer = true; return }
+            Task { // dismissed without deleting
+                try? await Task.sleep(for: .seconds(1.2))
+                if removing == nil { awaitingAnswer = false }
+            }
+        }
         .onChange(of: model.teamId) { old, _ in if model.isNew { model.teamChanged(from: old, store: store) } }
         // Swiped out of the plan: nothing left to edit.
         .onChange(of: model.activities.map(\.id)) { _, ids in
@@ -905,7 +914,12 @@ struct BuilderView: View {
 
     private func save() {
         Keyboard.dismiss()
-        Task { if await model.save(store) != nil { dismiss() } }
+        Task {
+            // iOS runs a dialog's button only once the dialog has closed, so a
+            // quick Save could otherwise leave out the delete just confirmed.
+            for _ in 0..<20 where awaitingAnswer { try? await Task.sleep(for: .seconds(0.1)) }
+            if await model.save(store) != nil { dismiss() }
+        }
     }
 
     private var planColumn: some View {
@@ -1179,6 +1193,7 @@ struct BuilderView: View {
     }
 
     private func remove(_ r: Removal) {
+        awaitingAnswer = false
         let id = r.activity.id
         if editing?.id == id { editing = nil }
         withAnimation {
