@@ -623,7 +623,9 @@ export function TemplateWorkspace({data,template,onBack,openModal,coachId,refres
   const [name,setName]=useState(template.name);
   const [sport,setSport]=useState(template.sport||"General");
   const [teamId,setTeamId]=useState(template.defaultTeamId||"");
-  const [locId,setLocId]=useState(()=>template.locationId||(data.locations[0]?data.locations[0].id:""));
+  // A new template starts at the first location; a saved one with none stays "None".
+  const [locId,setLocId]=useState(()=>template.locationId||(!/^[0-9a-f]{8}-/i.test(template.id||"")&&data.locations[0]?data.locations[0].id:""));
+  const [prePracticeNotes,setPrePracticeNotes]=useState(template.prePracticeNotes||"");
   const [acts,setActs]=useState(()=>JSON.parse(JSON.stringify(template.activities||[])));
   const [existingId,setExistingId]=useState(template.id);
   const [expandedId,setExpandedId]=useState(null);
@@ -695,11 +697,11 @@ export function TemplateWorkspace({data,template,onBack,openModal,coachId,refres
   // Save Template gray out when there's nothing to save, and lets Back/
   // Build Practice from Template warn before silently discarding edits
   // (previously this screen had no such guard at all).
-  const snapshot=()=>JSON.stringify({name,sport,teamId,locId,acts});
+  const snapshot=()=>JSON.stringify({name,sport,teamId,locId,prePracticeNotes,acts});
   const savedSnapshotRef=useRef();
   if(savedSnapshotRef.current===undefined)savedSnapshotRef.current=snapshot();
   const [dirty,setDirty]=useState(false);
-  useEffect(()=>{setDirty(snapshot()!==savedSnapshotRef.current);},[name,sport,teamId,locId,acts]);
+  useEffect(()=>{setDirty(snapshot()!==savedSnapshotRef.current);},[name,sport,teamId,locId,prePracticeNotes,acts]);
   useEffect(()=>{
     if(!dirty)return;
     const onBeforeUnload=e=>{e.preventDefault();e.returnValue="";};
@@ -717,7 +719,7 @@ export function TemplateWorkspace({data,template,onBack,openModal,coachId,refres
     :"Couldn't save the template. Try again.";
   const handleSave=async()=>{
     setTplError(null);
-    const {data:saved,error}=await saveTemplateTree(coachId,existingId,{name,sport,locationId:locId,teamId,activities:acts});
+    const {data:saved,error}=await saveTemplateTree(coachId,existingId,{name,sport,locationId:locId,teamId,prePracticeNotes:prePracticeNotes.trim()||null,activities:acts});
     if(error&&!saved){setTplError(templateSaveError(error));return;}
     if(saved)setExistingId(saved.id);
     savedSnapshotRef.current=snapshot();
@@ -730,7 +732,7 @@ export function TemplateWorkspace({data,template,onBack,openModal,coachId,refres
   const handleSaveAsNew=async()=>{
     if(!newTplName.trim())return;
     setTplError(null);
-    const {data:created,error}=await saveTemplateTree(coachId,null,{name:newTplName.trim(),sport,locationId:locId,teamId,activities:acts});
+    const {data:created,error}=await saveTemplateTree(coachId,null,{name:newTplName.trim(),sport,locationId:locId,teamId,prePracticeNotes:prePracticeNotes.trim()||null,activities:acts});
     if(error&&!created){setTplError(templateSaveError(error));return;}
     await refreshPlanning();
     setSavedMsg("Saved as \""+newTplName.trim()+"\"!");
@@ -770,7 +772,7 @@ export function TemplateWorkspace({data,template,onBack,openModal,coachId,refres
     if(!teamId||runBusy)return;
     setRunBusy(true);
     const team=data.teams.find(t=>t.id===teamId);
-    const {data:saved}=await savePracticeTree(null,{teamId,locationId:locId,date:localDateStr(),startTime:new Date().toTimeString().slice(0,5),timezone:team&&team.timezone,activities:acts,coachId});
+    const {data:saved}=await savePracticeTree(null,{teamId,locationId:locId,date:localDateStr(),startTime:new Date().toTimeString().slice(0,5),timezone:team&&team.timezone,prePracticeNotes:prePracticeNotes.trim()||null,activities:acts,coachId});
     setRunBusy(false);
     if(saved&&onRunNow)onRunNow(saved.id);
   };
@@ -790,7 +792,7 @@ export function TemplateWorkspace({data,template,onBack,openModal,coachId,refres
       <div className="g2">
         <div className="fld"><label className="lbl">Sport</label>
           <select className="sel" value={sport} onChange={e=>setSport(e.target.value)}>
-            {["General","Baseball","Basketball","Football","Soccer","Softball","Volleyball","Other"].map(s=><option key={s} value={s}>{s}</option>)}
+            {["General","Baseball","Basketball","Football","Soccer","Softball","Lacrosse","Hockey","Volleyball","Tennis","Swimming","Other"].map(s=><option key={s} value={s}>{s}</option>)}
           </select>
         </div>
         <div className="fld"><label className="lbl">Default Team</label>
@@ -818,6 +820,13 @@ export function TemplateWorkspace({data,template,onBack,openModal,coachId,refres
       </div>
     </div>
     {showAddLocation&&<AddLocationDialog coachId={coachId} orgId={defaultTeam&&defaultTeam.organizationId} onClose={()=>setShowAddLocation(false)} onCreated={async(loc)=>{await refreshPlanning();setLocId(loc.id);}}/>}
+
+    {/* Same card as the Builder's, always first because it isn't an activity. */}
+    <div style={{marginBottom:12,background:"var(--field-tint)",border:"2px dashed var(--field-accent)",borderRadius:"var(--radius-lg)",padding:"11px 12px"}}>
+      <label htmlFor="tpl-warmup" style={{display:"block",fontFamily:"Barlow Condensed,sans-serif",fontSize:13,fontWeight:900,letterSpacing:".05em",textTransform:"uppercase",color:"var(--field)"}}>Pre-Practice Warmup</label>
+      <div style={{fontSize:12,color:"var(--text-dim)",margin:"6px 0 8px"}}>What should players do if they arrive before practice starts? Goes with every practice built from this template.</div>
+      <textarea id="tpl-warmup" className="ta" value={prePracticeNotes} onChange={e=>setPrePracticeNotes(e.target.value)} placeholder="e.g. Grab a ball and start dribbling." style={{minHeight:64}}/>
+    </div>
 
     <div className="sechdr mb8"><span className="sectitle">{acts.length} Activities</span><span className="pill">{sumMins(acts)}m</span></div>
 

@@ -1701,7 +1701,10 @@ export async function fetchTemplatesFull() {
   })
 }
 export async function saveTemplateTree(ownerUserId, existingId, { name, sport, locationId, teamId, prePracticeNotes, activities, sourcePracticeId }) {
-  const row = { name, sport: sport || 'General', location_id: locationId || null, default_team_id: teamId || null, pre_practice_notes: prePracticeNotes === undefined ? null : prePracticeNotes }
+  const row = { name, sport: sport || 'General', location_id: locationId || null, default_team_id: teamId || null }
+  // Left out, not nulled, when a caller doesn't pass it: saving must never
+  // wipe a warmup the screen didn't show.
+  if (prePracticeNotes !== undefined) row.pre_practice_notes = prePracticeNotes
   // Save as Template is head-coach-only when it's converting a real
   // historical team practice (Delegated Planning spec Section 6) --
   // source_practice_id is the lineage pointer templates_insert_manage's
@@ -1712,7 +1715,8 @@ export async function saveTemplateTree(ownerUserId, existingId, { name, sport, l
   if (sourcePracticeId) row.source_practice_id = sourcePracticeId
   let tplId = existingId
   if (isDbId(tplId)) {
-    await supabase.from('templates').update(row).eq('id', tplId)
+    const { error } = await supabase.from('templates').update(row).eq('id', tplId)
+    if (error) { console.error('saveTemplateTree:', error); return { error } }
   } else {
     const { data, error } = await supabase.from('templates').insert(Object.assign({ owner_user_id: ownerUserId }, row)).select().single()
     if (error) { console.error('saveTemplateTree:', error); return { error } }
