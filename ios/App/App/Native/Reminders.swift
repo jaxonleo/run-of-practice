@@ -23,24 +23,35 @@ final class PushRouter: NSObject, ObservableObject, UNUserNotificationCenterDele
 
     func install() { UNUserNotificationCenter.current().delegate = self }
 
-    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async
-        -> UNNotificationPresentationOptions {
+    // Both answer iOS through its completion handler, on the main thread. The
+    // async versions of these methods answer from a background thread, and
+    // iOS quits the app for it when a tapped alert brings the app forward.
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                                            withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
         // Reminders show as a banner even with the app open; live practice
         // cues are the live screen's business and it shows them itself.
-        notification.request.content.userInfo["rop"] != nil ? [.banner, .sound, .list] : []
+        let options: UNNotificationPresentationOptions = notification.request.content.userInfo["rop"] != nil ? [.banner, .sound, .list] : []
+        DispatchQueue.main.async { completionHandler(options) }
     }
 
-    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
-        guard let rop = response.notification.request.content.userInfo["rop"] as? [String: Any],
-              let practiceId = rop["practiceId"] as? String else { return }
-        let route: PushRoute
-        switch rop["route"] as? String {
-        case "setup": route = .setup(practiceId)
-        case "plan": route = .plan(practiceId)
-        case "live": route = .live(practiceId)
-        default: route = .practice(practiceId)
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                                            withCompletionHandler completionHandler: @escaping () -> Void) {
+        let route = Self.route(response.notification.request.content.userInfo)
+        DispatchQueue.main.async {
+            if let route { self.pending = route }
+            completionHandler()
         }
-        await MainActor.run { self.pending = route }
+    }
+
+    /// Where a tapped alert leads, or nil for one that just opens the app.
+    nonisolated private static func route(_ info: [AnyHashable: Any]) -> PushRoute? {
+        guard let rop = info["rop"] as? [String: Any], let practiceId = rop["practiceId"] as? String else { return nil }
+        switch rop["route"] as? String {
+        case "setup": return .setup(practiceId)
+        case "plan": return .plan(practiceId)
+        case "live": return .live(practiceId)
+        default: return .practice(practiceId)
+        }
     }
 }
 
