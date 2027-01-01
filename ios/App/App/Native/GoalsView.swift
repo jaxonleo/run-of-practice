@@ -422,13 +422,25 @@ private struct GoalsEditorCard: View {
         )
         return VStack(alignment: .leading, spacing: 2) {
             HStack {
-                Text(c.name).font(.barlow(15, .semibold)).foregroundStyle(ROP.ink)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(c.name).font(.barlow(15, .semibold)).foregroundStyle(ROP.ink)
+                    CategoryDrillsLink(store: store, sport: team.sport ?? "", categoryId: c.id, needed: (values[c.id] ?? 0) > 0)
+                }
                 Spacer()
-                Stepper("\(values[c.id] ?? 0)%", value: Binding(get: { values[c.id] ?? 0 }, set: { values[c.id] = max(0, min(100, $0)); dirty = true }), in: 0...100, step: 5)
+                Stepper("\(values[c.id] ?? 0)%") { step(c.id, up: true) } onDecrement: { step(c.id, up: false) }
                     .font(.mono(14, .medium)).fixedSize()
+                    .accessibilityLabel(c.name)
+                    .accessibilityValue("\(values[c.id] ?? 0) percent")
             }
-            Slider(value: binding, in: 0...100, step: 1).tint(ROP.field)
+            Slider(value: binding, in: 0...100, step: 1).tint(ROP.field).accessibilityLabel(c.name)
         }
+    }
+
+    /// Plus and minus land on fives: from 1, up is 5 and down is 0.
+    private func step(_ id: String, up: Bool) {
+        let v = values[id] ?? 0
+        values[id] = up ? min(100, (v / 5 + 1) * 5) : max(0, (v + 4) / 5 * 5 - 5)
+        dirty = true
     }
 
     private func reset() {
@@ -443,6 +455,29 @@ private struct GoalsEditorCard: View {
             catch { self.error = "Couldn't save goals. \(error.localizedDescription)" }
             saving = false
         }
+    }
+}
+
+/// How many of the coach's drills work on a skill category, opening them.
+/// Stands out when a goal has nothing behind it.
+private struct CategoryDrillsLink: View {
+    @ObservedObject var store: AppStore
+    let sport: String
+    let categoryId: String
+    var needed = true
+
+    var body: some View {
+        let n = store.data.library.drills(inCategory: categoryId).count
+        NavigationLink { SkillTagPicker(store: store, sport: sport, category: categoryId) } label: {
+            HStack(spacing: 4) {
+                if n == 0 && needed { Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 11)) }
+                Text(n == 0 ? (needed ? "No drills yet. Add some" : "No drills yet") : "\(n) drill\(n == 1 ? "" : "s") in your library")
+                Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold))
+            }
+            .font(.barlow(13, .semibold)).foregroundStyle(n == 0 ? (needed ? ROP.caution : ROP.textMuted) : ROP.field)
+            .frame(minHeight: 30).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 }
 

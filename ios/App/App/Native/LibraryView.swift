@@ -58,6 +58,7 @@ struct LibraryView: View {
     @StateObject private var locations = LocationsModel()
     @State private var addingDrill = false
     @State private var reordering = false
+    @State private var managingTags = false
     @State private var drillLimitReached = false
     /// Drag-to-reorder: the drill being dragged, and each sport's order
     /// while a drag is under way (until the saved positions come back).
@@ -204,6 +205,7 @@ struct LibraryView: View {
         }
         .navigationDestination(for: BenchmarkRoute.self) { BenchmarkDetailView(store: store, model: benchmarks, benchmarkId: $0.id).openDetail(.benchmark, $0.id) }
         .sheet(isPresented: $addingDrill) { DrillEditor(store: store, drill: nil, sport: sports.first) }
+        .sheet(isPresented: $managingTags) { SkillTagsSheet(store: store) }
         .sheet(isPresented: $reordering) {
             ReorderDrillsSheet(store: store, groups: Dictionary(grouping: lib.drills, by: \.sport)
                 .mapValues { sorted($0) }.sorted { $0.key < $1.key }.map { (sport: $0.key, drills: $0.value) })
@@ -308,6 +310,7 @@ struct LibraryView: View {
                 }
             }
             Spacer(minLength: 0)
+            Button { managingTags = true } label: { pill("Skill tags", icon: "tag", on: false) }.buttonStyle(.plain)
             if !availableTags.isEmpty || availablePublishers.count > 1 {
                 Button { showFilter = true } label: {
                     pill(filterCount > 0 ? "Filter (\(filterCount))" : "Filter", icon: "line.3.horizontal.decrease", on: filterCount > 0)
@@ -720,7 +723,9 @@ struct DrillDetailView: View {
         .map { (name: $0.name, tags: $0.tags) }
     }
 
-    private var equipment: [String] { drill.equipmentIds.compactMap { id in lib.assets.first { $0.id == id }?.name } }
+    private func needs(gear: Bool) -> [String] {
+        drill.equipmentIds.compactMap { id in lib.assets.first { $0.id == id && $0.isGear == gear }?.name }
+    }
 
     private var from: String? {
         if let id = drill.copiedFromCatalogId { return lib.catalogs.first { $0.id == id }?.publisherName ?? "Public Library" }
@@ -766,10 +771,14 @@ struct DrillDetailView: View {
                         Text(cp).font(.barlow(16)).foregroundStyle(ROP.inkSoft)
                     }
                 }
-                if !equipment.isEmpty {
+                let team = needs(gear: false), gear = needs(gear: true)
+                if !team.isEmpty || !gear.isEmpty {
                     Card {
                         SectionLabel("Needs")
-                        Text(equipment.joined(separator: ", ")).font(.barlow(16)).foregroundStyle(ROP.inkSoft)
+                        ForEach([("Team equipment", team), ("Player gear", gear)].filter { !$0.1.isEmpty }, id: \.0) { title, names in
+                            Text(title).font(.condensed(15, .bold)).foregroundStyle(ROP.ink)
+                            TagChips(names: names)
+                        }
                     }
                 }
                 if !tagsByCategory.isEmpty {
@@ -781,6 +790,7 @@ struct DrillDetailView: View {
                         }
                     }
                 }
+                DrillBenchmarksCard(store: store, benchmarks: benchmarks, drill: drill) { benchmarkFrom = .fromDrill(drill) }
             }
             .padding(16)
             .readableWidth()
@@ -790,12 +800,7 @@ struct DrillDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    Button { editing = true } label: { Label("Edit drill", systemImage: "pencil") }
-                    if !lib.lockedFeatures.contains("benchmarks.access") {
-                        Button { benchmarkFrom = .fromDrill(drill) } label: { Label("Create benchmark from drill", systemImage: "stopwatch") }
-                    }
-                } label: { Text("Edit") }
+                Button("Edit") { editing = true }
             }
         }
         .sheet(isPresented: $editing) { DrillEditor(store: store, drill: drill, onDeleted: { dismiss() }) }

@@ -27,14 +27,21 @@ struct DrillEditor: View {
     @State private var saving = false
     @State private var error: String?
     @State private var confirmDelete = false
+    @State private var taggingSkills = false
+    @State private var asking = false
+    private let original: DrillForm
     @Environment(\.dismiss) private var dismiss
 
-    init(store: AppStore, drill: Drill?, sport: String? = nil, onDeleted: @escaping () -> Void = {}) {
+    /// tagIds: skills a new drill starts with (they can be taken off).
+    init(store: AppStore, drill: Drill?, sport: String? = nil, tagIds: [String] = [], onDeleted: @escaping () -> Void = {}) {
         self.store = store
         self.drill = drill
         self.onDeleted = onDeleted
         let defaultSport = sport ?? store.data.teams.first?.sport ?? "Basketball"
-        _form = State(initialValue: drill.map(DrillForm.init) ?? DrillForm(sport: defaultSport))
+        var start = drill.map(DrillForm.init) ?? DrillForm(sport: defaultSport)
+        if drill == nil { start.skillTagIds = tagIds }
+        original = start
+        _form = State(initialValue: start)
     }
 
     private var lib: LibraryData { store.data.library }
@@ -46,12 +53,6 @@ struct DrillEditor: View {
                 ROPSection {
                     TextField("Drill name", text: $form.name)
                         .font(.condensed(20, .bold))
-                    Picker("Sport", selection: $form.sport) {
-                        ForEach(Sports.ordered(teams: store.data.teams), id: \.self) { Text($0).tag($0) }
-                    }
-                    Stepper(value: $form.duration, in: 1...120) {
-                        HStack { Text("Duration"); Spacer(); Text("\(form.duration) min").font(.mono(15)).foregroundStyle(ROP.field) }
-                    }
                 }
                 ROPSection("Description") {
                     TextField("What players do", text: $form.description, axis: .vertical).lineLimit(3...8)
@@ -59,50 +60,49 @@ struct DrillEditor: View {
                 ROPSection("Coaching focus") {
                     TextField("What you're watching for", text: $form.coachingPoints, axis: .vertical).lineLimit(2...8)
                 }
-                ROPSection("Grouping") {
-                    Picker("Grouping", selection: $form.grouping) {
-                        Text("Whole team").tag("whole")
-                        Text("Partners").tag("partners")
-                        Text("Groups").tag("groups")
-                    }
-                    .pickerStyle(.segmented)
-                    if form.grouping == "groups" {
-                        Stepper("\(form.numGroups) groups", value: $form.numGroups, in: 2...6)
-                    }
-                }
-                ROPSection("Needs") {
-                    NavigationLink {
-                        AssetPicker(store: store, type: "team_equipment", sport: form.sport, selected: $form.equipmentIds)
-                    } label: {
-                        pickerRow("Team equipment", names(form.equipmentIds, gear: false))
-                    }
-                    NavigationLink {
-                        AssetPicker(store: store, type: "player_gear", sport: form.sport, selected: $form.equipmentIds)
-                    } label: {
-                        pickerRow("Player gear", names(form.equipmentIds, gear: true))
+                ROPSection {
+                    MinutesField(title: "Duration", minutes: $form.duration, range: 1...120, hint: true)
+                    Picker("Sport", selection: $form.sport) {
+                        ForEach(Sports.ordered(teams: store.data.teams), id: \.self) { Text($0).tag($0) }
                     }
                 }
                 ROPSection("Skill tags") {
-                    NavigationLink {
-                        SkillTagPicker(store: store, sport: form.sport, selected: $form.skillTagIds)
-                    } label: {
-                        pickerRow("Skill tags", form.skillTagIds.compactMap { id in lib.tags.first { $0.id == id }?.name })
+                    Button { Keyboard.dismiss(); taggingSkills = true } label: {
+                        HStack {
+                            let names = form.skillTagIds.compactMap { id in lib.tags.first { $0.id == id }?.name }
+                            if names.isEmpty { Text("Pick the skills it works on").foregroundStyle(ROP.textMuted) } else { TagChips(names: names) }
+                            Spacer(minLength: 8)
+                            Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(ROP.textDim)
+                        }
+                        .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
                 }
-                ROPSection {
-                    Toggle("Private", isOn: $form.isPrivate)
-                } footer: {
-                    Text("Private drills are hidden from coaches you share your library with.")
-                }
-                if !lib.myOrgs.isEmpty {
-                    ROPSection("Share with") {
-                        ForEach(lib.myOrgs, id: \.id) { org in
-                            Toggle(org.name ?? "Organization", isOn: Binding(
-                                get: { form.sharedOrgIds.contains(org.id) },
-                                set: { on in
-                                    form.sharedOrgIds.removeAll { $0 == org.id }
-                                    if on { form.sharedOrgIds.append(org.id) }
-                                }))
+                MoreOptions(about: "Groups, equipment, sharing", set: optionsSet) {
+                    ROPSection("Grouping") { GroupingPicker(whole: "Whole team", grouping: $form.grouping, numGroups: Binding(get: { form.numGroups }, set: { form.numGroups = $0 ?? 2 })) }
+                    ROPSection("Needs") {
+                        NavigationLink {
+                            AssetPicker(store: store, type: "team_equipment", sport: form.sport, selected: $form.equipmentIds)
+                        } label: { pickerRow("Team equipment", names(form.equipmentIds, gear: false)) }
+                        NavigationLink {
+                            AssetPicker(store: store, type: "player_gear", sport: form.sport, selected: $form.equipmentIds)
+                        } label: { pickerRow("Player gear", names(form.equipmentIds, gear: true)) }
+                    }
+                    ROPSection {
+                        Toggle("Private", isOn: $form.isPrivate)
+                    } footer: {
+                        Text("Private drills are hidden from coaches you share your library with.")
+                    }
+                    if !lib.myOrgs.isEmpty {
+                        ROPSection("Share with") {
+                            ForEach(lib.myOrgs, id: \.id) { org in
+                                Toggle(org.name ?? "Organization", isOn: Binding(
+                                    get: { form.sharedOrgIds.contains(org.id) },
+                                    set: { on in
+                                        form.sharedOrgIds.removeAll { $0 == org.id }
+                                        if on { form.sharedOrgIds.append(org.id) }
+                                    }))
+                            }
                         }
                     }
                 }
@@ -113,10 +113,17 @@ struct DrillEditor: View {
                 }
             }
             .ropForm()
+            .scrollDismissesKeyboard(.interactively)
+            .navigationDestination(isPresented: $taggingSkills) { SkillTagPicker(store: store, sport: form.sport, selected: $form.skillTagIds) }
+            .ropConfirm("Save this drill?", isPresented: $asking, ownCancel: true) {
+                if canSave { Button("Save") { save() } }
+                Button("Discard changes", role: .destructive) { dismiss() }
+                Button("Keep editing", role: .cancel) {}
+            } message: { Text("You have changes that aren't saved.") }
             .navigationTitle(drill == nil ? "Add drill" : "Edit drill")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { if form != original { asking = true } else { dismiss() } } }
                 ToolbarItem(placement: .confirmationAction) {
                     if saving { ProgressView() } else { Button("Save") { save() }.fontWeight(.semibold).disabled(!canSave) }
                 }
@@ -130,7 +137,14 @@ struct DrillEditor: View {
                 Text("It leaves your library. Practices that already used it keep their copy.")
             }
         }
-        .interactiveDismissDisabled(saving)
+        .interactiveDismissDisabled(saving || form != original)
+    }
+
+    private var optionsSet: [String] {
+        let gear = names(form.equipmentIds, gear: false) + names(form.equipmentIds, gear: true)
+        return [form.grouping == "partners" ? "Partners" : form.grouping == "groups" ? "\(form.numGroups) groups" : nil,
+                gear.isEmpty ? nil : gear.joined(separator: ", "), form.isPrivate ? "Private" : nil,
+                form.sharedOrgIds.isEmpty ? nil : "Shared"].compactMap { $0 }
     }
 
     private func names(_ ids: [String], gear: Bool) -> [String] {
@@ -247,92 +261,6 @@ struct AssetPicker: View {
                 self.error = libraryErrorMessage(error)
             }
             adding = false
-        }
-    }
-}
-
-/// Skill tags for a sport, by category: global tags and my own, with search
-/// and a new tag added into any category.
-struct SkillTagPicker: View {
-    @ObservedObject var store: AppStore
-    let sport: String
-    @Binding var selected: [String]
-    @State private var query = ""
-    @State private var addingTo: SkillCategory?
-    @State private var newTag = ""
-    @State private var error: String?
-
-    private var lib: LibraryData { store.data.library }
-    private var categories: [SkillCategory] {
-        lib.categories.filter { ($0.sport ?? "").lowercased() == sport.lowercased() }
-            .sorted { ($0.sortOrder ?? 0, $0.name) < ($1.sortOrder ?? 0, $1.name) }
-    }
-    private func tags(_ cat: SkillCategory) -> [SkillTag] {
-        let q = query.trimmingCharacters(in: .whitespaces)
-        return lib.tags.filter { t in
-            t.categoryId == cat.id && (t.scope == "global" || t.ownerUserId?.lowercased() == store.userId)
-                && (q.isEmpty || t.name.localizedCaseInsensitiveContains(q))
-        }
-        .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-    }
-
-    var body: some View {
-        List {
-            if categories.isEmpty {
-                Text("There are no skill categories for \(sport) yet.").foregroundStyle(ROP.textDim)
-            }
-            if let error { Text(error).font(.barlow(14)).foregroundStyle(ROP.danger) }
-            ForEach(categories) { cat in
-                let list = tags(cat)
-                if !list.isEmpty || query.isEmpty {
-                    ROPSection {
-                        ForEach(list) { t in
-                            Button { toggle(t.id) } label: {
-                                HStack {
-                                    Text(t.name).foregroundStyle(ROP.ink)
-                                    if t.scope != "global" { Text("Mine").font(.barlow(12)).foregroundStyle(ROP.textDim) }
-                                    Spacer()
-                                    if selected.contains(t.id) { Image(systemName: "checkmark").foregroundStyle(ROP.field) }
-                                }
-                            }
-                        }
-                        Button { newTag = ""; addingTo = cat } label: {
-                            Label("New tag in \(cat.name)", systemImage: "plus").font(.barlow(15))
-                        }
-                    } header: { SectionLabel(cat.name) }
-                }
-            }
-        }
-        .ropForm()
-        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search skill tags")
-        .navigationTitle("Skill tags (\(selected.count))")
-        .navigationBarTitleDisplayMode(.inline)
-        .alert("New tag in \(addingTo?.name ?? "")", isPresented: Binding(get: { addingTo != nil }, set: { if !$0 { addingTo = nil } })) {
-            TextField("Tag name", text: $newTag)
-            Button("Add") { if let c = addingTo { add(c) } }
-            Button("Cancel", role: .cancel) {}
-        }
-    }
-
-    private func toggle(_ id: String) {
-        if let i = selected.firstIndex(of: id) { selected.remove(at: i) } else { selected.append(id) }
-    }
-
-    private func add(_ cat: SkillCategory) {
-        let name = newTag.trimmingCharacters(in: .whitespaces)
-        guard !name.isEmpty else { return }
-        if let existing = lib.tags.first(where: { $0.categoryId == cat.id && $0.name.lowercased() == name.lowercased() }) {
-            if !selected.contains(existing.id) { selected.append(existing.id) }
-            return
-        }
-        Task {
-            do {
-                let t = try await store.createSkillTag(categoryId: cat.id, name: name)
-                await store.refreshLibrary()
-                selected.append(t.id)
-            } catch {
-                self.error = libraryErrorMessage(error)
-            }
         }
     }
 }
