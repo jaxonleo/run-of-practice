@@ -25,6 +25,8 @@ struct LeadPicker: View {
     @Binding var coachId: String?
     @Binding var helperName: String?
     var compact = false
+    /// Coaches marked out for this practice.
+    var out: Set<String> = []
     @State private var helperMode = false
 
     private var coaches: [StaffMember] { staff.filter { ["head_coach", "assistant_coach"].contains($0.role ?? "") } }
@@ -43,7 +45,7 @@ struct LeadPicker: View {
             })
         Picker(compact ? "Led by" : "Who leads it", selection: selection) {
             Text("No one set").tag("")
-            ForEach(coaches) { Text(name($0)).tag("staff:\($0.id)") }
+            ForEach(coaches) { Text(out.contains($0.id) ? "\(name($0)) (out)" : name($0)).tag("staff:\($0.id)") }
             Text("A helper…").tag("helper")
         }
         .font(compact ? .barlow(14) : .barlow(16, .medium))

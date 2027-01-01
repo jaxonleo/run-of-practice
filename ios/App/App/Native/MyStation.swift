@@ -182,7 +182,7 @@ struct MyStationView: View {
                 if let error = errors[id] {
                     ROPSection { Text(error).foregroundStyle(ROP.danger) }
                 }
-                StationFields(store: store, model: model, sport: store.team(model.teamId)?.sport, station: station) { EmptyView() }
+                StationFields(store: store, model: model, sport: store.team(model.teamId)?.sport, station: station) { EmptyView() } more: { EmptyView() }
                 if let text = current(id).flatMap(lastSaved) {
                     ROPSection { Text(text).font(.barlow(14)).foregroundStyle(ROP.textMuted) }
                 }

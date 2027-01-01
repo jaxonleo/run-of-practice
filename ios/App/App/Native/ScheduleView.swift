@@ -136,7 +136,7 @@ struct PracticeDetailView: View {
     @State private var opening = false
     @State private var startError: String?
     @State private var builder: BuilderRoute?
-    @State private var outIds: Set<String> = []
+    @State private var out = KnownAbsences()
     @State private var markingOut: AbsenceMode?
     @State private var confirmCancel = false
     @State private var actionError: String?
@@ -179,14 +179,6 @@ struct PracticeDetailView: View {
                             .font(.barlow(14, .medium)).foregroundStyle(ROP.field)
                     }
                 }
-                if !practice.isCompleted && store.liveSession(for: practice.id) == nil {
-                    let out = store.players(of: practice.teamId).filter { outIds.contains($0.id) }
-                    if !out.isEmpty {
-                        Label("Out: " + out.map { [$0.firstName, $0.lastName?.first.map { "\($0)." }].compactMap { $0 }.joined(separator: " ") }.joined(separator: ", "),
-                              systemImage: "person.fill.xmark")
-                            .font(.barlow(15, .medium)).foregroundStyle(ROP.danger)
-                    }
-                }
                 if let session = store.liveSession(for: practice.id) {
                     Button(opening ? "Opening…" : (session.inSetup ? "Continue Practice Setup" : "Open live screen")) {
                         opening = true
@@ -218,9 +210,13 @@ struct PracticeDetailView: View {
                 if practice.isCancelled {
                     Label("Cancelled", systemImage: "xmark.circle").font(.barlow(15, .semibold)).foregroundStyle(ROP.danger)
                 }
-                if !past && !practice.isCompleted && !practice.isCancelled && store.liveSession(for: practice.id) == nil {
-                    Button("Who's out?") { markingOut = .forPractice(practice) }
-                        .buttonStyle(.ropOutline)
+                if ahead {
+                    Card {
+                        AttendanceSummary(store: store, teamId: practice.teamId, out: out, free: freeCoaches,
+                                          unstaffed: (plan ?? []).flatMap(\.liveStations).filter { $0.leader?.nilIfBlank == nil }.count) {
+                            markingOut = .forPractice(practice)
+                        }
+                    }
                 }
                 if store.canManage(teamId: practice.teamId) && team?.isPaused != true && !practice.isCompleted && store.liveSession(for: practice.id) == nil {
                     if practice.isCancelled {
@@ -242,15 +238,22 @@ struct PracticeDetailView: View {
                     if plan.isEmpty {
                         Card { EmptyState(icon: "list.bullet.clipboard", title: past ? "No plan was made" : "Not planned yet") }
                     }
-                    let gear = orderedUnique(plan.flatMap(\.allEquipmentNames))
+                    let gear = gearByArea(plan)
                     if !gear.isEmpty {
                         Card {
                             SectionLabel("Equipment needed", color: ROP.caution)
-                            Text(gear.joined(separator: " · ")).font(.barlow(15)).foregroundStyle(ROP.inkSoft)
+                            ForEach(gear, id: \.area) { g in
+                                // Nothing has an area: the heading already says it all.
+                                if gear.count > 1 || g.area != nil {
+                                    Label(g.area ?? "No area set", systemImage: "mappin.and.ellipse")
+                                        .font(.condensed(16, .bold)).foregroundStyle(g.area == nil ? ROP.textMuted : ROP.ink).padding(.top, 2)
+                                }
+                                TagChips(names: g.names)
+                            }
                         }
                     }
                     ForEach(Array(timeline(plan, start: practice.date).enumerated()), id: \.element.activity.id) { i, item in
-                        ActivityCard(number: i + 1, activity: item.activity, startsAt: item.start, timeZone: tz)
+                        ActivityCard(number: i + 1, activity: item.activity, startsAt: item.start, timeZone: tz, ahead: ahead, away: awayNames)
                     }
                 } else if loadFailed {
                     Card { EmptyState(icon: "wifi.exclamationmark", title: "Couldn't load the plan", message: "Pull to try again.") }
@@ -297,8 +300,21 @@ struct PracticeDetailView: View {
         }
     }
 
-    private func loadOut() async {
-        outIds = Set(await store.plannedAbsences(practiceIds: [practice.id]).map(\.playerId))
+    private func loadOut() async { out = await store.knownAbsences(practiceId: practice.id) }
+
+    /// Still to come, so what's missing can still be fixed.
+    private var ahead: Bool {
+        let s = store.standing(practice)
+        return s != .notRun && s != .nothing && !practice.isCompleted && !practice.isCancelled && store.liveSession(for: practice.id) == nil
+    }
+    private var awayNames: Set<String> {
+        Set(store.coaches(of: practice.teamId).filter { out.coaches?.contains($0.id) == true }.map(\.name))
+    }
+    /// Coming, and leading nothing yet. Only worth saying when something needs leading.
+    private var freeCoaches: [StaffMember] {
+        guard let plan, plan.contains(where: \.isBlock) else { return [] }
+        let leading = Set(plan.flatMap { [$0.leader] + $0.liveStations.map(\.leader) }.compactMap { $0 })
+        return store.coaches(of: practice.teamId).filter { out.coaches?.contains($0.id) != true && !leading.contains($0.name) }
     }
 
     private func loadPlan() async {
@@ -336,6 +352,9 @@ private struct ActivityCard: View {
     let activity: PlanActivity
     let startsAt: Date?
     let timeZone: TimeZone
+    let ahead: Bool
+    /// Coaches who have said they can't make it.
+    let away: Set<String>
 
     private var kind: String {
         switch activity.type {
@@ -369,7 +388,8 @@ private struct ActivityCard: View {
                 }
                 if let leader = activity.leader, !leader.isEmpty {
                     Text("·").foregroundStyle(ROP.textDim)
-                    Text(leader).font(.barlow(13)).foregroundStyle(ROP.textMuted).lineLimit(1)
+                    Text(away.contains(leader) ? "\(leader) is out" : leader)
+                        .font(.barlow(13, away.contains(leader) ? .semibold : .regular)).foregroundStyle(away.contains(leader) ? ROP.caution : ROP.textMuted).lineLimit(1)
                 }
                 if let area = activity.sublocations?.name, !area.isEmpty {
                     Text("·").foregroundStyle(ROP.textDim)
@@ -409,7 +429,7 @@ private struct ActivityCard: View {
                                 let who = st.coach?.full.isEmpty == false ? st.coach!.full : st.helperName
                                 let area = st.sublocations?.name ?? ""
                                 if !area.isEmpty { Text(area).font(.barlow(13, .semibold)).foregroundStyle(ROP.fieldAccent) }
-                                if let who, !who.isEmpty { Text(who).font(.barlow(13)).foregroundStyle(ROP.textMuted) }
+                                if ahead || who?.isEmpty == false { LeadLine(name: who?.nilIfBlank, size: 13, out: who.map(away.contains) ?? false) }
                                 if !st.equipmentNames.isEmpty { equipmentLine(st.equipmentNames, size: 13) }
                             }
                         }

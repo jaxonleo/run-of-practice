@@ -294,96 +294,6 @@ struct GroupingPicker: View {
     }
 }
 
-/// Puts players into groups (or at stations) before practice.
-struct GroupBoard: View {
-    let title: String
-    let names: [String]
-    let players: [Player]
-    let out: Set<String>
-    let sport: String?
-    /// Two for pairs.
-    var maxSize: Int?
-    let footer: String
-    @Binding var groups: [GroupMaker.Result]
-
-    private var available: [Player] { players.filter { !out.contains($0.id) } }
-
-    var body: some View {
-        let assigned = Set(groups.flatMap(\.ids))
-        let left = available.filter { !assigned.contains($0.id) }
-        let away = players.filter { out.contains($0.id) }
-        List {
-            ROPSection {
-                HStack(spacing: 8) {
-                    Button("Shuffle") { groups = GroupMaker.random(available, count: names.count) }.buttonStyle(.ropSmall)
-                    Menu {
-                        Button("Position") { group { $0.positions?.first } label: { $0 } }
-                        ForEach(RosterRules.handFields(sport), id: \.key) { f in
-                            Button(f.label) {
-                                group { f.key == "bats" ? $0.bats : $0.throwHand } label: { ["L": "Lefties", "R": "Righties", "S": "Switch"][$0] ?? $0 }
-                            }
-                        }
-                    } label: { Text("Group by") }
-                    .buttonStyle(.ropSmallOutline)
-                    Spacer()
-                    Button("Clear") { groups = names.map { _ in .init(ids: []) } }.buttonStyle(.ropSmallGhost).disabled(assigned.isEmpty)
-                }
-            } footer: { Text(footer) }
-            ForEach(names.indices, id: \.self) { g in
-                let here = available.filter { groups.indices.contains(g) && groups[g].ids.contains($0.id) }
-                ROPSection {
-                    if here.isEmpty { Text("No one yet").foregroundStyle(ROP.textDim) }
-                    ForEach(here) { row($0, in: g) }
-                } header: {
-                    SectionLabel([names[g], groups.indices.contains(g) ? groups[g].label.nilIfBlank : nil].compactMap { $0 }.joined(separator: " · ")
-                        + " (\(here.count))")
-                }
-            }
-            if !left.isEmpty {
-                ROPSection("Not assigned (\(left.count))") { ForEach(left) { row($0, in: nil) } }
-            }
-            if !away.isEmpty {
-                ROPSection("Out for this practice") {
-                    ForEach(away) { Text($0.name).foregroundStyle(ROP.textDim) }
-                }
-            }
-        }
-        .ropForm()
-        .ropInlineTitle(title)
-    }
-
-    private func row(_ p: Player, in g: Int?) -> some View {
-        Menu {
-            ForEach(names.indices, id: \.self) { i in
-                Button { move(p.id, to: i) } label: { if i == g { Label(names[i], systemImage: "checkmark") } else { Text(names[i]) } }
-            }
-            if g != nil { Divider(); Button("Not assigned") { move(p.id, to: nil) } }
-        } label: {
-            HStack {
-                if let n = p.jerseyNumber?.nilIfBlank { Text("#\(n)").font(.mono(13)).foregroundStyle(ROP.textDim) }
-                Text(p.name).foregroundStyle(ROP.ink)
-                Spacer()
-                Image(systemName: "chevron.up.chevron.down").font(.system(size: 11, weight: .semibold)).foregroundStyle(ROP.field)
-            }
-            .contentShape(Rectangle())
-        }
-        .accessibilityLabel("\(p.name), \(g.map { names[$0] } ?? "not assigned")")
-        .accessibilityHint("Moves this player")
-    }
-
-    private func group(_ value: (Player) -> String?, label: (String) -> String) {
-        groups = GroupMaker.by(available, count: names.count, maxSize: maxSize, value: value, label: label)
-    }
-
-    /// A label like "Lefties" stops being true once a group is changed by hand.
-    private func move(_ id: String, to g: Int?) {
-        var next = names.indices.map { groups.indices.contains($0) ? groups[$0] : .init(ids: []) }
-        for i in next.indices where next[i].ids.contains(id) && i != g { next[i].ids.removeAll { $0 == id }; next[i].label = "" }
-        if let g, !next[g].ids.contains(id) { next[g].ids.append(id); next[g].label = "" }
-        groups = next
-    }
-}
-
 /// How an activity splits its players, and who's with whom.
 struct ActivityGroupingSection: View {
     @ObservedObject var store: AppStore
@@ -424,48 +334,96 @@ struct ActivityGroupingSection: View {
 
 // MARK: - One station
 
-/// A station in the Builder, for whoever plans the whole practice.
+/// A station in the Builder, for whoever plans the whole practice. Works on
+/// its own copy: Done keeps it, Cancel leaves the station as it was.
 struct StationEditor: View {
     @ObservedObject var store: AppStore
     @ObservedObject var model: BuilderModel
     let sport: String?
     let staff: [StaffMember]
-    @Binding var station: BuilderStation
+    /// Just added, so backing out leaves nothing behind.
+    let isNew: Bool
+    let onDone: (BuilderStation) -> Void
+    let onDelete: () -> Void
+    @State private var station: BuilderStation
+    private let original: BuilderStation
+    @State private var confirmDelete = false
+    @State private var asking = false
+    @Environment(\.dismiss) private var dismiss
+
+    init(store: AppStore, model: BuilderModel, sport: String?, staff: [StaffMember], station: BuilderStation, isNew: Bool,
+         onDone: @escaping (BuilderStation) -> Void, onDelete: @escaping () -> Void) {
+        self.store = store; self.model = model; self.sport = sport; self.staff = staff
+        self.isNew = isNew; self.onDone = onDone; self.onDelete = onDelete
+        original = station
+        _station = State(initialValue: station)
+    }
 
     /// Only coaches the server lets plan can be asked to.
     private var planners: [StaffMember] { staff.filter { $0.canBuildPractices == true } }
+    private var changed: Bool { station != original }
 
     var body: some View {
         List {
             StationFields(store: store, model: model, sport: sport, station: $station) {
-                if !model.isTemplate { ROPSection {
-                    if planners.isEmpty, station.delegatedTo == nil {
-                        Text("To ask an assistant to plan this station, turn on Share Practice Planning for them in the team's Coaches tab.")
-                            .font(.barlow(14)).foregroundStyle(ROP.textMuted)
-                    } else {
-                        Picker("Ask a coach", selection: $station.delegatedTo) {
-                            Text("No one").tag(String?.none)
-                            ForEach(planners) { Text($0.name.nilIfBlank ?? "Coach").tag(String?.some($0.id)) }
-                            if let id = station.delegatedTo, !planners.contains(where: { $0.id == id }) {
-                                Text(staff.first { $0.id == id }?.name.nilIfBlank ?? "A former coach").tag(String?.some(id))
-                            }
-                        }
-                        if station.delegatedTo != nil {
-                            LabeledContent("Status") {
-                                Text(station.isPlanned ? "Planned" : "Needs planning")
-                                    .foregroundStyle(station.isPlanned ? ROP.field : ROP.caution)
-                            }
-                            if let when = PlanTime.ago(station.updatedAt) { LabeledContent("Last saved", value: when) }
-                        }
-                    }
-                } header: { SectionLabel("Who plans this station") } footer: {
-                    if station.delegatedTo != nil { Text("They're asked on their Home screen once you save the practice.") }
+                if !model.isTemplate {
+                    ROPSection { LeadPicker(staff: staff, coachId: $station.coachId, helperName: $station.helperName, out: model.coachesOut) }
                 }
-                ROPSection { LeadPicker(staff: staff, coachId: $station.coachId, helperName: $station.helperName) } }
+            } more: {
+                if !model.isTemplate { planner }
+            }
+            ROPSection {
+                Button("Delete station", role: .destructive) { Keyboard.dismiss(); confirmDelete = true }
             }
         }
         .ropForm()
+        .scrollDismissesKeyboard(.interactively)
         .ropInlineTitle(station.name.nilIfBlank ?? "Station")
+        .navigationBarBackButtonHidden()
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button("Cancel") { if changed { asking = true } else { leave() } }
+            }
+            ToolbarItem(placement: .confirmationAction) { Button("Done") { done() }.fontWeight(.bold) }
+        }
+        .interactiveDismissDisabled(changed || isNew)
+        .ropConfirm("Keep your changes to this station?", isPresented: $asking, ownCancel: true) {
+            Button("Keep changes") { done() }
+            Button("Discard changes", role: .destructive) { leave() }
+            Button("Keep editing", role: .cancel) {}
+        } message: { EmptyView() }
+        .ropConfirm("Delete \(station.name.nilIfBlank ?? "this station")?", isPresented: $confirmDelete) {
+            Button("Delete station", role: .destructive) { onDelete(); dismiss() }
+        } message: { Text("It comes out of this station block.") }
+    }
+
+    private func done() { Keyboard.dismiss(); onDone(station); dismiss() }
+    private func leave() { if isNew { onDelete() }; dismiss() }
+
+    private var planner: some View {
+        ROPSection {
+            if planners.isEmpty, station.delegatedTo == nil {
+                Text("To ask an assistant to plan this station, turn on Share Practice Planning for them in the team's Coaches tab.")
+                    .font(.barlow(14)).foregroundStyle(ROP.textMuted)
+            } else {
+                Picker("Ask a coach", selection: $station.delegatedTo) {
+                    Text("No one").tag(String?.none)
+                    ForEach(planners) { Text($0.name.nilIfBlank ?? "Coach").tag(String?.some($0.id)) }
+                    if let id = station.delegatedTo, !planners.contains(where: { $0.id == id }) {
+                        Text(staff.first { $0.id == id }?.name.nilIfBlank ?? "A former coach").tag(String?.some(id))
+                    }
+                }
+                if station.delegatedTo != nil {
+                    LabeledContent("Status") {
+                        Text(station.isPlanned ? "Planned" : "Needs planning")
+                            .foregroundStyle(station.isPlanned ? ROP.field : ROP.caution)
+                    }
+                    if let when = PlanTime.ago(station.updatedAt) { LabeledContent("Last saved", value: when) }
+                }
+            }
+        } header: { SectionLabel("Who plans this station") } footer: {
+            if station.delegatedTo != nil { Text("They're asked on their Home screen once you save the practice.") }
+        }
     }
 }
 
@@ -479,37 +437,42 @@ enum PlanTime {
     }
 }
 
-/// What a station is: its drill, area, grouping, needs and notes. `extra`
-/// is what only the coach planning the whole practice sets.
-struct StationFields<Extra: View>: View {
+/// What a station is: its drill and what happens there first, then the rest
+/// folded away. `extra` and `more` are what only the coach planning the whole
+/// practice sets.
+struct StationFields<Extra: View, More: View>: View {
     @ObservedObject var store: AppStore
     @ObservedObject var model: BuilderModel
     let sport: String?
     @Binding var station: BuilderStation
     @ViewBuilder var extra: Extra
+    @ViewBuilder var more: More
     @State private var choosingDrill = false
+
+    private var summary: [String] {
+        let gear = AssetKind.allCases.flatMap { model.equipmentNames(station.equipment, $0) }
+        return [model.location?.areas.first { $0.id == station.areaId }?.name ?? station.areaName?.nilIfBlank,
+                station.grouping == "partners" ? "Partners" : station.grouping == "groups" ? "\(station.numGroups ?? 2) groups" : nil,
+                gear.isEmpty ? nil : gear.joined(separator: ", ")].compactMap { $0 }
+    }
 
     var body: some View {
         ROPSection {
             TextField("Station name", text: $station.name)
-            Button(station.libraryId == nil ? "Use a drill from the library" : "Change drill") { choosingDrill = true }
+            Button(station.libraryId == nil ? "Use a drill from the library" : "Change drill") { Keyboard.dismiss(); choosingDrill = true }
                 .sheet(isPresented: $choosingDrill) { DrillChooser(store: store, sport: sport, onPick: use) }
         }
+        DrillWords(description: $station.description, focus: $station.coachingPoints)
         extra
-        if model.location != nil {
-            ROPSection { PlanAreaPicker(store: store, model: model, areaId: $station.areaId, areaName: $station.areaName) }
-        }
-        ROPSection("Grouping at this station") {
-            GroupingPicker(whole: "Together", grouping: $station.grouping, numGroups: $station.numGroups)
-        }
-        ROPSection("Needs") { EquipmentRows(store: store, model: model, selected: $station.equipment) }
-        ROPSection("Description") {
-            TextField("What the players do", text: Binding(get: { station.description ?? "" }, set: { station.description = $0 }), axis: .vertical)
-                .lineLimit(2...8)
-        }
-        ROPSection("Coaching focus") {
-            TextField("Coaching points", text: Binding(get: { station.coachingPoints ?? "" }, set: { station.coachingPoints = $0 }), axis: .vertical)
-                .lineLimit(2...8)
+        MoreOptions(about: "Area, groups, equipment", set: summary) {
+            if model.location != nil {
+                ROPSection { PlanAreaPicker(store: store, model: model, areaId: $station.areaId, areaName: $station.areaName) }
+            }
+            ROPSection("Grouping at this station") {
+                GroupingPicker(whole: "Together", grouping: $station.grouping, numGroups: $station.numGroups)
+            }
+            ROPSection("Needs") { EquipmentRows(store: store, model: model, selected: $station.equipment) }
+            more
         }
     }
 

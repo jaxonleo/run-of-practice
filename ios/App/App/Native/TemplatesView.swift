@@ -138,6 +138,8 @@ struct TemplateDetailView: View {
     @State private var adding = false
     @StateObject private var editor = BuilderModel(practiceId: nil, teamId: "")
     @State private var editing: BuilderActivity?
+    @State private var reordering = false
+    @State private var removing: PracticeTemplate.Activity?
     @Environment(\.dismiss) private var dismiss
 
     private var minutes: Int { activities.reduce(0) { $0 + $1.minutes } }
@@ -162,13 +164,25 @@ struct TemplateDetailView: View {
                         activityRow(a)
                             .contextMenu {
                                 Button { edit(a) } label: { Label("Edit", systemImage: "pencil") }
-                                Button(role: .destructive) { remove(a.id) } label: { Label("Remove", systemImage: "trash") }
+                                Button { withAnimation { reordering = true } } label: { Label("Reorder", systemImage: "arrow.up.arrow.down") }
+                                Button(role: .destructive) { removing = a } label: { Label("Delete", systemImage: "trash") }
                             }
-                            .planRow()
+                            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                                Button { removing = a } label: { Label("Delete", systemImage: "trash") }.tint(.red)
+                            }
+                            .planRow(handle: reordering)
                     }
                     .onMove(perform: move)
-                } header: { SectionLabel("Activities") } footer: {
-                    if !activities.isEmpty { Text("Tap an activity to edit it.") }
+                } header: {
+                    HStack {
+                        SectionLabel("Activities")
+                        Spacer()
+                        if activities.count > 1 {
+                            Button(reordering ? "Done" : "Reorder") { withAnimation { reordering.toggle() } }.buttonStyle(.ropSmallGhost)
+                        }
+                    }
+                } footer: {
+                    if !activities.isEmpty { Text(reordering ? "Drag by the lines on the right." : "Tap to edit. Swipe left to delete.") }
                 }
                 addSection(t)
             } else if let error {
@@ -178,8 +192,7 @@ struct TemplateDetailView: View {
             }
         }
         .ropForm()
-        // Always: the drag handles are there from the start.
-        .environment(\.editMode, .constant(.active))
+        .environment(\.editMode, .constant(reordering ? .active : .inactive))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
@@ -203,6 +216,9 @@ struct TemplateDetailView: View {
         .ropConfirm("Delete \(template?.name ?? "this template")?", isPresented: $confirmArchive) {
             Button("Delete template", role: .destructive) { archive() }
         }
+        .ropConfirm("Delete \(removing?.label ?? "this activity")?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), presenting: removing) { a in
+            Button("Delete", role: .destructive) { remove(a.id) }
+        } message: { _ in Text("It comes out of this template.") }
         .sheet(isPresented: $adding) {
             DrillChooser(store: store, sport: template?.sport) { drill in add(drill) }
         }

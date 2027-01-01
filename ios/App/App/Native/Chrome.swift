@@ -235,18 +235,21 @@ extension ROPSection where Footer == EmptyView {
 }
 
 private struct ROPRowBackground: View {
+    /// How far the card stops short of the right edge.
+    var trailing: CGFloat = 16
     var body: some View {
         RoundedRectangle(cornerRadius: ROP.radiusLarge)
             .fill(ROP.surface)
             .overlay(RoundedRectangle(cornerRadius: ROP.radiusLarge).strokeBorder(ROP.border, lineWidth: 1))
-            .padding(.horizontal, 16).padding(.vertical, 4)
+            .padding(.leading, 16).padding(.trailing, trailing).padding(.vertical, 4)
     }
 }
 
 extension View {
     /// One list row drawn as a card.
-    func ropRow() -> some View {
-        listRowBackground(ROPRowBackground())
+    /// handle: the row has a drag handle, which iOS draws nearer the edge.
+    func ropRow(handle: Bool = false) -> some View {
+        listRowBackground(ROPRowBackground(trailing: handle ? 6 : 16))
             .listRowSeparator(.hidden)
             .listRowInsets(EdgeInsets(top: 12, leading: 30, bottom: 12, trailing: 30))
     }

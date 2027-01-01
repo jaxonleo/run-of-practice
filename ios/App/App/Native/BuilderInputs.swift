@@ -1,0 +1,474 @@
+import SwiftUI
+import UIKit
+
+// The controls planning is made of: minutes you type or slide, a checklist
+// you type straight down, the description and coaching focus that come first
+// on every drill, and the extra settings folded away under More options.
+
+enum Keyboard {
+    /// Puts the keyboard away. Called before opening a screen on top of a
+    /// field: otherwise iOS brings the keyboard back on the way out.
+    @MainActor static func dismiss() {
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+    }
+}
+
+// MARK: - Minutes
+
+/// Minutes, typed on a number pad with a tap, or held and slid up or down.
+struct MinutesField: View {
+    let title: String
+    @Binding var minutes: Int
+    var range = 1...240
+    /// Says how it works, on the first one of a screen.
+    var hint = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(title).foregroundStyle(ROP.ink)
+                Spacer(minLength: 12)
+                MinutesChip(title: title, minutes: $minutes, range: range)
+            }
+            if hint {
+                Text("Tap the number to type, or hold it and slide up or down.").font(.barlow(13)).foregroundStyle(ROP.textMuted)
+            }
+        }
+    }
+}
+
+struct MinutesChip: View {
+    let title: String
+    @Binding var minutes: Int
+    var range = 1...240
+    /// Off where holding already means something else (a row that can be dragged).
+    var slides = true
+    @State private var text = ""
+    @State private var typing = false
+    @State private var slidFrom: Int?
+    @FocusState private var focused: Bool
+
+    private func set(_ m: Int) { minutes = min(max(m, range.lowerBound), range.upperBound) }
+
+    var body: some View {
+        Group {
+            if typing { field }
+            else if slides { chip.overlay { HoldAndSlide(onTap: type, onSlide: slid) } }
+            else { chip.onTapGesture(perform: type) }
+        }
+        .sensoryFeedback(.selection, trigger: slidFrom == nil ? nil : minutes)
+        .accessibilityElement(children: typing ? .contain : .ignore)
+        .accessibilityLabel(title)
+        .accessibilityValue("\(minutes) minutes")
+        .accessibilityHint("Double tap to type a number")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { type() }
+        .accessibilityAdjustableAction { set(minutes + ($0 == .increment ? 1 : -1)) }
+    }
+
+    private func type() { if !typing { text = "\(minutes)"; typing = true } }
+
+    private var chip: some View {
+        HStack(spacing: 5) {
+            Text("\(minutes) min").font(.mono(15, .medium)).monospacedDigit()
+            if slides { Image(systemName: "chevron.up.chevron.down").font(.system(size: 10, weight: .bold)) }
+        }
+        .foregroundStyle(slidFrom == nil ? ROP.field : .white)
+        .padding(.horizontal, 12).frame(minHeight: 36)
+        .background(slidFrom == nil ? ROP.fieldTint : ROP.buttonFill, in: Capsule())
+        .scaleEffect(slidFrom == nil ? 1 : 1.15, anchor: .trailing)
+        .animation(.snappy(duration: 0.15), value: slidFrom)
+        .frame(minHeight: 44).contentShape(Rectangle())
+    }
+
+    private var field: some View {
+        HStack(spacing: 4) {
+            TextField("0", text: $text)
+                .keyboardType(.numberPad)
+                .multilineTextAlignment(.trailing)
+                .font(.mono(15, .medium)).foregroundStyle(ROP.field)
+                .frame(width: 44)
+                .focused($focused)
+                .onAppear {
+                    focused = true
+                    // Typing replaces the number that's there.
+                    DispatchQueue.main.async { UIApplication.shared.sendAction(#selector(UIResponder.selectAll(_:)), to: nil, from: nil, for: nil) }
+                }
+                .onChange(of: text) { _, now in if let n = Int(now), n > 0 { set(n) } }
+                .onChange(of: focused) { _, now in if !now { typing = false } }
+                .toolbar {
+                    // The number pad has no return key.
+                    if focused {
+                        ToolbarItemGroup(placement: .keyboard) {
+                            Spacer()
+                            Button("Done") { focused = false }.fontWeight(.bold)
+                        }
+                    }
+                }
+            Text("min").font(.barlow(14)).foregroundStyle(ROP.textMuted)
+        }
+        .padding(.horizontal, 12).frame(minHeight: 36)
+        .background(ROP.surface, in: Capsule())
+        .overlay(Capsule().strokeBorder(ROP.field, lineWidth: 1.5))
+        .frame(minHeight: 44)
+    }
+
+    private func slid(_ state: UIGestureRecognizer.State, _ up: CGFloat) {
+        switch state {
+        case .began: slidFrom = minutes
+        case .changed: if let from = slidFrom { set(from + Int((up / 9).rounded())) }
+        default: slidFrom = nil
+        }
+    }
+}
+
+/// Hold, then move up or down. UIKit's own long press, because in a list
+/// SwiftUI's loses the finger to scrolling. Reports points moved upward.
+private struct HoldAndSlide: UIViewRepresentable {
+    let onTap: () -> Void
+    let onSlide: (UIGestureRecognizer.State, CGFloat) -> Void
+
+    func makeUIView(context: Context) -> UIView {
+        let v = UIView()
+        v.backgroundColor = .clear
+        v.isAccessibilityElement = false
+        let hold = UILongPressGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.held(_:)))
+        hold.minimumPressDuration = 0.2
+        v.addGestureRecognizer(hold)
+        v.addGestureRecognizer(UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.tapped)))
+        return v
+    }
+    func updateUIView(_ v: UIView, context: Context) { context.coordinator.parent = self }
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    final class Coordinator: NSObject {
+        var parent: HoldAndSlide
+        private var start: CGFloat = 0
+        init(_ p: HoldAndSlide) { parent = p }
+
+        @objc func tapped() { parent.onTap() }
+        @objc func held(_ g: UILongPressGestureRecognizer) {
+            // In the window, since the view itself can move.
+            let y = g.location(in: nil).y
+            if g.state == .began { start = y }
+            parent.onSlide(g.state, start - y)
+        }
+    }
+}
+
+// MARK: - Notes that come first
+
+/// What a drill is, ahead of its settings.
+struct DrillWords: View {
+    @Binding var description: String?
+    @Binding var focus: String?
+
+    var body: some View {
+        ROPSection("Description") {
+            TextField("What the players do", text: Binding(get: { description ?? "" }, set: { description = $0 }), axis: .vertical).lineLimit(2...8)
+        }
+        ROPSection("Coaching focus") {
+            TextField("What you're watching for", text: Binding(get: { focus ?? "" }, set: { focus = $0 }), axis: .vertical).lineLimit(2...8)
+        }
+    }
+}
+
+/// Everything else, folded up with a line saying what's set. Stays the way
+/// the coach last left it.
+struct MoreOptions<Content: View>: View {
+    /// What's in there, until something is set.
+    let about: String
+    let set: [String]
+    @ViewBuilder var content: Content
+    @AppStorage("builder.moreOptions") private var open = false
+
+    var body: some View {
+        ROPSection {
+            Button { Keyboard.dismiss(); withAnimation(.snappy) { open.toggle() } } label: {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("More options").foregroundStyle(ROP.ink)
+                        Text(set.isEmpty ? about : set.joined(separator: " · ")).font(.barlow(14))
+                            .foregroundStyle(set.isEmpty ? ROP.textMuted : ROP.field).lineLimit(2)
+                    }
+                    Spacer(minLength: 8)
+                    Image(systemName: "chevron.down").font(.system(size: 13, weight: .bold)).foregroundStyle(ROP.field)
+                        .rotationEffect(.degrees(open ? 180 : 0))
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(open ? "Open" : "Closed")
+        }
+        if open { content }
+    }
+}
+
+// MARK: - Checklist
+
+/// Steps typed one after another: Return opens the next line, and Return on
+/// an empty line finishes.
+struct ChecklistSteps: View {
+    @Binding var items: [String]
+    @FocusState private var step: Int?
+
+    var body: some View {
+        ROPSection {
+            ForEach(items.indices, id: \.self) { i in
+                HStack {
+                    TextField("Step \(i + 1)", text: Binding(get: { items.indices.contains(i) ? items[i] : "" },
+                                                            set: { if items.indices.contains(i) { items[i] = $0 } }))
+                        .focused($step, equals: i)
+                        // Always "next": changing it while someone types restarts
+                        // the keyboard, which drops letters.
+                        .submitLabel(.next)
+                        .onSubmit { next(after: i) }
+                    Button { remove(i) } label: {
+                        Image(systemName: "xmark").font(.system(size: 12, weight: .semibold)).foregroundStyle(ROP.textDim)
+                            .frame(width: 36, height: 44).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Delete step \(i + 1)")
+                }
+            }
+            .onDelete { items.remove(atOffsets: $0) }
+            .onMove { items.move(fromOffsets: $0, toOffset: $1) }
+            Button { add(at: items.count) } label: { Label("Add a step", systemImage: "plus") }
+        } header: { SectionLabel("Checklist") } footer: {
+            Text("Press return to go to the next step.")
+        }
+    }
+
+    private func next(after i: Int) {
+        guard items.indices.contains(i), items[i].nilIfBlank != nil else { step = nil; return }
+        // An empty line already waiting below is used first.
+        if items.indices.contains(i + 1), items[i + 1].nilIfBlank == nil { focus(i + 1) } else { add(at: i + 1) }
+    }
+
+    private func add(at i: Int) {
+        items.insert("", at: i)
+        focus(i)
+    }
+
+    /// The new row has to exist before it can take the cursor.
+    private func focus(_ i: Int) { DispatchQueue.main.async { step = i } }
+
+    private func remove(_ i: Int) {
+        guard items.indices.contains(i) else { return }
+        step = nil
+        items.remove(at: i)
+    }
+}
+
+// MARK: - Who goes where
+
+/// Puts players into groups (or at stations) before practice: drag a player
+/// by the handle, or tap their name. Nothing changes until it's saved.
+struct GroupBoard: View {
+    let title: String
+    let names: [String]
+    let players: [Player]
+    let out: Set<String>
+    let sport: String?
+    /// Two for pairs.
+    var maxSize: Int?
+    let footer: String
+    @Binding var groups: [GroupMaker.Result]
+    @State private var draft: [GroupMaker.Result]
+    @State private var asking = false
+    @Environment(\.dismiss) private var dismiss
+
+    init(title: String, names: [String], players: [Player], out: Set<String>, sport: String?, maxSize: Int? = nil,
+         footer: String, groups: Binding<[GroupMaker.Result]>) {
+        self.title = title; self.names = names; self.players = players; self.out = out; self.sport = sport
+        self.maxSize = maxSize; self.footer = footer
+        _groups = groups
+        _draft = State(initialValue: names.indices.map { groups.wrappedValue.indices.contains($0) ? groups.wrappedValue[$0] : .init(ids: []) })
+    }
+
+    private var available: [Player] { players.filter { !out.contains($0.id) } }
+    private var changed: Bool {
+        draft.map(\.ids) != names.indices.map { groups.indices.contains($0) ? groups[$0].ids : [] }
+    }
+
+    /// One list, so a player can be dragged from any group to any other.
+    private enum Line: Identifiable {
+        case heading(Int?), player(Player, Int?)
+        var id: String {
+            switch self {
+            case .heading(let g): return "heading:\(g ?? -1)"
+            case .player(let p, _): return p.id
+            }
+        }
+    }
+
+    private var lines: [Line] {
+        let byId = Dictionary(available.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        var out: [Line] = []
+        for g in names.indices {
+            out.append(.heading(g))
+            out += draft[g].ids.compactMap { byId[$0] }.map { .player($0, g) }
+        }
+        let placed = Set(draft.flatMap(\.ids))
+        out.append(.heading(nil))
+        out += available.filter { !placed.contains($0.id) }.map { .player($0, nil) }
+        return out
+    }
+
+    var body: some View {
+        let away = players.filter { out.contains($0.id) }
+        List {
+            ROPSection {
+                HStack(spacing: 8) {
+                    Button("Shuffle") { withAnimation { draft = GroupMaker.random(available, count: names.count) } }.buttonStyle(.ropSmall)
+                    Menu {
+                        Button("Position") { group { $0.positions?.first } label: { $0 } }
+                        ForEach(RosterRules.handFields(sport), id: \.key) { f in
+                            Button(f.label) {
+                                group { f.key == "bats" ? $0.bats : $0.throwHand } label: { ["L": "Lefties", "R": "Righties", "S": "Switch"][$0] ?? $0 }
+                            }
+                        }
+                    } label: { Text("Group by") }
+                    .buttonStyle(.ropSmallOutline)
+                    Spacer()
+                    Button("Clear") { withAnimation { draft = names.map { _ in .init(ids: []) } } }.buttonStyle(.ropSmallGhost)
+                        .disabled(draft.allSatisfy(\.ids.isEmpty))
+                }
+            } footer: { Text("Drag a player by the lines on the right, or tap a name to pick. " + footer) }
+            Section {
+                ForEach(lines) { line in
+                    switch line {
+                    // Not moveDisabled: iOS then won't let a player be dropped past it.
+                    case .heading(let g): heading(g).background(NoHandle())
+                    case .player(let p, let g): row(p, in: g).ropRow(handle: true)
+                    }
+                }
+                .onMove(perform: drag)
+            }
+            if !away.isEmpty {
+                ROPSection("Out for this practice") {
+                    ForEach(away) { Text($0.name).foregroundStyle(ROP.textDim) }
+                }
+            }
+        }
+        .ropForm()
+        .environment(\.defaultMinListRowHeight, 48)
+        // Always on: the handles are how players move.
+        .environment(\.editMode, .constant(.active))
+        .ropInlineTitle(title)
+        .navigationBarBackButtonHidden()
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button { if changed { asking = true } else { dismiss() } } label: { Image(systemName: "chevron.left").fontWeight(.semibold) }
+                    .accessibilityLabel("Back")
+            }
+        }
+        .safeAreaInset(edge: .bottom) {
+            if changed {
+                Button("Save changes") { save() }.buttonStyle(.ropPrimary)
+                    .padding(.horizontal, 16).padding(.vertical, 10)
+                    .background(ROP.canvas)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(.snappy, value: changed)
+        .interactiveDismissDisabled(changed)
+        .ropConfirm("Save your changes?", isPresented: $asking, ownCancel: true) {
+            Button("Save changes") { save() }
+            Button("Discard changes", role: .destructive) { dismiss() }
+            Button("Keep editing", role: .cancel) {}
+        } message: { Text("You moved players and haven't saved yet.") }
+    }
+
+    private func save() { groups = draft; dismiss() }
+
+    private func heading(_ g: Int?) -> some View {
+        let count = g.map { i in available.filter { draft[i].ids.contains($0.id) }.count }
+        let label = g.map { i in [names[i], draft[i].label.nilIfBlank].compactMap { $0 }.joined(separator: " · ") } ?? "Not assigned"
+        let left = available.count - Set(draft.flatMap(\.ids)).intersection(available.map(\.id)).count
+        return HStack {
+            SectionLabel("\(label) (\(count ?? left))", color: g == nil ? ROP.textDim : ROP.field)
+            Spacer()
+            if count == 0 { Text("Drag players here").font(.barlow(13)).foregroundStyle(ROP.textDim) }
+        }
+        .listRowBackground(Color.clear)
+        .listRowSeparator(.hidden)
+        .listRowInsets(EdgeInsets(top: 10, leading: 20, bottom: 2, trailing: 20))
+        .accessibilityAddTraits(.isHeader)
+    }
+
+    private func row(_ p: Player, in g: Int?) -> some View {
+        Menu {
+            ForEach(names.indices, id: \.self) { i in
+                Button { move(p.id, to: i) } label: { if i == g { Label(names[i], systemImage: "checkmark") } else { Text(names[i]) } }
+            }
+            if g != nil { Divider(); Button("Not assigned") { move(p.id, to: nil) } }
+        } label: {
+            HStack {
+                if let n = p.jerseyNumber?.nilIfBlank { Text("#\(n)").font(.mono(13)).foregroundStyle(ROP.textDim) }
+                Text(p.name).foregroundStyle(ROP.ink)
+                Spacer()
+            }
+            .contentShape(Rectangle())
+        }
+        .accessibilityLabel("\(p.name), \(g.map { names[$0] } ?? "not assigned")")
+        .accessibilityHint("Moves this player")
+    }
+
+    private func group(_ value: (Player) -> String?, label: (String) -> String) {
+        withAnimation { draft = GroupMaker.by(available, count: names.count, maxSize: maxSize, value: value, label: label) }
+    }
+
+    /// Reads the groups back off the list after a drag. A player dropped
+    /// above the first heading joins the first group.
+    private func drag(_ from: IndexSet, _ to: Int) {
+        var now = lines
+        // A heading stays where it is.
+        if let i = from.first, case .heading = now[i] { return }
+        now.move(fromOffsets: from, toOffset: to)
+        var next = names.map { _ in [String]() }
+        var g: Int? = names.isEmpty ? nil : 0
+        for line in now {
+            switch line {
+            case .heading(let i): g = i
+            case .player(let p, _): if let g { next[g].append(p.id) }
+            }
+        }
+        // Players who are out keep the place they were given.
+        let hidden = Set(players.map(\.id)).subtracting(available.map(\.id))
+        for i in draft.indices {
+            let ids = next[i] + draft[i].ids.filter(hidden.contains)
+            // A label like "Lefties" stops being true once a group is changed by hand.
+            if Set(ids) != Set(draft[i].ids) { draft[i].label = "" }
+            draft[i].ids = ids
+        }
+    }
+
+    private func move(_ id: String, to g: Int?) {
+        withAnimation {
+            for i in draft.indices where draft[i].ids.contains(id) && i != g { draft[i].ids.removeAll { $0 == id }; draft[i].label = "" }
+            if let g, !draft[g].ids.contains(id) { draft[g].ids.append(id); draft[g].label = "" }
+        }
+    }
+}
+
+/// Takes the drag handle off the list row it's in.
+private struct NoHandle: UIViewRepresentable {
+    func makeUIView(context: Context) -> UIView { Finder() }
+    func updateUIView(_ v: UIView, context: Context) { v.setNeedsLayout() }
+
+    private final class Finder: UIView {
+        override init(frame: CGRect) { super.init(frame: frame); isUserInteractionEnabled = false }
+        required init?(coder: NSCoder) { fatalError() }
+        override func didMoveToWindow() { super.didMoveToWindow(); clear() }
+        override func layoutSubviews() { super.layoutSubviews(); clear() }
+
+        private func clear() {
+            DispatchQueue.main.async { [weak self] in
+                var v = self?.superview
+                while let now = v, !(now is UICollectionViewListCell) { v = now.superview }
+                if let cell = v as? UICollectionViewListCell, !cell.accessories.isEmpty { cell.accessories = [] }
+            }
+        }
+    }
+}

@@ -151,6 +151,9 @@ private struct LoadedActivity: Decodable {
         let delegatedTo: String?
         let stationUpdatedAt: String?
         let stationUpdatedBy: String?
+        let benchmarkId: String?
+        let benchmarkVersionId: String?
+        let benchmarkSharedOccurrence: Bool?
         let stationEquipment: [Equip]?
     }
     struct Item: Decodable { let position: Int?; let text: String? }
@@ -190,7 +193,7 @@ private struct LoadedActivity: Decodable {
         + "practice_activity_equipment(asset_id),practice_activity_checklist_items(position,text),"
         + "station_blocks(id,rotate,station_duration_seconds,transition_duration_seconds,"
         + "stations(id,position,name,description,coaching_points,library_activity_id,archived_at,team_staff_id,helper_name,sublocation_id,sublocation_name_snapshot,"
-        + "grouping,num_groups,assignments,group_label,delegated_to,station_updated_at,station_updated_by,station_equipment(asset_id)))"
+        + "grouping,num_groups,assignments,group_label,delegated_to,station_updated_at,station_updated_by,benchmark_id,benchmark_version_id,benchmark_shared_occurrence,station_equipment(asset_id)))"
 
     var builder: BuilderActivity {
         func mins(_ s: Int?, _ fallback: Int) -> Int { (s ?? 0) == 0 ? fallback : max(1, Int((Double(s!) / 60).rounded())) }
@@ -222,7 +225,9 @@ private struct LoadedActivity: Decodable {
                                       areaId: $0.sublocationId, areaName: $0.sublocationNameSnapshot,
                                       grouping: $0.grouping ?? "whole", numGroups: $0.numGroups,
                                       assignments: $0.assignments ?? [], groupLabel: $0.groupLabel ?? "",
-                                      delegatedTo: $0.delegatedTo, updatedAt: $0.stationUpdatedAt, updatedBy: $0.stationUpdatedBy) }
+                                      delegatedTo: $0.delegatedTo, updatedAt: $0.stationUpdatedAt, updatedBy: $0.stationUpdatedBy,
+                                      benchmarkId: $0.benchmarkId, benchmarkVersionId: $0.benchmarkVersionId,
+                                      benchmarkShared: $0.benchmarkSharedOccurrence ?? false) }
         }
         return a
     }
@@ -244,6 +249,15 @@ final class BuilderModel: ObservableObject {
     @Published var assets: [PlanAsset] = []
     /// Players already marked out for this practice.
     @Published var out: Set<String> = []
+    /// Coaches marked out for it (team_staff ids).
+    @Published var coachesOut: Set<String> = []
+
+    func loadOut(_ store: AppStore) async {
+        guard let practiceId else { return }
+        let known = await store.knownAbsences(practiceId: practiceId)
+        out = known.players
+        coachesOut = known.coaches ?? []
+    }
     @Published var loading = false
     @Published var saving = false
     @Published var error: String?
@@ -333,7 +347,7 @@ final class BuilderModel: ObservableObject {
             activities = try await loadPlan(api, practiceId)
             rememberStations()
             await loadAssets(api)
-            out = Set(await store.plannedAbsences(practiceIds: [practiceId]).map(\.playerId))
+            await loadOut(store)
         } catch {
             self.error = error.localizedDescription
         }
@@ -424,6 +438,49 @@ final class BuilderModel: ObservableObject {
         }
     }
 
+    /// Another practice's plan, copied in after what's here. Who leads what
+    /// comes along on the same team, and areas at the same location; player
+    /// groups and the scrimmage lineup don't.
+    func addPractice(_ p: Practice, store: AppStore) async {
+        struct Place: Decodable { let locationId: String? }
+        do {
+            let api = try await store.api()
+            async let rows = loadPlan(api, p.id)
+            async let places: [Place] = api.select("practices", ["select": "location_id", "id": "eq.\(p.id)"])
+            let place = try await places.first?.locationId
+            let sameTeam = p.teamId == teamId, sameplace = locationId != nil && place == locationId
+            let staff = store.staff(of: teamId)
+            let head = staff.first { $0.role == "head_coach" }?.id
+            func lead(_ id: String?) -> String? { sameTeam && staff.contains { $0.id == id } ? id : nil }
+            let areas = Set(location?.areas.map(\.id) ?? [])
+            func stays(_ id: String?) -> Bool { sameplace && id.map(areas.contains) == true }
+            var copies: [BuilderActivity] = []
+            for var a in try await rows {
+                a.id = "new:" + UUID().uuidString
+                a.blockId = nil
+                a.groupAssignments = []
+                a.scrimmageRoundsJSON = nil
+                a.coachId = lead(a.coachId) ?? (!sameTeam && !a.isBlock && a.helperName == nil ? head : nil)
+                if !sameTeam { a.helperName = nil }
+                if !stays(a.areaId) { a.areaId = nil; a.areaName = nil }
+                for i in a.stations.indices {
+                    a.stations[i].id = "new:" + UUID().uuidString
+                    a.stations[i].assignments = []
+                    a.stations[i].groupLabel = ""
+                    a.stations[i].delegatedTo = nil
+                    a.stations[i].updatedAt = nil
+                    a.stations[i].updatedBy = nil
+                    a.stations[i].coachId = lead(a.stations[i].coachId)
+                    if !sameTeam { a.stations[i].helperName = nil }
+                    if !stays(a.stations[i].areaId) { a.stations[i].areaId = nil; a.stations[i].areaName = nil }
+                }
+                copies.append(a)
+            }
+            activities += copies
+            await loadAssets(api)   // what these drills need, if it isn't listed yet
+        } catch { self.error = "Couldn't copy that practice. Check your connection." }
+    }
+
     // MARK: Saving
 
     /// Returns the practice id once everything is saved.
@@ -461,7 +518,6 @@ final class BuilderModel: ObservableObject {
                 practiceId = id   // a retry after a later failure updates, never duplicates
             }
             try await saveTree(api, practiceId: pid!, roster: store.players(of: teamId).filter { !out.contains($0.id) })
-            rememberStations()
             baseline = fingerprint
             // The saved practice shows at once; everything else catches up behind.
             await store.reloadPractice(pid!)
@@ -552,7 +608,25 @@ final class BuilderModel: ObservableObject {
             try await api.patch("practice_activities", filter: ["id": "in.(\(gone.joined(separator: ",")))"],
                                 values: ["archived_at": ISO8601DateFormatter().string(from: Date())])
         }
+        let now = activities
         activities = saved
+        rememberStations()
+        guard now != plan else { return }
+        // Something changed while that was being written (a delete tapped just
+        // before Save). Carry it over onto the saved rows, and write it too.
+        activities = now.map { late in
+            guard let i = plan.firstIndex(where: { $0.id == late.id }) else { return late }
+            if late == plan[i] { return saved[i] }
+            var a = late
+            a.id = saved[i].id
+            for n in a.stations.indices {
+                if let old = plan[i].stations.firstIndex(where: { $0.id == a.stations[n].id }), saved[i].stations.indices.contains(old) {
+                    a.stations[n].id = saved[i].stations[old].id
+                }
+            }
+            return a
+        }
+        try await saveTree(api, practiceId: practiceId, roster: roster)
     }
 
     private func activityValues(_ a: BuilderActivity, roster: [Player], snapshot: (String?) -> Any, benchmarkTags: [String: [String]]) -> [String: Any] {
@@ -750,6 +824,10 @@ struct BuilderView: View {
     @State private var confirmDelete = false
     @State private var showDetails: Bool
     @State private var showLeft = false
+    @State private var reordering = false
+    @State private var removing: Removal?
+    /// The station to open the editor on.
+    @State private var editingStation: String?
     @State private var width: CGFloat = 0
     /// iPad with room for the plan and the editor side by side.
     private var wide: Bool { Pad.isPad && width >= 860 }
@@ -757,6 +835,19 @@ struct BuilderView: View {
     @State private var namingTemplate = false
     @State private var templateName = ""
     @State private var templateSaved: String?
+    @State private var markingOut: AbsenceMode?
+
+    /// An activity, or one station of a block, waiting for a yes.
+    fileprivate struct Removal {
+        let activity: BuilderActivity
+        var station: BuilderStation?
+        var title: String { "Delete \(station.map { $0.name.nilIfBlank ?? "this station" } ?? activity.label)?" }
+        var detail: String {
+            if station != nil { return "It comes out of \(activity.label)." }
+            let n = activity.stations.count
+            return n > 0 ? "It comes out of this plan, with its \(n) station\(n == 1 ? "" : "s")." : "It comes out of this plan."
+        }
+    }
 
     enum BuilderSheet: String, Identifiable { case drill, template, benchmark; var id: String { rawValue } }
 
@@ -795,23 +886,33 @@ struct BuilderView: View {
     @ViewBuilder private var sidePanel: some View {
         if let a = editing {
             ActivityEditor(store: store, model: model, activity: a, sport: team?.sport, staff: store.staff(of: model.teamId),
-                           onRemove: { remove(a) }, onClose: { editing = nil }) { apply($0) }
-                .id(a.id)
+                           station: editingStation, onRemove: { remove(Removal(activity: a)) }, onClose: { editing = nil }) { apply($0) }
+                .id(a.id + (editingStation ?? ""))
+                .disabled(model.saving)
         } else {
             DrillChooser(store: store, sport: team?.sport, onPick: addDrill, stays: true, inPanel: true)
         }
     }
 
     /// Opens the editor. Beside the plan, a new activity joins the plan right away.
-    private func edit(_ a: BuilderActivity) {
+    private func edit(_ a: BuilderActivity, station: String? = nil) {
+        guard !reordering else { return }
+        Keyboard.dismiss()
+        editingStation = station
         if wide, !model.activities.contains(where: { $0.id == a.id }) { model.add(a) }
         editing = a
+    }
+
+    private func save() {
+        Keyboard.dismiss()
+        Task { if await model.save(store) != nil { dismiss() } }
     }
 
     private var planColumn: some View {
         NavigationStack {
             List {
                 detailsSection
+                attendanceSection
                 planSection
                 addSection
                 if !model.isNew {
@@ -821,8 +922,9 @@ struct BuilderView: View {
                 }
             }
             .ropForm()
-            // Always: the drag handles are there from the start.
-            .environment(\.editMode, .constant(.active))
+            .disabled(model.saving)
+            .scrollDismissesKeyboard(.interactively)
+            .environment(\.editMode, .constant(reordering ? .active : .inactive))
             .navigationTitle(model.isNew ? "New practice" : "Edit practice")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -838,7 +940,7 @@ struct BuilderView: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(model.saving ? "Saving…" : "Save") {
-                        Task { if await model.save(store) != nil { dismiss() } }
+                        save()
                     }
                     .fontWeight(.bold)
                     .disabled(model.saving || model.loading || model.teamId.isEmpty)
@@ -850,11 +952,12 @@ struct BuilderView: View {
                 case .drill:
                     DrillChooser(store: store, sport: team?.sport, onPick: addDrill, stays: true)
                 case .template:
-                    TemplateChooser(store: store, sport: team?.sport, onStarter: { s in
+                    PlanChooser(store: store, teamId: model.teamId, sport: team?.sport, practiceId: model.practiceId, adding: !model.activities.isEmpty, onStarter: { s in
                         // A length the coach hasn't set follows the plan.
                         if model.activities.isEmpty, model.durationMinutes == 0 || (model.isNew && model.durationMinutes == 90) { model.durationMinutes = s.minutes }
                         model.activities += s.builderActivities(lead: headCoachId)
-                    }) { t in Task { await model.addTemplate(t, store: store) } }
+                    }, onTemplate: { t in Task { await model.addTemplate(t, store: store) } },
+                       onPractice: { p in Task { await model.addPractice(p, store: store) } })
                 case .benchmark:
                     BenchmarkChooser(store: store, teamId: model.teamId, sport: team?.sport) { bm, v in
                         model.add(BuilderActivity(type: "benchmark", name: bm.title, minutes: v.plannedMinutes ?? 10,
@@ -864,8 +967,9 @@ struct BuilderView: View {
             }
             .sheet(item: Binding(get: { wide ? nil : editing }, set: { if !wide { editing = $0 } })) { a in
                 ActivityEditor(store: store, model: model, activity: a, sport: team?.sport, staff: store.staff(of: model.teamId),
-                               onRemove: model.activities.contains { $0.id == a.id } ? { remove(a) } : nil) { apply($0) }
+                               station: editingStation, onRemove: model.activities.contains { $0.id == a.id } ? { remove(Removal(activity: a)) } : nil) { apply($0) }
             }
+            .sheet(item: $markingOut) { AbsencePicker(store: store, mode: $0) { Task { await model.loadOut(store) } } }
             .sheet(isPresented: $addingLocation) {
                 LocationEditor(store: store, location: nil, teamId: model.teamId) { l in
                     model.locations.upsert(l)
@@ -883,10 +987,14 @@ struct BuilderView: View {
             .alert("Couldn't save", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
                 Button("OK", role: .cancel) {}
             } message: { Text(model.error ?? "") }
-            .confirmationDialog("Discard your changes?", isPresented: $confirmDiscard, titleVisibility: .visible) {
+            .ropConfirm("Save this practice?", isPresented: $confirmDiscard, ownCancel: true) {
+                Button("Save") { save() }
                 Button("Discard changes", role: .destructive) { dismiss() }
                 Button("Keep editing", role: .cancel) {}
-            }
+            } message: { Text("You have changes that aren't saved.") }
+            .ropConfirm(removing?.title ?? "", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), presenting: removing) { r in
+                Button("Delete", role: .destructive) { remove(r) }
+            } message: { r in Text(r.detail) }
             .confirmationDialog("Delete this practice?", isPresented: $confirmDelete, titleVisibility: .visible) {
                 Button("Delete practice", role: .destructive) {
                     Task { if await model.deletePractice(store) { dismiss() } }
@@ -994,6 +1102,22 @@ struct BuilderView: View {
                 location].compactMap { $0?.nilIfBlank }.joined(separator: " \u{00B7} ")
     }
 
+    /// Who the plan can count on, above the plan that needs them.
+    @ViewBuilder private var attendanceSection: some View {
+        if !model.loading, !store.players(of: model.teamId).isEmpty {
+            let practice = store.data.practices.first { $0.id == model.practiceId }
+            let stations = model.activities.flatMap(\.stations)
+            let leading = Set(model.activities.compactMap(\.coachId) + stations.compactMap(\.coachId))
+            ROPSection {
+                AttendanceSummary(store: store, teamId: model.teamId, out: KnownAbsences(players: model.out, coaches: model.coachesOut),
+                                  free: stations.isEmpty ? [] : store.coaches(of: model.teamId).filter { !model.coachesOut.contains($0.id) && !leading.contains($0.id) },
+                                  unstaffed: stations.filter { $0.coachId == nil && $0.helperName?.nilIfBlank == nil }.count,
+                                  onEdit: practice.map { p in { markingOut = .forPractice(p) } })
+                .buttonStyle(.borderless)
+            }
+        }
+    }
+
     private var planSection: some View {
         ROPSection {
             if model.activities.isEmpty && !model.loading {
@@ -1001,19 +1125,37 @@ struct BuilderView: View {
                     .font(.barlow(15)).foregroundStyle(ROP.textMuted)
             }
             ForEach(Array(model.activities.enumerated()), id: \.element.id) { i, a in
-                Button { edit(a) } label: {
-                    ActivityRow(number: i + 1, activity: a, startsAt: startTime(of: i), tz: tz)
-                }
-                .buttonStyle(.plain)
+                ActivityRow(number: i + 1, activity: a, startsAt: startTime(of: i), tz: tz, staff: store.staff(of: model.teamId), out: model.coachesOut,
+                            minutes: reordering || (wide && editing?.id == a.id) ? nil : minutes(of: a),
+                            onOpen: { edit(a, station: $0) },
+                            onDeleteStation: reordering ? nil : { removing = Removal(activity: a, station: $0) })
                 .accessibilityAddTraits(wide && editing?.id == a.id ? .isSelected : [])
                 .contextMenu {
                     Button { edit(a) } label: { Label("Edit", systemImage: "pencil") }
-                    Button(role: .destructive) { remove(a) } label: { Label("Remove", systemImage: "trash") }
+                    Button { withAnimation { reordering = true } } label: { Label("Reorder", systemImage: "arrow.up.arrow.down") }
+                    Button(role: .destructive) { removing = Removal(activity: a) } label: { Label("Delete", systemImage: "trash") }
                 }
-                .accessibilityAction(named: "Remove") { remove(a) }
-                .planRow(selected: wide && editing?.id == a.id)
+                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                    Button { removing = Removal(activity: a) } label: { Label("Delete", systemImage: "trash") }.tint(.red)
+                }
+                .accessibilityAction(named: "Delete") { removing = Removal(activity: a) }
+                .planRow(selected: wide && editing?.id == a.id, handle: reordering)
             }
             .onMove { model.activities.move(fromOffsets: $0, toOffset: $1) }
+            .deleteDisabled(true)
+            if !model.activities.isEmpty {
+                HStack {
+                    Text(reordering ? "Drag by the lines on the right." : "Swipe left to delete. Hold for more.")
+                        .font(.barlow(13)).foregroundStyle(ROP.textMuted)
+                    Spacer()
+                    if model.activities.count > 1 {
+                        Button(reordering ? "Done" : "Reorder") { withAnimation { reordering.toggle() } }.buttonStyle(.ropSmallGhost)
+                    }
+                }
+                .listRowBackground(Color.clear).listRowSeparator(.hidden)
+                .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 10))
+                .moveDisabled(true)
+            }
         } header: {
             HStack {
                 SectionLabel("Run of practice")
@@ -1036,9 +1178,20 @@ struct BuilderView: View {
         }
     }
 
-    private func remove(_ a: BuilderActivity) {
-        if editing?.id == a.id { editing = nil }
-        withAnimation { model.activities.removeAll { $0.id == a.id } }
+    private func remove(_ r: Removal) {
+        let id = r.activity.id
+        if editing?.id == id { editing = nil }
+        withAnimation {
+            guard let st = r.station else { model.activities.removeAll { $0.id == id }; return }
+            if let i = model.activities.firstIndex(where: { $0.id == id }) { model.activities[i].stations.removeAll { $0.id == st.id } }
+        }
+    }
+
+    /// The minutes on a row, to change without opening it.
+    private func minutes(of a: BuilderActivity) -> Binding<Int>? {
+        guard !a.isBlock else { return nil }
+        return Binding(get: { model.activities.first { $0.id == a.id }?.minutes ?? a.minutes },
+                       set: { m in if let i = model.activities.firstIndex(where: { $0.id == a.id }) { model.activities[i].minutes = m } })
     }
 
     private var leftLabel: String {
@@ -1123,13 +1276,60 @@ extension BuilderView {
     }
 }
 
+/// Who leads something, or a clear mark that nobody does yet.
+struct LeadLine: View {
+    let name: String?
+    var size: CGFloat = 14
+    /// They lead it, but they've said they can't make it.
+    var out = false
+
+    var body: some View {
+        if let name, out {
+            line("\(name) is out", "person.fill.xmark").font(.barlow(size, .semibold)).foregroundStyle(ROP.caution)
+        } else if let name {
+            line(name, "person.fill").font(.barlow(size)).foregroundStyle(ROP.inkSoft)
+        } else {
+            line("No one assigned yet", "person.fill.questionmark").font(.barlow(size, .semibold)).foregroundStyle(ROP.caution)
+        }
+    }
+
+    private func line(_ text: String, _ icon: String) -> some View {
+        HStack(spacing: 5) { Image(systemName: icon).imageScale(.small).accessibilityHidden(true); Text(text) }
+    }
+}
+
 private struct ActivityRow: View {
     let number: Int
     let activity: BuilderActivity
     let startsAt: Date?
     let tz: TimeZone
+    let staff: [StaffMember]
+    /// Coaches marked out for this practice.
+    let out: Set<String>
+    /// Nil where the length can't be changed from the row.
+    let minutes: Binding<Int>?
+    /// Opens the editor, on one of its stations when given.
+    let onOpen: (String?) -> Void
+    let onDeleteStation: ((BuilderStation) -> Void)?
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .center, spacing: 10) {
+                Button { onOpen(nil) } label: { heading }
+                if let minutes {
+                    MinutesChip(title: "\(activity.label), length", minutes: minutes, slides: false)
+                } else {
+                    Text(PracticeFormat.minutes(activity.totalMinutes)).font(.mono(14, .medium)).foregroundStyle(ROP.field)
+                }
+            }
+            if activity.isBlock {
+                ForEach(activity.stations) { station($0) }
+            }
+        }
+        .buttonStyle(.borderless)
+    }
+
+    private var heading: some View {
         HStack(alignment: .top, spacing: 10) {
             Text("\(number)").font(.condensed(15, .bold)).foregroundStyle(.white)
                 .frame(minWidth: 26, minHeight: 26).background(ROP.field, in: Circle())
@@ -1142,16 +1342,34 @@ private struct ActivityRow: View {
                         Text(PracticeFormat.time(startsAt, in: tz)).font(.mono(12)).foregroundStyle(ROP.textDim)
                     }
                 }
-                Text(activity.label).font(.condensed(18, .bold)).foregroundStyle(ROP.ink)
-                if activity.isBlock {
-                    Text(activity.stations.map { $0.name.nilIfBlank ?? "Station" }.joined(separator: " · "))
-                        .font(.barlow(13)).foregroundStyle(ROP.textMuted).lineLimit(2)
-                }
+                Text(activity.label).font(.condensed(18, .bold)).foregroundStyle(ROP.ink).multilineTextAlignment(.leading)
             }
-            Spacer()
-            Text(PracticeFormat.minutes(activity.totalMinutes)).font(.mono(14, .medium)).foregroundStyle(ROP.field)
+            Spacer(minLength: 0)
         }
         .contentShape(Rectangle())
+    }
+
+    private func station(_ st: BuilderStation) -> some View {
+        HStack(spacing: 0) {
+            Button { onOpen(st.id) } label: {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(st.name.nilIfBlank ?? "Station").font(.barlow(15, .semibold)).foregroundStyle(ROP.ink).multilineTextAlignment(.leading)
+                    LeadLine(name: staff.first { $0.id == st.coachId }?.name.nilIfBlank ?? st.helperName?.nilIfBlank, size: 13,
+                             out: st.coachId.map(out.contains) ?? false)
+                }
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .accessibilityHint("Edits this station")
+            if let onDeleteStation {
+                Button { onDeleteStation(st) } label: {
+                    Image(systemName: "trash").font(.system(size: 14)).foregroundStyle(ROP.textDim)
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                }
+                .accessibilityLabel("Delete \(st.name.nilIfBlank ?? "station")")
+            }
+        }
+        .padding(.leading, 36)
     }
 
     private var kind: String {
@@ -1166,15 +1384,15 @@ private struct ActivityRow: View {
 extension View {
     /// An activity in the plan: a white card with a green edge, which reaches
     /// far enough right to hold the list's own drag handle.
-    func planRow(selected: Bool = false) -> some View {
+    func planRow(selected: Bool = false, handle: Bool = false) -> some View {
         listRowBackground(
             RoundedRectangle(cornerRadius: ROP.radiusLarge).fill(ROP.surface)
                 .overlay(alignment: .leading) { Rectangle().fill(ROP.field).frame(width: 5) }
                 .clipShape(RoundedRectangle(cornerRadius: ROP.radiusLarge))
                 .overlay(RoundedRectangle(cornerRadius: ROP.radiusLarge).strokeBorder(selected ? ROP.field : ROP.border, lineWidth: selected ? 2 : 1))
-                .padding(.horizontal, 10).padding(.vertical, 4))
+                .padding(.leading, 10).padding(.trailing, handle ? 5 : 10).padding(.vertical, 4))
             .listRowSeparator(.hidden)
-            .listRowInsets(EdgeInsets(top: 12, leading: 26, bottom: 12, trailing: 10))
+            .listRowInsets(EdgeInsets(top: 12, leading: 26, bottom: 12, trailing: handle ? 10 : 24))
     }
 }
 
@@ -1192,6 +1410,24 @@ struct AddToPlanSection: View {
         Section {
             VStack(spacing: 8) {
                 Button(action: onLibrary) { Label("Add from library", systemImage: "plus") }.buttonStyle(.ropPrimary)
+                if let onTemplate {
+                    Button(action: onTemplate) {
+                        HStack(spacing: 10) {
+                            Image(systemName: "doc.on.doc").font(.system(size: 17, weight: .semibold)).foregroundStyle(ROP.field).frame(width: 22)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text("Copy a plan").font(.barlow(16, .semibold)).foregroundStyle(ROP.ink)
+                                Text("Ready-made, your templates or past practices").font(.barlow(13)).foregroundStyle(ROP.textMuted)
+                            }
+                            Spacer(minLength: 0)
+                            Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(ROP.textDim)
+                        }
+                        .padding(.horizontal, 12).padding(.vertical, 9).frame(minHeight: 52)
+                        .background(ROP.surface, in: RoundedRectangle(cornerRadius: ROP.radiusMedium))
+                        .overlay(RoundedRectangle(cornerRadius: ROP.radiusMedium).strokeBorder(ROP.field, lineWidth: 1.5))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
                     Button(action: onStations) { tile("Station block", "square.grid.2x2") }
                     if let onBenchmark { Button(action: onBenchmark) { tile("Benchmark", "gauge.with.dots.needle.33percent") } }
@@ -1203,7 +1439,6 @@ struct AddToPlanSection: View {
                     } label: { tile("Practice component", "checklist") }
                     .accessibilityHint("Intro, closer, checklist, water break and more")
                     Button(action: onCustom) { tile("Custom activity", "square.and.pencil") }
-                    if let onTemplate { Button(action: onTemplate) { tile("Start with a plan", "doc.on.doc") } }
                 }
                 .buttonStyle(.plain)
             }
@@ -1233,6 +1468,8 @@ struct ActivityEditor: View {
     @State var activity: BuilderActivity
     let sport: String?
     var staff: [StaffMember] = []
+    /// Opens straight on one of its stations.
+    var station: String?
     /// Takes it out of the plan, when it's already in one.
     var onRemove: (() -> Void)?
     /// Set when shown beside the plan on iPad: every change goes straight in.
@@ -1240,113 +1477,191 @@ struct ActivityEditor: View {
     var onSave: (BuilderActivity) -> Void
     @Environment(\.dismiss) private var dismiss
 
+    /// Screens opened from here. Opened in code, so the keyboard can be put
+    /// away first and doesn't come back up on the way out.
+    private enum Step: Hashable { case station(String), board }
+    @State private var step: Step?
+    @State private var original: BuilderActivity?
+    @State private var added: Set<String> = []
+    @State private var deleting: BuilderStation?
+    @State private var asking = false
+    @State private var confirmRemove = false
+
+    private func open(_ s: Step) { Keyboard.dismiss(); step = s }
+    private var changed: Bool { original != nil && original != activity }
+
     var body: some View {
         NavigationStack {
             List {
                 ROPSection {
                     TextField("Name", text: $activity.name)
-                    if !activity.isBlock {
-                        Stepper(value: $activity.minutes, in: 1...240) {
-                            LabeledContent("Minutes", value: "\(activity.minutes)")
-                        }
-                    }
+                    if !activity.isBlock { MinutesField(title: "Minutes", minutes: $activity.minutes, hint: true) }
                 }
+                if activity.isSimple { DrillWords(description: $activity.description, focus: $activity.coachingPoints) }
+                if activity.isChecklist { ChecklistSteps(items: $activity.items) }
+                if activity.isBlock { stationSections }
                 if !activity.isBlock, !model.isTemplate || model.location != nil {
                     ROPSection {
-                        if !model.isTemplate { LeadPicker(staff: staff, coachId: $activity.coachId, helperName: $activity.helperName) }
+                        if !model.isTemplate { LeadPicker(staff: staff, coachId: $activity.coachId, helperName: $activity.helperName, out: model.coachesOut) }
                         PlanAreaPicker(store: store, model: model, areaId: $activity.areaId, areaName: $activity.areaName)
                     }
                 }
                 if activity.type == "activity" {
-                    ActivityGroupingSection(store: store, model: model, activity: $activity)
-                    ROPSection("Needs") { EquipmentRows(store: store, model: model, selected: $activity.equipment) }
-                }
-                if activity.isBlock {
-                    ROPSection {
-                        Stepper(value: $activity.stationMinutes, in: 1...120) { LabeledContent("Each station", value: "\(activity.stationMinutes) min") }
-                        Toggle("Groups rotate", isOn: $activity.rotate)
-                        if activity.rotate {
-                            Stepper(value: $activity.transitionMinutes, in: 0...15) { LabeledContent("Transition", value: "\(activity.transitionMinutes) min") }
-                        }
-                        LabeledContent("Total", value: PracticeFormat.minutes(activity.totalMinutes))
-                    }
-                    ROPSection("Stations") {
-                        ForEach($activity.stations) { $st in
-                            NavigationLink {
-                                StationEditor(store: store, model: model, sport: sport, staff: staff, station: $st)
-                            } label: {
-                                ValueRow(title: st.name.nilIfBlank ?? "Station", value: summary(st))
-                            }
-                        }
-                        .onDelete { activity.stations.remove(atOffsets: $0) }
-                        .onMove { activity.stations.move(fromOffsets: $0, toOffset: $1) }
-                        Button { activity.stations.append(BuilderStation(name: "Station \(activity.stations.count + 1)")) } label: {
-                            Label("Add station", systemImage: "plus")
-                        }
-                    }
-                    if !players.isEmpty, !activity.stations.isEmpty {
-                        let coming = players.filter { !model.out.contains($0.id) }
-                        let placed = Set(activity.stations.flatMap(\.assignments)).intersection(coming.map(\.id)).count
-                        ROPSection("Players") {
-                            NavigationLink {
-                                GroupBoard(title: whoTitle, names: activity.stations.enumerated().map { "\($0.offset + 1). \($0.element.name.nilIfBlank ?? "Station")" },
-                                           players: players, out: model.out, sport: sport,
-                                           footer: "Leave everyone unassigned to have groups made at random from who's there.",
-                                           groups: stationGroups)
-                            } label: {
-                                ValueRow(title: whoTitle, value: placed == 0 ? "Random when practice starts" : "\(placed) of \(coming.count) players assigned")
-                            }
-                        }
+                    MoreOptions(about: "Groups, equipment", set: optionsSet) {
+                        ActivityGroupingSection(store: store, model: model, activity: $activity)
+                        ROPSection("Needs") { EquipmentRows(store: store, model: model, selected: $activity.equipment) }
                     }
                 } else if activity.isChecklist {
-                    ROPSection("Checklist") {
-                        ForEach(activity.items.indices, id: \.self) { i in
-                            TextField("Step \(i + 1)", text: Binding(get: { activity.items.indices.contains(i) ? activity.items[i] : "" },
-                                                                    set: { if activity.items.indices.contains(i) { activity.items[i] = $0 } }))
-                        }
-                        .onDelete { activity.items.remove(atOffsets: $0) }
-                        .onMove { activity.items.move(fromOffsets: $0, toOffset: $1) }
-                        Button { activity.items.append("") } label: { Label("Add a step", systemImage: "plus") }
-                    }
                     ROPSection("Notes") {
                         TextField("Anything to remember", text: Binding(get: { activity.description ?? "" }, set: { activity.description = $0 }), axis: .vertical)
                             .lineLimit(2...6)
                     }
-                } else if activity.isSimple || (activity.isNew && activity.type == "activity") {
-                    ROPSection("Description") {
-                        TextField("What the players do", text: Binding(get: { activity.description ?? "" }, set: { activity.description = $0 }), axis: .vertical)
-                            .lineLimit(2...8)
-                    }
-                    ROPSection("Coaching focus") {
-                        TextField("Coaching points", text: Binding(get: { activity.coachingPoints ?? "" }, set: { activity.coachingPoints = $0 }), axis: .vertical)
-                            .lineLimit(2...8)
-                    }
                 } else if activity.type == "scrimmage" {
                     ScrimmageRulesSections(json: $activity.scrimmageConfigJSON, hasBoard: activity.scrimmageRoundsJSON != nil)
-                } else {
-                    ROPSection {
-                        Text(setupNote)
-                            .font(.barlow(14)).foregroundStyle(ROP.textMuted)
-                    }
+                } else if !activity.isSimple, !activity.isBlock {
+                    ROPSection { Text(setupNote).font(.barlow(14)).foregroundStyle(ROP.textMuted) }
                 }
-                if let onRemove {
-                    ROPSection { Button("Remove from plan", role: .destructive) { onRemove(); if onClose == nil { dismiss() } } }
+                if onRemove != nil {
+                    ROPSection { Button("Delete from plan", role: .destructive) { Keyboard.dismiss(); confirmRemove = true } }
                 }
             }
             .ropForm()
+            .scrollDismissesKeyboard(.interactively)
             .navigationTitle(activity.isBlock ? "Station block" : activity.label)
             .navigationBarTitleDisplayMode(.inline)
+            .navigationDestination(item: $step) { s in
+                switch s {
+                case .station(let id): stationEditor(id)
+                case .board:
+                    GroupBoard(title: whoTitle, names: activity.stations.enumerated().map { "\($0.offset + 1). \($0.element.name.nilIfBlank ?? "Station")" },
+                               players: players, out: model.out, sport: sport,
+                               footer: "Leave everyone unassigned to have groups made at random from who's there.",
+                               groups: stationGroups)
+                }
+            }
             .toolbar {
-                if onClose == nil { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+                if onClose == nil {
+                    ToolbarItem(placement: .cancellationAction) { Button("Cancel") { if changed { asking = true } else { dismiss() } } }
+                }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { onSave(activity); if let onClose { onClose() } else { dismiss() } }.fontWeight(.bold)
+                    Button("Done") { done() }.fontWeight(.bold)
                         .disabled(activity.isBlock && activity.stations.isEmpty)
                 }
             }
-            .onChange(of: activity) { _, now in
-                if onClose != nil, !(now.isBlock && now.stations.isEmpty) { onSave(now) }
+            .ropConfirm("Delete \(deleting?.name.nilIfBlank ?? "this station")?",
+                        isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting) { st in
+                Button("Delete station", role: .destructive) { withAnimation { activity.stations.removeAll { $0.id == st.id } } }
+            } message: { _ in Text("It comes out of this station block.") }
+        }
+        .interactiveDismissDisabled(changed)
+        .ropConfirm("Keep your changes?", isPresented: $asking, ownCancel: true) {
+            Button("Keep changes") { done() }
+            Button("Discard changes", role: .destructive) { dismiss() }
+            Button("Keep editing", role: .cancel) {}
+        } message: { EmptyView() }
+        .ropConfirm("Delete \(activity.label) from the plan?", isPresented: $confirmRemove) {
+            Button("Delete", role: .destructive) { onRemove?(); if onClose == nil { dismiss() } }
+        }
+        .onAppear {
+            guard original == nil else { return }
+            original = activity
+            if let station { step = .station(station) }
+        }
+        .onChange(of: activity) { _, now in
+            if onClose != nil, !(now.isBlock && now.stations.isEmpty) { onSave(now) }
+        }
+    }
+
+    private func done() {
+        Keyboard.dismiss()
+        onSave(activity)
+        if let onClose { onClose() } else { dismiss() }
+    }
+
+    private var optionsSet: [String] {
+        let gear = AssetKind.allCases.flatMap { model.equipmentNames(activity.equipment, $0) }
+        return [activity.grouping == "partners" ? "Partners" : activity.grouping == "groups" ? "\(activity.numGroups ?? 2) groups" : nil,
+                gear.isEmpty ? nil : gear.joined(separator: ", ")].compactMap { $0 }
+    }
+
+    // MARK: Stations
+
+    @ViewBuilder private var stationSections: some View {
+        ROPSection {
+            MinutesField(title: "Each station", minutes: $activity.stationMinutes, range: 1...120, hint: true)
+            Toggle("Groups rotate", isOn: $activity.rotate)
+            if activity.rotate { MinutesField(title: "Transition", minutes: $activity.transitionMinutes, range: 0...15) }
+            LabeledContent("Total", value: PracticeFormat.minutes(activity.totalMinutes))
+        }
+        ROPSection {
+            ForEach(activity.stations) { st in
+                HStack(spacing: 4) {
+                    Button { open(.station(st.id)) } label: {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(st.name.nilIfBlank ?? "Station").foregroundStyle(ROP.ink)
+                                if !model.isTemplate { LeadLine(name: lead(st)) }
+                                if let text = summary(st) { Text(text).font(.barlow(14)).foregroundStyle(ROP.textMuted).lineLimit(2) }
+                            }
+                            Spacer(minLength: 4)
+                            Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(ROP.textDim)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    Button { Keyboard.dismiss(); deleting = st } label: {
+                        Image(systemName: "trash").font(.system(size: 15)).foregroundStyle(ROP.textMuted)
+                            .frame(width: 44, height: 44).contentShape(Rectangle())
+                    }
+                    .accessibilityLabel("Delete \(st.name.nilIfBlank ?? "station")")
+                }
+                .buttonStyle(.borderless)
+                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                    Button { deleting = st } label: { Label("Delete", systemImage: "trash") }.tint(.red)
+                }
+            }
+            .onMove { activity.stations.move(fromOffsets: $0, toOffset: $1) }
+            Button(action: addStation) { Label("Add station", systemImage: "plus") }
+        } header: { SectionLabel("Stations") } footer: {
+            if activity.stations.count > 1 { Text("Hold a station and drag to change the order.") }
+        }
+        if !players.isEmpty, !activity.stations.isEmpty {
+            let coming = players.filter { !model.out.contains($0.id) }
+            let placed = Set(activity.stations.flatMap(\.assignments)).intersection(coming.map(\.id)).count
+            ROPSection("Players") {
+                Button { open(.board) } label: {
+                    HStack {
+                        ValueRow(title: whoTitle, value: placed == 0 ? "Random when practice starts" : "\(placed) of \(coming.count) players assigned")
+                        Spacer(minLength: 4)
+                        Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(ROP.textDim)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
             }
         }
+    }
+
+    private func addStation() {
+        let st = BuilderStation(name: "Station \(activity.stations.count + 1)")
+        activity.stations.append(st)
+        added.insert(st.id)
+        open(.station(st.id))
+    }
+
+    @ViewBuilder private func stationEditor(_ id: String) -> some View {
+        if let st = activity.stations.first(where: { $0.id == id }) {
+            StationEditor(store: store, model: model, sport: sport, staff: staff, station: st, isNew: added.contains(id)) { now in
+                added.remove(id)
+                if let i = activity.stations.firstIndex(where: { $0.id == id }) { activity.stations[i] = now }
+            } onDelete: {
+                added.remove(id)
+                activity.stations.removeAll { $0.id == id }
+            }
+        }
+    }
+
+    private func lead(_ st: BuilderStation) -> String? {
+        staff.first { $0.id == st.coachId }?.name.nilIfBlank ?? st.helperName?.nilIfBlank
     }
 
     private var players: [Player] { store.players(of: model.teamId) }
@@ -1361,15 +1676,14 @@ struct ActivityEditor: View {
         })
     }
 
-    /// Who leads a station, where, and what it needs.
-    private func summary(_ st: BuilderStation) -> String {
-        let lead = staff.first { $0.id == st.coachId }?.name.nilIfBlank ?? st.helperName?.nilIfBlank
+    /// Who plans a station, where it is, and what it needs.
+    private func summary(_ st: BuilderStation) -> String? {
         let area = model.location?.areas.first { $0.id == st.areaId }?.name ?? st.areaName?.nilIfBlank
         let gear = AssetKind.allCases.flatMap { model.equipmentNames(st.equipment, $0) }
         let planner = st.delegatedTo.map { id in
             (st.isPlanned ? "Planned by " : "Needs planning by ") + (staff.first { $0.id == id }?.name.nilIfBlank ?? "a former coach")
         }
-        return [planner, model.isTemplate ? nil : lead ?? "No lead set", area, gear.isEmpty ? nil : gear.joined(separator: ", ")].compactMap { $0 }.joined(separator: " · ")
+        return [planner, area, gear.isEmpty ? nil : gear.joined(separator: ", ")].compactMap { $0 }.joined(separator: " · ").nilIfBlank
     }
 
     private var setupNote: String {
@@ -1382,63 +1696,3 @@ struct ActivityEditor: View {
     }
 }
 
-// MARK: - Template chooser
-
-private struct TemplateChooser: View {
-    @ObservedObject var store: AppStore
-    let sport: String?
-    var onStarter: (StarterPractice) -> Void
-    var onPick: (PracticeTemplate) -> Void
-    @Environment(\.dismiss) private var dismiss
-    @State private var templates: [PracticeTemplate]?
-    @State private var failed = false
-
-    var body: some View {
-        NavigationStack {
-            Group {
-                List {
-                    ROPSection("Ready-made practices") {
-                        ForEach(StarterPractice.forSport(sport)) { s in
-                            Button { onStarter(s); dismiss() } label: { row(s.name, s.about, s.minutes) }
-                        }
-                    }
-                    ROPSection("Your templates") {
-                        if let templates {
-                            if templates.isEmpty { Text("Templates you make in the Library show up here.").font(.barlow(14)).foregroundStyle(ROP.textDim) }
-                            ForEach(sorted(templates)) { t in
-                                Button { onPick(t); dismiss() } label: { row(t.name, "\(t.activities.count) activities · \(t.sport ?? "General")", t.minutes) }
-                            }
-                        } else if failed {
-                            Text("Couldn't load your templates.").font(.barlow(14)).foregroundStyle(ROP.textDim)
-                        } else { ProgressView() }
-                    }
-                }
-            }
-            .ropForm()
-            .navigationTitle("Start with a plan")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
-        }
-        .task {
-            do { templates = try await store.loadTemplates() } catch { failed = true }
-        }
-    }
-
-    private func row(_ title: String, _ detail: String, _ minutes: Int) -> some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.barlow(16, .semibold)).foregroundStyle(ROP.ink)
-                Text(detail).font(.barlow(13)).foregroundStyle(ROP.textDim).multilineTextAlignment(.leading)
-            }
-            Spacer()
-            Text(PracticeFormat.minutes(minutes)).font(.mono(13)).foregroundStyle(ROP.field)
-        }
-    }
-
-    private func sorted(_ ts: [PracticeTemplate]) -> [PracticeTemplate] {
-        ts.sorted { a, b in
-            let sa = a.sport == sport, sb = b.sport == sport
-            return sa != sb ? sa : a.name.localizedCaseInsensitiveCompare(b.name) == .orderedAscending
-        }
-    }
-}

@@ -151,6 +151,9 @@ private struct PlayersForPractice: View {
     @Environment(\.dismiss) private var dismiss
     @State private var existing: Set<PlannedAbsence> = []
     @State private var selected: Set<String> = []
+    /// Nil when coach absences can't be kept.
+    @State private var coachesWere: Set<String>?
+    @State private var coachesOut: Set<String> = []
     @State private var loaded = false
     @State private var saving = false
     @State private var error: String?
@@ -169,7 +172,16 @@ private struct PlayersForPractice: View {
                         if selected.contains(p.id) { selected.remove(p.id) } else { selected.insert(p.id) }
                     }
                 }
-            } footer: { Text("Players marked out start as absent when the practice begins.") }
+            } header: { SectionLabel("Players") } footer: { Text("Players marked out start as absent when the practice begins.") }
+            if coachesWere != nil {
+                ROPSection("Coaches") {
+                    ForEach(store.coaches(of: practice.teamId)) { c in
+                        CheckRow(title: c.name.nilIfBlank ?? "Coach", detail: c.role == "head_coach" ? "Head coach" : nil, on: coachesOut.contains(c.id)) {
+                            if coachesOut.contains(c.id) { coachesOut.remove(c.id) } else { coachesOut.insert(c.id) }
+                        }
+                    }
+                }
+            }
             if let error { ROPSection { Text(error).foregroundStyle(ROP.danger) } }
         }
         .ropForm()
@@ -184,6 +196,8 @@ private struct PlayersForPractice: View {
         .task {
             existing = Set(await store.plannedAbsences(practiceIds: [practice.id]))
             selected = Set(existing.map(\.playerId))
+            coachesWere = await store.knownAbsences(practiceId: practice.id).coaches
+            coachesOut = coachesWere ?? []
             loaded = true
         }
     }
@@ -195,6 +209,7 @@ private struct PlayersForPractice: View {
                 try await store.setAbsences(Set(selected.map { PlannedAbsence(practiceId: practice.id, playerId: $0) }),
                                             among: roster.map { PlannedAbsence(practiceId: practice.id, playerId: $0.id) },
                                             existing: existing)
+                if let coachesWere { try await store.setCoachAbsences(coachesOut, was: coachesWere, practiceId: practice.id) }
                 onSaved()
             } catch { self.error = "Couldn't save. Please try again." }
             saving = false
