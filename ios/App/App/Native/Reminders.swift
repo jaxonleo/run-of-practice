@@ -111,6 +111,8 @@ extension CuePrefs {
     static func keep(_ setting: ReminderSetting) {
         UserDefaults.standard.set(setting.enabled, forKey: warningOnKey)
         if let m = setting.leadMinutes { UserDefaults.standard.set(m, forKey: warningMinutesKey) }
+        // A locked phone's alert says the minutes out loud.
+        applyToLockedPhone()
     }
 }
 

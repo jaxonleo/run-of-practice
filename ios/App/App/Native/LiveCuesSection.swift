@@ -19,6 +19,7 @@ struct LiveCuesSection: View {
     @AppStorage(CuePrefs.soundKey) private var timeSound = CueSound.whistle
     @AppStorage(CuePrefs.voiceKey) private var voice = AnnouncerVoice.daniel
     @State private var cues = LiveCues()
+    @State private var voices = AnnouncerVoice.choices
 
     private var warningWords: String { "\(CuePrefs.minutesWord(minutes)) remaining." }
 
@@ -33,7 +34,7 @@ struct LiveCuesSection: View {
                 }
                 .disabled(!canChangeWarning)
                 if warningOn {
-                    Stepper(value: Binding(get: { minutes }, set: { minutes = $0; onChange() }), in: CuePrefs.warningChoices) {
+                    Stepper(value: Binding(get: { minutes }, set: { minutes = $0; onChange(); CuePrefs.applyToLockedPhone() }), in: CuePrefs.warningChoices) {
                         Text("\(minutes) min before")
                     }
                     .disabled(!canChangeWarning)
@@ -51,15 +52,15 @@ struct LiveCuesSection: View {
                 Toggle("Voice", isOn: Binding(get: { CuePrefs.voiceOn && allOn && voiceOn }, set: { CuePrefs.setVoice($0); if !$0 { cues.stopAll() } }))
                     .font(.barlow(16, .semibold))
                 if allOn && voiceOn {
-                    Picker("Announcer", selection: Binding(get: { voice }, set: { voice = $0; cues.say(warningWords) })) {
-                        ForEach(AnnouncerVoice.allCases.filter { $0 == voice || $0.installed != nil }, id: \.self) { Text($0.label).tag($0) }
+                    Picker("Announcer", selection: Binding(get: { voice }, set: { voice = $0; CuePrefs.applyToLockedPhone(); cues.say(warningWords) })) {
+                        ForEach(voices, id: \.self) { Text($0.label).tag($0) }
                     }
                     Button { cues.cue(warningOn ? warningSound : timeSound, warningOn ? warningWords : "Time") } label: {
                         Label("Hear it", systemImage: "play.circle")
                     }
                 }
             } footer: {
-                Text("Your \(Pad.deviceName) says how long is left while the live screen is open. When it\u{2019}s locked, alerts play the sound without the voice and follow the silent switch.")
+                Text("You hear the sound and the voice with the live screen open or your \(Pad.deviceName) locked. Locked alerts follow the silent switch. Siri\u{2019}s voice isn\u{2019}t open to other apps, but any natural voice you download in Settings, under Accessibility, shows up here.")
             }
         }
         .onAppear { cues.activate() }

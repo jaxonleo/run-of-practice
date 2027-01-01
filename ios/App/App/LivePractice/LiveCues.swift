@@ -10,15 +10,34 @@ enum CueSound: String, CaseIterable {
     var label: String { rawValue.capitalized }
 }
 
-enum AnnouncerVoice: String, CaseIterable {
-    case daniel, samantha
+/// Daniel and Samantha, which every phone has, or any more natural English
+/// voice the coach has downloaded, by its identifier. Siri's own voice isn't
+/// one iOS lets other apps speak with.
+struct AnnouncerVoice: RawRepresentable, Hashable {
+    let rawValue: String
+    init(rawValue: String) { self.rawValue = rawValue }
 
-    var label: String { rawValue.capitalized }
+    static let daniel = AnnouncerVoice(rawValue: "daniel"), samantha = AnnouncerVoice(rawValue: "samantha")
+    static var choices: [AnnouncerVoice] {
+        let natural = AVSpeechSynthesisVoice.speechVoices()
+            .filter { $0.language.hasPrefix("en") && $0.quality != .default }
+            .sorted { ($0.quality.rawValue, $1.name) > ($1.quality.rawValue, $0.name) }
+        // The best copy of Daniel or Samantha is what those two already use.
+        let used = [daniel, samantha].compactMap { $0.installed?.identifier }
+        return [daniel, samantha].filter { $0.installed != nil } + natural.filter { !used.contains($0.identifier) }.map { AnnouncerVoice(rawValue: $0.identifier) }
+    }
+
+    var label: String {
+        guard self != .daniel, self != .samantha else { return rawValue.capitalized }
+        guard let v = installed else { return "A removed voice" }
+        return v.name.contains("(") ? v.name : "\(v.name) (\(v.quality == .premium ? "Premium" : "Enhanced"))"
+    }
 
     /// The best copy of this voice on the phone (a downloaded enhanced one if
     /// there is one), or nil if it has none.
     var installed: AVSpeechSynthesisVoice? {
-        AVSpeechSynthesisVoice.speechVoices()
+        if self != .daniel, self != .samantha { return AVSpeechSynthesisVoice(identifier: rawValue) }
+        return AVSpeechSynthesisVoice.speechVoices()
             .filter { $0.language.hasPrefix("en") && $0.name.lowercased().split(separator: " ").first.map(String.init) == rawValue }
             .max { $0.quality.rawValue < $1.quality.rawValue }
     }
@@ -32,7 +51,7 @@ enum CuePrefs {
 
     static var isOn: Bool { UserDefaults.standard.object(forKey: onKey) as? Bool ?? true }
     static var sound: CueSound { UserDefaults.standard.string(forKey: soundKey).flatMap(CueSound.init) ?? .whistle }
-    static var voice: AnnouncerVoice { UserDefaults.standard.string(forKey: voiceKey).flatMap(AnnouncerVoice.init) ?? .daniel }
+    static var voice: AnnouncerVoice { UserDefaults.standard.string(forKey: voiceKey).map(AnnouncerVoice.init(rawValue:)) ?? .daniel }
     static var warningSound: CueSound { UserDefaults.standard.string(forKey: warningSoundKey).flatMap(CueSound.init) ?? .beep }
     static var soundOn: Bool { isOn && flag(soundOnKey) }
     /// "No voice" used to be one of the voices.
@@ -79,8 +98,9 @@ enum CuePrefs {
     /// Alerts on a locked phone always name beep.wav and whistle.wav, whether
     /// this app or the server sends them. iOS looks in the app's
     /// Library/Sounds before the app itself, so files there under those names
-    /// play instead: the chosen sound, or silence when sounds are off or the
-    /// live screen is open, which plays its own cues.
+    /// play instead: the chosen sound followed by the announcer's words, either
+    /// one alone, or silence when both are off or the live screen is open,
+    /// which plays its own cues.
     static func applyToLockedPhone() {
         let files = FileManager.default
         guard let library = files.urls(for: .libraryDirectory, in: .userDomainMask).first else { return }
@@ -89,15 +109,25 @@ enum CuePrefs {
         let warning = folder.appendingPathComponent("beep.wav"), time = folder.appendingPathComponent("whistle.wav")
         try? files.removeItem(at: warning)
         try? files.removeItem(at: time)
-        if !soundOn || liveScreenOpen {
+        if liveScreenOpen || (!soundOn && !voiceOn) {
             try? silence.write(to: warning)
             try? silence.write(to: time)
-        } else {
-            for (choice, standard, file) in [(warningSound, CueSound.beep, warning), (sound, .whistle, time)] where choice != standard {
-                if let source = Bundle.main.url(forResource: choice.rawValue, withExtension: "wav") { try? files.copyItem(at: source, to: file) }
+            return
+        }
+        for (choice, standard, words, file) in [(warningSound, CueSound.beep, warningWords, warning), (sound, .whistle, "Time", time)] {
+            if voiceOn {
+                let spoken = SpokenCue(sound: soundOn ? choice : nil, words: words, voice: voice)
+                if let made = spoken.ready { try? files.copyItem(at: made, to: file); continue }
+                // Made once per choice, then used from then on.
+                spoken.make { if $0 { applyToLockedPhone() } }
             }
+            // Until the words are ready, or with the voice off.
+            if !soundOn { try? silence.write(to: file) }
+            else if choice != standard, let source = Bundle.main.url(forResource: choice.rawValue, withExtension: "wav") { try? files.copyItem(at: source, to: file) }
         }
     }
+
+    static var warningWords: String { "\(minutesWord(warningMinutes)) remaining." }
 
     /// Half a second of nothing, as a WAV file (8 kHz, mono, 16-bit).
     private static var silence: Data {
@@ -118,6 +148,90 @@ enum CuePrefs {
         add(size)
         wav.append(Data(count: Int(size)))
         return wav
+    }
+}
+
+/// A cue's sound and the announcer's words in one short file, which is the
+/// only way an alert on a locked phone can speak.
+struct SpokenCue {
+    let sound: CueSound?
+    let words: String
+    let voice: AnnouncerVoice
+
+    /// Synthesizers at work, so each stays alive and none is started twice.
+    private static var making: [URL: AVSpeechSynthesizer] = [:]
+
+    private var file: URL? {
+        guard let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first else { return nil }
+        let name = [sound?.rawValue ?? "voice", voice.installed?.identifier ?? "default", words].joined(separator: "-")
+        return caches.appendingPathComponent("Cues").appendingPathComponent(name.map { $0.isLetter || $0.isNumber ? String($0) : "_" }.joined() + ".wav")
+    }
+
+    var ready: URL? { file.flatMap { FileManager.default.fileExists(atPath: $0.path) ? $0 : nil } }
+
+    /// Calls back on the main queue, saying whether the file is there.
+    func make(_ done: @escaping (Bool) -> Void) {
+        guard let file, Self.making[file] == nil else { return }
+        let synthesizer = AVSpeechSynthesizer()
+        Self.making[file] = synthesizer
+        let u = AVSpeechUtterance(string: words)
+        u.voice = voice.installed ?? AVSpeechSynthesisVoice(language: "en-US")
+        u.rate = AVSpeechUtteranceDefaultSpeechRate * 0.95
+        var spoken: [AVAudioPCMBuffer] = []
+        var finished = false
+        synthesizer.write(u) { buffer in
+            guard let pcm = buffer as? AVAudioPCMBuffer else { return }
+            DispatchQueue.main.async {
+                if pcm.frameLength > 0 { spoken.append(pcm); return }
+                // An empty buffer is the end.
+                guard !finished else { return }
+                finished = true
+                let ok = Self.write(sound: sound, spoken: spoken, to: file)
+                Self.making[file] = nil
+                done(ok)
+            }
+        }
+    }
+
+    private static func write(sound: CueSound?, spoken: [AVAudioPCMBuffer], to file: URL) -> Bool {
+        guard let rate = spoken.first?.format.sampleRate,
+              let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: rate, channels: 1, interleaved: false) else { return false }
+        func convert(_ b: AVAudioPCMBuffer) -> AVAudioPCMBuffer? {
+            let room = AVAudioFrameCount(Double(b.frameLength) * rate / b.format.sampleRate) + 1024
+            guard let c = AVAudioConverter(from: b.format, to: format), let out = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: room) else { return nil }
+            var given = false
+            var error: NSError?
+            c.convert(to: out, error: &error) { _, status in
+                status.pointee = given ? .endOfStream : .haveData
+                defer { given = true }
+                return given ? nil : b
+            }
+            return error == nil ? out : nil
+        }
+        var parts: [AVAudioPCMBuffer] = []
+        if let sound {
+            guard let url = Bundle.main.url(forResource: sound.rawValue, withExtension: "wav"), let source = try? AVAudioFile(forReading: url),
+                  let whole = AVAudioPCMBuffer(pcmFormat: source.processingFormat, frameCapacity: AVAudioFrameCount(source.length)),
+                  (try? source.read(into: whole)) != nil, let fitted = convert(whole) else { return false }
+            parts.append(fitted)
+        }
+        for b in spoken { guard let fitted = convert(b) else { return false }; parts.append(fitted) }
+        // Written beside its place and moved in, so a half-made file is never used.
+        let files = FileManager.default, draft = file.deletingPathExtension().appendingPathExtension("part.wav")
+        do {
+            try files.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? files.removeItem(at: draft)
+            do {
+                let out = try AVAudioFile(forWriting: draft, settings: [
+                    AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: rate, AVNumberOfChannelsKey: 1,
+                    AVLinearPCMBitDepthKey: 16, AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false,
+                ], commonFormat: .pcmFormatFloat32, interleaved: false)
+                for p in parts { try out.write(from: p) }
+            }
+            try? files.removeItem(at: file)
+            try files.moveItem(at: draft, to: file)
+            return true
+        } catch { return false }
     }
 }
 
