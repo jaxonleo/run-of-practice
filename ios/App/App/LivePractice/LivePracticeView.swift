@@ -10,6 +10,8 @@ struct LivePracticeView: View {
     @State private var confirmEnd = false
     @State private var sheet: LiveSheet?
     @State private var showingBoard = false
+    /// The station filling the screen, or nil for all of them.
+    @State private var station: String?
     @AppStorage(BoardPrefs.tvKey) private var boardOnTV = true
     @AppStorage(BoardPrefs.focusKey) private var boardFocus = true
     @AppStorage(BoardPrefs.pointsKey) private var boardPoints = true
@@ -18,6 +20,7 @@ struct LivePracticeView: View {
     enum LiveSheet: Identifiable {
         case overview, note, attendance, scrimmage
         case benchmark(BenchmarkTarget)
+        case preview(PlanActivity)
         var id: String {
             switch self {
             case .overview: return "overview"
@@ -25,6 +28,7 @@ struct LivePracticeView: View {
             case .attendance: return "attendance"
             case .scrimmage: return "scrimmage"
             case .benchmark(let t): return "benchmark-\(t.id)"
+            case .preview(let a): return "preview-\(a.id)"
             }
         }
     }
@@ -43,6 +47,11 @@ struct LivePracticeView: View {
         .background(BoardCaster(store: store, enabled: boardOnTV).frame(width: 1, height: 1).accessibilityHidden(true))
         .fullScreenCover(isPresented: $showingBoard) { PlayerBoardView(store: store) }
         .preferredColorScheme(.dark)
+        // A coach leading a station is taken to it when the stations start, and
+        // stays wherever they go after that.
+        .onChange(of: stationsKey, initial: true) { _, _ in station = nil; goToMyStation() }
+        .onChange(of: store.myStation?.id) { _, _ in if station == nil { goToMyStation() } }
+        .onChange(of: store.current?.id) { _, _ in store.picked = nil }
         .alert("End practice?", isPresented: $confirmEnd) {
             Button("End Practice", role: .destructive) { store.endPractice() }
             Button("Keep going", role: .cancel) {}
@@ -52,10 +61,16 @@ struct LivePracticeView: View {
         .sheet(item: $sheet) { which in
             switch which {
             case .overview: OverviewSheet(store: store)
-            case .note: NoteSheet(store: store)
+            case .note: NoteSheet(store: store, station: station)
             case .attendance: AttendanceSheet(store: store)
             case .scrimmage: ScrimmageBoardSheet(store: store)
             case .benchmark(let t): BenchmarkSheet(store: store, target: t, teamId: store.detail?.teamId ?? "")
+            case .preview(let a):
+                NavigationStack {
+                    ActivityPreview(store: store, activityId: a.id) { sheet = nil }
+                        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { sheet = nil } } }
+                }
+                .preferredColorScheme(.dark)
             }
         }
         .alert("Something went wrong", isPresented: Binding(get: { store.errorMessage != nil }, set: { if !$0 { store.errorMessage = nil } })) {
@@ -63,6 +78,12 @@ struct LivePracticeView: View {
         } message: {
             Text(store.errorMessage ?? "")
         }
+    }
+
+    private var stationsKey: String { "\(store.current?.id ?? "") \(store.inIntro)" }
+
+    private func goToMyStation() {
+        if store.isBlock, !store.inIntro, let mine = store.myStation { station = mine.id }
     }
 
     @ViewBuilder private var content: some View {
@@ -84,19 +105,17 @@ struct LivePracticeView: View {
             header
             HStack(spacing: 0) {
                 VStack(alignment: .leading, spacing: 0) {
-                    sectionTitle("Run of practice").padding(.leading, 20).padding(.top, 10)
-                    OverviewList(store: store).padding(.trailing, 14)
+                    sectionTitle("Run of Practice").padding(.leading, 20).padding(.top, 10)
+                    OverviewList(store: store) { sheet = .preview($0) }.padding(.trailing, 14)
                 }
                 .frame(width: min(320, width * 0.25))
                 divider
                 VStack(spacing: 0) {
+                    VStack(alignment: .leading, spacing: 16) { nowPlaying; clock }.padding(20)
                     ScrollView {
-                        VStack(alignment: .leading, spacing: 20) {
-                            nowPlaying
-                            clock
-                            detailsText
-                        }
-                        .padding(20)
+                        VStack(alignment: .leading, spacing: 16) { detailsText }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 20).padding(.bottom, 20)
                     }
                     controls
                 }
@@ -106,7 +125,7 @@ struct LivePracticeView: View {
                     actionBar(showsPlan: false).padding(.top, 10)
                     ScrollView {
                         VStack(alignment: .leading, spacing: 20) {
-                            if store.isBlock { stationList } else { detailsPeople }
+                            if store.isBlock { stationArea } else { detailsPeople }
                         }
                         .padding(20)
                     }
@@ -121,14 +140,13 @@ struct LivePracticeView: View {
         VStack(spacing: 0) {
             header
             actionBar(showsPlan: true)
+            VStack(alignment: .leading, spacing: 16) { nowPlaying; clock }.padding(.horizontal, 24).padding(.vertical, 14)
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
-                    nowPlaying
-                    clock
-                    if store.isBlock { stationList } else { detailsPeople; detailsText }
+                    if store.isBlock { stationArea } else { detailsText; detailsPeople }
                     upNext
                 }
-                .padding(24)
+                .padding(.horizontal, 24).padding(.bottom, 24)
             }
             controls
         }
@@ -136,25 +154,66 @@ struct LivePracticeView: View {
 
     private var divider: some View { Rectangle().fill(.white.opacity(0.1)).frame(width: 1) }
 
+    /// What's on, the clock and the buttons never leave the screen; only what
+    /// is between them scrolls, when there's more than fits.
     private var phoneLayout: some View {
         VStack(spacing: 0) {
             header
             actionBar(showsPlan: true)
+            VStack(alignment: .leading, spacing: 8) { nowPlaying; phoneClock }
+                .padding(.horizontal, 16).padding(.top, 4).padding(.bottom, 8)
             ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    nowPlaying
-                    clock
-                    if store.isBlock { stationList }
-                    detailsNow
-                    detailsText
-                    detailsGroups
+                VStack(alignment: .leading, spacing: 14) {
+                    if store.isBlock { stationArea } else {
+                        detailsNow
+                        detailsText
+                        detailsGroups
+                    }
                     upNext
                 }
-                .padding(.horizontal, 20)
-                .padding(.vertical, 16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 16).padding(.top, 4).padding(.bottom, 16)
             }
             controls
         }
+    }
+
+    private var phoneClock: some View {
+        VStack(spacing: 8) {
+            HStack(spacing: 8) {
+                Text(clockText)
+                    .font(.system(size: 60, weight: .bold, design: .rounded).monospacedDigit())
+                    .foregroundColor(store.remaining < 0 ? Palette.danger : .white)
+                    .minimumScaleFactor(0.5).lineLimit(1)
+                Spacer(minLength: 0)
+                if store.isController {
+                    roundButton("-1", "Take away a minute") { store.removeMinute() }
+                    Button { store.togglePause() } label: {
+                        Image(systemName: store.isPaused ? "play.fill" : "pause.fill").font(.system(size: 22, weight: .bold))
+                            .frame(width: 56, height: 56).background(Palette.field, in: Circle())
+                    }
+                    .foregroundColor(.white)
+                    .accessibilityLabel(store.isPaused ? "Resume" : "Pause")
+                    roundButton("+1", "Add a minute") { store.addMinute() }
+                }
+            }
+            ProgressView(value: store.progress).tint(store.remaining < 0 ? Palette.danger : Palette.accent)
+            HStack {
+                if store.isPaused { Text("PAUSED").font(.system(size: 13, weight: .heavy)).tracking(1.5).foregroundColor(Palette.caution) }
+                PaceLine(store: store, compact: true)
+            }
+        }
+        .padding(.horizontal, 14).padding(.vertical, 10)
+        .background(Palette.card, in: RoundedRectangle(cornerRadius: 16))
+    }
+
+    private func roundButton(_ title: String, _ label: String, _ act: @escaping () -> Void) -> some View {
+        Button(action: act) {
+            Text(title).font(.system(size: 17, weight: .heavy).monospacedDigit()).frame(width: 46, height: 46)
+                .background(.white.opacity(0.12), in: Circle())
+        }
+        .foregroundColor(.white)
+        .accessibilityLabel(label)
     }
 
     // MARK: Header
@@ -191,8 +250,8 @@ struct LivePracticeView: View {
             Text("LIVE").font(.system(size: 13, weight: .heavy)).tracking(1.5).foregroundColor(Palette.accent)
             Text(store.teamName).font(.system(size: 14, weight: .semibold)).foregroundColor(Palette.muted).lineLimit(1)
         }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 10)
+        .padding(.horizontal, Pad.isPad ? 20 : 16)
+        .padding(.vertical, Pad.isPad ? 10 : 5)
         .clearOfWindowButtons()
     }
 
@@ -232,7 +291,7 @@ struct LivePracticeView: View {
             actionButton(store.presentCount.map { "\($0)/\(store.rosterCount)" } ?? "Attendance", "person.2") { sheet = .attendance }
                 .accessibilityLabel("Attendance")
         }
-        .padding(.horizontal, 20)
+        .padding(.horizontal, Pad.isPad ? 20 : 16)
         .padding(.bottom, 6)
     }
 
@@ -240,32 +299,21 @@ struct LivePracticeView: View {
         Button(action: action) {
             Label(title, systemImage: icon)
                 .font(.system(size: 15, weight: .semibold))
-                .frame(maxWidth: .infinity).frame(height: 40)
+                .frame(maxWidth: .infinity).frame(height: Pad.isPad ? 40 : 30)
         }
         .buttonStyle(.bordered)
         .tint(.white)
     }
 
-    @ViewBuilder private var unplacedNote: some View {
-        let ids = store.unplaced
-        if !ids.isEmpty {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Image(systemName: "person.badge.plus").foregroundColor(Palette.caution)
-                Text("Not in a group: ").font(.system(size: 14, weight: .semibold)).foregroundColor(Palette.caution)
-                    + Text(ids.map(store.playerName).joined(separator: ", ")).font(.system(size: 14)).foregroundColor(.white)
-            }
-        }
-    }
-
     // MARK: Now
 
     private var nowPlaying: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: Pad.isPad ? 6 : 2) {
             Text(store.phaseLabel.uppercased())
                 .font(.system(size: 13, weight: .heavy)).tracking(1.5)
                 .foregroundColor(store.inTransition ? Palette.caution : Palette.accent)
             Text(titleText)
-                .font(.system(size: 34, weight: .black))
+                .font(.system(size: Pad.isPad ? 34 : 28, weight: .black))
                 .foregroundColor(.white)
                 .minimumScaleFactor(0.6)
                 .lineLimit(2)
@@ -385,6 +433,10 @@ struct LivePracticeView: View {
 
     // MARK: Stations
 
+    @ViewBuilder private var stationArea: some View {
+        if station != nil { LiveStationPage(store: store, focus: $station) { sheet = .benchmark($0) } } else { stationList }
+    }
+
     private var stationList: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
@@ -392,14 +444,12 @@ struct LivePracticeView: View {
                 Spacer()
                 presentBadge
             }
-            unplacedNote
-            LazyVGrid(columns: stationColumns, alignment: .leading, spacing: 10) {
-            ForEach(Array(store.stations.enumerated()), id: \.element.id) { i, station in
-                StationCard(number: i + 1, station: station, store: store,
-                            players: store.playersAt(station: i),
-                            focus: store.focus(for: station.id),
-                            record: store.benchmark(for: station.id).map { b in { sheet = .benchmark(b) } })
-            }
+            if let id = store.current?.id { WaitingPlayers(store: store, activityId: id) }
+            LazyVGrid(columns: stationColumns, alignment: .leading, spacing: 8) {
+                ForEach(Array(store.stations.enumerated()), id: \.element.id) { i, st in
+                    StationCard(index: i, station: st, store: store, full: Pad.isPad,
+                                record: store.benchmark(for: st.id).map { b in { sheet = .benchmark(b) } }) { station = st.id }
+                }
             }
         }
     }
@@ -428,30 +478,7 @@ struct LivePracticeView: View {
 
     @ViewBuilder private var detailsGroups: some View {
         if let cur = store.current, !store.isBlock {
-            let groups = store.drillGroups
-            if !groups.isEmpty {
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        sectionTitle(groups.allSatisfy { $0.count <= 2 } ? "Partners" : "Groups")
-                        Spacer()
-                        presentBadge
-                    }
-                    unplacedNote
-                    ForEach(Array(groups.enumerated()), id: \.offset) { i, ids in
-                        HStack(alignment: .firstTextBaseline, spacing: 10) {
-                            Text("\(i + 1)").font(.system(size: 14, weight: .heavy).monospacedDigit())
-                                .foregroundColor(Palette.accent).frame(width: 20, alignment: .leading)
-                            Text(ids.map(store.playerName).joined(separator: ", "))
-                                .font(.system(size: 16, weight: .medium)).foregroundColor(.white)
-                            Spacer(minLength: 0)
-                        }
-                        .padding(.vertical, 10).padding(.horizontal, 12)
-                        .background(Palette.card)
-                        .clipShape(RoundedRectangle(cornerRadius: 10))
-                        .accessibilityElement(children: .combine)
-                    }
-                }
-            }
+            GroupEditor(store: store, activity: cur)
             FocusList(notes: store.focus(for: cur.id), store: store)
         }
     }
@@ -469,17 +496,11 @@ struct LivePracticeView: View {
 
     @ViewBuilder private var detailsText: some View {
         if let cur = store.current, !store.isBlock {
-            if let d = cur.description, !d.isEmpty {
-                textBlock("Description", d)
-            }
-            if let c = cur.coachingPoints, !c.isEmpty {
-                textBlock("Coaching focus", c)
-            }
-            if !cur.checklistItems.isEmpty {
-                textBlock("Checklist", cur.checklistItems.map { "•  " + $0 }.joined(separator: "\n"))
-            }
+            if !cur.checklistItems.isEmpty { LiveChecklist(store: store, activity: cur) }
+            // Short when there are partners to fit under it.
+            LiveWords(focus: cur.coachingPoints, description: cur.description, lines: Pad.isPad ? 6 : store.groups(for: cur.id).isEmpty ? 4 : 2).id(cur.id)
             if !cur.equipmentNames.isEmpty {
-                textBlock("Equipment", cur.equipmentNames.joined(separator: ", "))
+                LiveText("Equipment", cur.equipmentNames.joined(separator: ", "))
             }
         }
     }
@@ -501,13 +522,6 @@ struct LivePracticeView: View {
             .clipShape(RoundedRectangle(cornerRadius: 12))
         }
         .foregroundColor(.white)
-    }
-
-    private func textBlock(_ title: String, _ text: String) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            sectionTitle(title)
-            Text(text).font(.system(size: 17)).foregroundColor(.white)
-        }
     }
 
     @ViewBuilder private var upNext: some View {
@@ -545,6 +559,14 @@ struct LivePracticeView: View {
     // MARK: Controls
 
     private var controls: some View {
+        VStack(spacing: 0) {
+            MovingBar(store: store)
+            buttons
+        }
+        .background(Palette.background.shadow(radius: 8))
+    }
+
+    private var buttons: some View {
         HStack(spacing: 12) {
             Button { store.back() } label: {
                 Image(systemName: "chevron.left").font(.system(size: 22, weight: .bold)).frame(width: 64, height: 64)
@@ -557,19 +579,20 @@ struct LivePracticeView: View {
             Button {
                 if store.isFinalStep { confirmEnd = true } else { store.next() }
             } label: {
-                Text(store.nextLabel)
-                    .font(.system(size: 22, weight: .heavy))
-                    .frame(maxWidth: .infinity).frame(height: 64)
+                VStack(spacing: 1) {
+                    Text(store.nextLabel).font(.system(size: 22, weight: .heavy))
+                    if let next = store.nextDetail { Text(next).font(.system(size: 14, weight: .semibold)).opacity(0.85).lineLimit(1) }
+                }
+                .frame(maxWidth: .infinity).frame(height: 64)
             }
             .buttonStyle(.borderedProminent)
             .tint(store.isFinalStep ? Palette.danger : Palette.field)
             .disabled(!store.isController || store.sending)
             .keyboardShortcut(.rightArrow, modifiers: [])
         }
-        .padding(.horizontal, 20)
-        .padding(.top, 12)
-        .padding(.bottom, 8)
-        .background(Palette.background.shadow(radius: 8))
+        .padding(.horizontal, Pad.isPad ? 20 : 16)
+        .padding(.top, 10)
+        .padding(.bottom, Pad.isPad ? 8 : 4)
     }
 
     private var ended: some View {
@@ -596,83 +619,70 @@ enum Palette {
     static let muted = Color(white: 0.68)
 }
 
-// One station of a block: what it is, who leads it, and who's there now
-// (or heading there, during a rotation) with their focus notes.
+// One station of a block: what it is, who leads it, and who's there now (or
+// heading there, during a rotation). Its heading opens the station.
 private struct StationCard: View {
-    let number: Int
+    let index: Int
     let station: PlanStation
     @ObservedObject var store: LiveStore
-    let players: [String]
-    let focus: [String: String]
+    /// With room (iPad), what to watch for is here too.
+    let full: Bool
     /// Opens the recorder when this station is a benchmark.
     var record: (() -> Void)?
+    var open: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Text("\(number)")
-                    .font(.system(size: 15, weight: .heavy))
-                    .frame(width: 30, height: 30)
-                    .background(Palette.field)
-                    .clipShape(Circle())
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(station.name ?? "Station \(number)").font(.system(size: 18, weight: .bold))
-                    let info = [station.leader, station.sublocations?.name].compactMap { $0 }.filter { !$0.isEmpty }
-                    if !info.isEmpty {
-                        Text(info.joined(separator: "  ·  ")).font(.system(size: 14)).foregroundColor(Palette.muted)
+        let activityId = store.current?.id ?? ""
+        let number = store.groupNumber(atStation: index)
+        VStack(alignment: .leading, spacing: 6) {
+            Button(action: open) {
+                HStack(spacing: 10) {
+                    Text("\(index + 1)").font(.system(size: 14, weight: .heavy)).frame(width: 26, height: 26).background(Palette.field, in: Circle())
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(station.name ?? "Station \(index + 1)").font(.system(size: 17, weight: .bold)).lineLimit(1)
+                        let info = [station.leader, station.sublocations?.name].compactMap { $0 }.filter { !$0.isEmpty }
+                        if !info.isEmpty { Text(info.joined(separator: "  ·  ")).font(.system(size: 14)).foregroundColor(Palette.muted).lineLimit(1) }
                     }
+                    Spacer(minLength: 0)
+                    if record != nil { Image(systemName: "stopwatch").foregroundColor(Palette.accent).accessibilityLabel("Has results to record") }
+                    Image(systemName: "chevron.right").font(.system(size: 13, weight: .bold)).foregroundColor(Palette.muted)
                 }
-                Spacer(minLength: 0)
+                .foregroundColor(.white)
+                .frame(minHeight: 36)
+                .contentShape(Rectangle())
             }
-            if !players.isEmpty {
-                Text(players.map(store.playerName).joined(separator: ", "))
-                    .font(.system(size: 16, weight: .semibold)).foregroundColor(.white)
-                    .accessibilityLabel("Players: \(players.map(store.playerName).joined(separator: ", "))")
-            } else if let detail = store.detail {
+            .buttonStyle(.plain)
+            .accessibilityHint("Opens this station")
+            if store.playersAt(station: index).isEmpty, store.picked == nil, let detail = store.detail {
                 // With no signal, groups are only known for drills already opened.
-                Text(detail.activityId == store.current?.id ? "No group here this round" : store.noSignal ? "Groups show when you're back online" : "Loading groups…").font(.system(size: 14)).foregroundColor(Palette.muted)
+                Text(detail.activityId == activityId ? "No group here this round" : store.noSignal ? "Groups show when you're back online" : "Loading groups…")
+                    .font(.system(size: 14)).foregroundColor(Palette.muted)
             }
-            if let c = station.coachingPoints, !c.isEmpty {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("COACHING FOCUS").font(.system(size: 11, weight: .heavy)).tracking(1.3).foregroundColor(Palette.accent)
-                    Text(c).font(.system(size: 15)).foregroundColor(Color(white: 0.9))
-                }
-            }
-            if !station.equipmentNames.isEmpty {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("EQUIPMENT").font(.system(size: 11, weight: .heavy)).tracking(1.3).foregroundColor(Palette.accent)
-                    Text(station.equipmentNames.joined(separator: ", ")).font(.system(size: 15)).foregroundColor(Color(white: 0.9))
-                }
-            }
-            if let record {
-                Button(action: record) {
-                    Label("Record results", systemImage: "stopwatch")
-                        .font(.system(size: 15, weight: .bold))
-                        .frame(maxWidth: .infinity).frame(height: 42)
-                }
-                .buttonStyle(.borderedProminent).tint(Palette.field)
-            }
-            let notes = players.compactMap { id in focus[id].map { (id, $0) } }
-            if !notes.isEmpty {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("PLAYER FOCUS").font(.system(size: 11, weight: .heavy)).tracking(1.3).foregroundColor(Palette.caution)
-                    ForEach(notes, id: \.0) { id, note in
-                        (Text(store.playerName(id)).bold() + Text("  \(note)"))
-                            .font(.system(size: 15)).foregroundColor(Color(white: 0.9))
+            GroupChips(store: store, activityId: activityId, number: number)
+            if full {
+                if let c = station.coachingPoints, !c.isEmpty { LiveText("Coaching focus", c) }
+                if !station.equipmentNames.isEmpty { LiveText("Equipment", station.equipmentNames.joined(separator: ", ")) }
+                if let record {
+                    Button(action: record) {
+                        Label("Record results", systemImage: "stopwatch").font(.system(size: 15, weight: .bold)).frame(maxWidth: .infinity).frame(height: 42)
                     }
+                    .buttonStyle(.borderedProminent).tint(Palette.field)
                 }
+                let here = store.playersAt(station: index)
+                FocusList(notes: store.focus(for: station.id).filter { here.contains($0.key) }, store: store)
             }
         }
-        .padding(12)
+        .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Palette.card)
         .clipShape(RoundedRectangle(cornerRadius: 12))
+        .groupTarget(store, activityId, number)
     }
 }
 
 // A drill's player focus notes: present players whose focus areas match
 // the drill's skill categories.
-private struct FocusList: View {
+struct FocusList: View {
     let notes: [String: String]
     @ObservedObject var store: LiveStore
 
@@ -701,11 +711,17 @@ private struct FocusList: View {
 /// how much the coach has to make up. Quiet when there's nothing to do.
 struct PaceLine: View {
     @ObservedObject var store: LiveStore
+    /// One line, for the phone.
+    var compact = false
 
     var body: some View {
         if let pace = store.pace {
             let end = pace.end.formatted(date: .omitted, time: .shortened)
-            if pace.minutesBehind > 0 {
+            if pace.minutesBehind > 0, compact {
+                Label("\(pace.minutesBehind) min behind to end at \(end)", systemImage: "clock.badge.exclamationmark")
+                    .font(.system(size: 14, weight: .semibold)).foregroundColor(Palette.caution).lineLimit(1).minimumScaleFactor(0.8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else if pace.minutesBehind > 0 {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     Image(systemName: "clock.badge.exclamationmark").font(.system(size: 17, weight: .bold))
                     VStack(alignment: .leading, spacing: 2) {

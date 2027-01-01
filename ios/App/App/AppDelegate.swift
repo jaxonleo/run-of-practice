@@ -11,6 +11,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         PushRouter.shared.install()
         CuePrefs.applyToLockedPhone()
         WatchBridge.shared.start()
+        LockScreenActions.install()
         return true
     }
 

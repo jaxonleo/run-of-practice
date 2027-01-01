@@ -27,9 +27,22 @@ struct LivePracticeAttributes: ActivityAttributes {
         // server sets it with the "Time" update; optional so older payloads
         // still decode.
         var overtime: Bool?
+        // A question or a notice from the lock screen's buttons. Only ever set
+        // by the app; an update from the server clears it.
+        var prompt: Prompt?
+    }
+
+    struct Prompt: Codable, Hashable {
+        var text: String
+        // The button that goes ahead; none for a notice.
+        var yes: String?
+        // Where the practice was when it was asked.
+        var from: String?
     }
 
     var teamName: String
     var practiceId: String
+    // Whether this phone's coach is running it; others get no buttons.
+    var canControl: Bool?
 }
 #endif

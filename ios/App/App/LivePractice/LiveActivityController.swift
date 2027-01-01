@@ -1,5 +1,6 @@
 import ActivityKit
 import Foundation
+import UIKit
 import UserNotifications
 
 // Keeps the lock screen / Dynamic Island Live Activity in step with the
@@ -27,12 +28,14 @@ final class LiveActivityController {
     // lock screen itself (live_control_register_push, kind live_activity).
     var onPushToken: ((String) -> Void)?
 
-    func update(teamName: String, practiceId: String, state: LivePracticeAttributes.ContentState) {
+    func update(teamName: String, practiceId: String, canControl: Bool, state: LivePracticeAttributes.ContentState) {
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+        // Control changed hands: the buttons come or go with a new activity.
+        if let old = activity, old.attributes.canControl != canControl, UIApplication.shared.applicationState == .active { end() }
         if activity == nil {
             // One practice, one activity: reuse ours after a relaunch, end any other.
             for existing in Activity<LivePracticeAttributes>.activities {
-                if existing.attributes.practiceId == practiceId, activity == nil {
+                if existing.attributes.practiceId == practiceId, existing.attributes.canControl == canControl, activity == nil {
                     activity = existing
                     watchPushToken(existing)
                 } else {
@@ -41,7 +44,7 @@ final class LiveActivityController {
             }
         }
         if activity == nil {
-            let attributes = LivePracticeAttributes(teamName: teamName, practiceId: practiceId)
+            let attributes = LivePracticeAttributes(teamName: teamName, practiceId: practiceId, canControl: canControl)
             let content = ActivityContent(state: state, staleDate: nil)
             // Push updates need the push entitlement (a signed build); without
             // it the request throws, so fall back to app-driven updates only.

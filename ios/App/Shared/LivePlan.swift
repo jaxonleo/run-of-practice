@@ -89,6 +89,17 @@ struct LivePlan {
         return "Next"
     }
 
+    /// What Next goes to, when that has a name of its own.
+    var nextDetail: String? {
+        if isFinalStep { return nil }
+        if isBlock && (inIntro || (blockRotates && rotation < stations.count - 1)) { return nil }
+        if isScrimmage {
+            if inIntro { return nil }
+            if scrimmageRound < scrimmageRoundCount - 1 { return "\(current?.scrimmageConfig?.roundLabel ?? "Round") \(scrimmageRound + 2)" }
+        }
+        return activities.indices.contains(index + 1) ? activities[index + 1].name : nil
+    }
+
     var upNext: [PlanActivity] { Array(activities.dropFirst(index + 1).prefix(3)) }
 
     // Short title for small spaces (watch, lock screen): the current

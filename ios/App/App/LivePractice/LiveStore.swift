@@ -29,6 +29,26 @@ final class LiveStore: ObservableObject {
     @Published private(set) var sending = false
     @Published var errorMessage: String?
 
+    // Who's with whom (LiveGroups.swift).
+    /// This coach's own rows on the team, to know which station is theirs.
+    var myStaffIds: Set<String> = []
+    /// Coaches who can be picked to lead something; empty when this coach can't change the plan.
+    var coaches: [StaffMember] = []
+    /// Moves made here that the server doesn't have yet, per activity.
+    @Published var groupEdits: [String: [GroupEdit]] = [:]
+    /// Groups of activities other than the current one, as last read.
+    @Published var planGroups: [String: [LiveGroup]] = [:]
+    /// The player picked up to be moved.
+    @Published var picked: String?
+    /// Checklist steps ticked on this phone.
+    @Published var ticked: Set<String> = []
+    var savingGroups: Set<String> = []
+    /// Goes up with each save, so a read that began before it is ignored.
+    var groupGeneration = 0
+    /// Arrived late and still to be given a place in later drills.
+    var latecomers: Set<String> = []
+    private var savingMarks = false
+
     var onClose: (@MainActor (String) -> Void)?
     /// The native app shows its own end-of-practice screen (title and a
     /// general note) when the practice ends, here or on another device; the
@@ -178,6 +198,7 @@ final class LiveStore: ObservableObject {
                 if round % 5 == 0 || self.detail?.activityId != self.session?.currentPracticeActivityId {
                     await self.loadDetail()
                 }
+                await self.sendWaiting()
                 round += 1
                 try? await Task.sleep(nanoseconds: 2_000_000_000)
             }
@@ -241,6 +262,7 @@ final class LiveStore: ObservableObject {
     private func obtainControlToken() async {
         if let token: String = try? await api.rpc("create_live_control_token", ["p_session_id": sessionId]) {
             controlToken = token
+            ControlCredential.save(.init(token: token, practiceId: practiceId, userId: userId))
             publishToWatch()
             UIApplication.shared.registerForRemoteNotifications()
             let queued = pendingPush
@@ -288,13 +310,16 @@ final class LiveStore: ObservableObject {
     }
 
     func loadDetail() async {
+        let generation = groupGeneration
         do {
-            let d: LiveDetail
+            var d: LiveDetail
             if let controlToken {
                 d = try await tokenAPI.rpc("live_control_detail", ["p_token": controlToken])
             } else {
                 d = try await api.rpc("live_session_detail", ["p_session_id": sessionId])
             }
+            // Read while groups were being saved: what's on screen is newer.
+            if generation != groupGeneration || !savingGroups.isEmpty, let now = detail, now.activityId == d.activityId { d.groups = now.groups }
             if d != detail { detail = d }
         } catch {
             // Keep the last groups on screen; the next poll tries again.
@@ -305,10 +330,13 @@ final class LiveStore: ObservableObject {
 
     func playerName(_ id: String) -> String { detail?.players[id]?.short ?? "Player" }
 
+    /// For the group edits in LiveGroups.swift.
+    func setCurrentGroups(_ groups: [LiveGroup]) { detail?.groups = groups }
+
     /// A drill's groups (partners/groups), present players only.
     var drillGroups: [[String]] {
-        guard let d = detail, d.activityId == current?.id, !isBlock else { return [] }
-        return d.groups.map { $0.playerIds.filter { status(of: $0) == "present" } }.filter { !$0.isEmpty }
+        guard let id = current?.id, !isBlock else { return [] }
+        return groups(for: id).map { $0.playerIds.filter { status(of: $0) == "present" } }.filter { !$0.isEmpty }
     }
 
     /// Station block: the round whose placement to show (during a rotation,
@@ -318,12 +346,17 @@ final class LiveStore: ObservableObject {
     /// Who's at station i in that round: group (i - round) mod n, the same
     /// mapping as CommandScreen's rotatedStations.
     func playersAt(station i: Int) -> [String] {
-        guard let d = detail, d.activityId == current?.id, isBlock else { return [] }
+        guard let id = current?.id, isBlock else { return [] }
         let n = stations.count
         guard n > 0 else { return [] }
-        let r = blockRotates ? placementRound : 0
-        let groupNumber = ((i - r % n) % n + n) % n + 1
-        return (d.groups.first { $0.groupNumber == groupNumber }?.playerIds ?? []).filter { status(of: $0) == "present" }
+        let number = groupNumber(atStation: i)
+        return (groups(for: id).first { $0.groupNumber == number }?.playerIds ?? []).filter { status(of: $0) == "present" }
+    }
+
+    /// The group at station i now, or heading there during a rotation.
+    func groupNumber(atStation i: Int) -> Int {
+        let n = max(1, stations.count), r = blockRotates ? placementRound : 0
+        return ((i - r % n) % n + n) % n + 1
     }
 
     /// Focus notes (player id -> note) for the current drill or a station.
@@ -355,11 +388,7 @@ final class LiveStore: ObservableObject {
     }
 
     /// Present players in no group of the current activity (late arrivals).
-    var unplaced: [String] {
-        guard let d = detail, d.activityId == current?.id, !d.groups.isEmpty else { return [] }
-        let grouped = Set(d.groups.flatMap(\.playerIds))
-        return roster.filter { status(of: $0) == "present" && !grouped.contains($0) }
-    }
+    var unplaced: [String] { current.map { unplaced(in: $0.id) } ?? [] }
 
     /// One attendance change: a new session_attendance row (the latest row
     /// per player wins, as on the website and the helper screen). Uses the
@@ -368,17 +397,35 @@ final class LiveStore: ObservableObject {
         guard status(of: playerId) != newStatus else { return }
         pendingStatus[playerId] = newStatus
         if isSample { return }
-        Task {
+        if newStatus == "present" { latecomers.insert(playerId) } else { latecomers.remove(playerId) }
+        Task { await saveMarks(); await placeLatecomers() }
+    }
+
+    /// Without signal a mark stays on this phone and goes out when it's back.
+    private func saveMarks() async {
+        guard !savingMarks else { return }
+        savingMarks = true
+        defer { savingMarks = false }
+        while let (id, mark) = pendingStatus.first {
             do {
                 let _: [IgnoredValue] = try await api.insert("session_attendance", [
-                    "session_id": sessionId, "player_id": playerId, "status": newStatus, "marked_by": userId,
+                    "session_id": sessionId, "player_id": id, "status": mark, "marked_by": userId,
                 ], select: "id")
-                await loadDetail()
+                detail?.statuses = (detail?.statuses ?? [:]).merging([id: mark]) { $1 }
             } catch {
-                errorMessage = "Couldn't save attendance. Check your connection."
+                if LiveOfflineQueue.isConnection(error) { return }
+                errorMessage = "Couldn't save attendance. Try again."
             }
-            pendingStatus[playerId] = nil
+            if pendingStatus[id] == mark { pendingStatus[id] = nil }
         }
+    }
+
+    /// Anything done without signal that isn't on the server yet.
+    private func sendWaiting() async {
+        guard syncHealthy, session?.status == "active" else { return }
+        if !pendingStatus.isEmpty { await saveMarks() }
+        if !latecomers.isEmpty { await placeLatecomers() }
+        for id in groupEdits.keys { await saveGroups(id) }
     }
 
     // MARK: Notes
@@ -432,7 +479,7 @@ final class LiveStore: ObservableObject {
     /// The plan as the server's live updates last sent it.
     private var serverPlan: [PlanActivity] = []
 
-    private func loadPlan(quietly: Bool = false) async {
+    func loadPlan(quietly: Bool = false) async {
         do {
             let select = PlanActivity.selectColumns
             let acts: [PlanActivity] = try await api.select("practice_activities", [
@@ -476,6 +523,7 @@ final class LiveStore: ObservableObject {
         if row != session { session = row }
         if row.status != "active" {
             cues.stopAll()
+            ControlCredential.clear()
             LockedCues.clear()
             if #available(iOS 16.2, *) { (activityController as? LiveActivityController)?.end() }
             UIApplication.shared.isIdleTimerDisabled = false
@@ -648,6 +696,7 @@ final class LiveStore: ObservableObject {
     var canGoBack: Bool { plan.canGoBack }
     var phaseLabel: String { plan.phaseLabel }
     var nextLabel: String { plan.nextLabel }
+    var nextDetail: String? { plan.nextDetail }
     var upNext: [PlanActivity] { plan.upNext }
 
     /// No answer from the server for a while, or taps still waiting to reach it.
@@ -657,19 +706,8 @@ final class LiveStore: ObservableObject {
     // MARK: Lock screen
 
     private func syncLiveActivity() {
-        let p = plan
-        guard #available(iOS 16.2, *), let controller = activityController as? LiveActivityController,
-              let end = p.phaseEnd else { return }
-        let state = LivePracticeAttributes.ContentState(
-            title: p.displayTitle,
-            phaseLabel: p.phaseLabel,
-            phaseEnd: end,
-            phaseStart: end.addingTimeInterval(-Double(p.phaseSeconds)),
-            pausedRemaining: p.isPaused ? Int(p.remaining.rounded()) : nil,
-            nextUp: p.upNext.first?.name,
-            inTransition: p.inTransition,
-            overtime: !p.isPaused && p.remaining < 0)
-        controller.update(teamName: teamName, practiceId: practiceId, state: state)
+        guard #available(iOS 16.2, *), let controller = activityController as? LiveActivityController, let state = plan.activityState else { return }
+        controller.update(teamName: teamName, practiceId: practiceId, canControl: isController, state: state)
     }
 
     private func scheduleLockedCues() {
@@ -700,10 +738,7 @@ final class LiveStore: ObservableObject {
 
 // live_session_detail / live_control_detail.
 struct LiveDetail: Decodable, Equatable {
-    struct Group: Decodable, Equatable {
-        let groupNumber: Int
-        let playerIds: [String]
-    }
+    typealias Group = LiveGroup
     struct Person: Decodable, Equatable {
         let firstName: String?
         let lastInitial: String?
@@ -718,9 +753,9 @@ struct LiveDetail: Decodable, Equatable {
     let teamId: String?
     let presentIds: [String]
     /// Latest attendance per player (present / absent / left_early).
-    let statuses: [String: String]?
+    var statuses: [String: String]?
     let players: [String: Person]
-    let groups: [Group]
+    var groups: [Group]
     let focus: [String: [String: String]]
     /// The current scrimmage's board (names already resolved), if it is one.
     let scrimmage: ScrimmageBoard?

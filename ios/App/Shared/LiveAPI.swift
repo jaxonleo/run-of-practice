@@ -210,6 +210,8 @@ struct PlanStation: Decodable, Equatable, Identifiable {
     let coach: PersonName?
     let sublocations: PlaceName?
     var stationEquipment: [PlanEquipment]?
+    /// The coach leading it, to match with whoever is signed in.
+    var teamStaffId: String? = nil
 
     var leader: String? {
         if let c = coach?.full, !c.isEmpty { return c }
@@ -302,6 +304,7 @@ struct PlanActivity: Decodable, Equatable, Identifiable {
             let theirs = full.stationBlocks?.stations ?? []
             a.stationBlocks?.stations = mine.map { station in
                 var st = station
+                if st.teamStaffId == nil { st.teamStaffId = theirs.first { $0.id == st.id && $0.coach == st.coach }?.teamStaffId }
                 if st.stationEquipment == nil { st.stationEquipment = theirs.first { $0.id == st.id }?.stationEquipment }
                 return st
             }
@@ -314,7 +317,7 @@ struct PlanActivity: Decodable, Equatable, Identifiable {
         + "sublocations(name),coach:team_staff!practice_activities_team_staff_id_fkey(first_name,last_name),"
         + "practice_activity_equipment(assets(name)),practice_activity_checklist_items(position,text),"
         + "station_blocks(rotate,station_duration_seconds,transition_duration_seconds,"
-        + "stations(id,position,name,description,coaching_points,helper_name,group_label,archived_at,"
+        + "stations(id,position,name,description,coaching_points,team_staff_id,helper_name,group_label,archived_at,"
         + "coach:team_staff!stations_team_staff_id_fkey(first_name,last_name),sublocations(name),"
         + "station_equipment(assets(name))))"
 
@@ -339,6 +342,10 @@ struct PlanActivity: Decodable, Equatable, Identifiable {
         let s = (seconds ?? 0) == 0 ? fallback : seconds!
         return Int((Double(s) / 60).rounded()) * 60
     }
+}
+
+extension PlanActivity: Hashable {
+    func hash(into hasher: inout Hasher) { hasher.combine(id) }
 }
 
 struct IgnoredValue: Decodable {

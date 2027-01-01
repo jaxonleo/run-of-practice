@@ -1,4 +1,5 @@
 import ActivityKit
+import AppIntents
 import SwiftUI
 import WidgetKit
 
@@ -44,9 +45,7 @@ struct LivePracticeActivityWidget: Widget {
                             .font(.system(size: 20, weight: .black))
                             .lineLimit(1)
                         PhaseProgress(state: context.state)
-                        if let next = context.state.nextUp {
-                            Text("Up next: \(next)").font(.system(size: 13)).foregroundColor(Palette.muted).lineLimit(1)
-                        }
+                        Controls(context: context)
                     }
                     .padding(.horizontal, 4)
                 }
@@ -124,28 +123,70 @@ private struct LockScreenView: View {
     let context: ActivityViewContext<LivePracticeAttributes>
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text(context.state.phaseLabel.uppercased())
-                    .font(.system(size: 12, weight: .heavy)).tracking(1.2)
-                    .foregroundColor(context.state.inTransition ? Palette.caution : Palette.accent)
-                Spacer()
-                Text(context.attributes.teamName)
-                    .font(.system(size: 12, weight: .semibold)).foregroundColor(Palette.muted).lineLimit(1)
+        VStack(alignment: .leading, spacing: 7) {
+            if context.state.prompt == nil {
+                HStack {
+                    Text(context.state.phaseLabel.uppercased())
+                        .font(.system(size: 12, weight: .heavy)).tracking(1.2)
+                        .foregroundColor(context.state.inTransition ? Palette.caution : Palette.accent)
+                        .layoutPriority(1)
+                    Spacer()
+                    Text(context.state.nextUp.map { "Up next: \($0)" } ?? context.attributes.teamName)
+                        .font(.system(size: 12, weight: .semibold)).foregroundColor(Palette.muted)
+                }
+                .lineLimit(1)
             }
             HStack(alignment: .firstTextBaseline) {
                 Text(context.state.title)
                     .font(.system(size: 22, weight: .black)).foregroundColor(.white)
-                    .lineLimit(2).minimumScaleFactor(0.7)
+                    .lineLimit(1).minimumScaleFactor(0.7)
                 Spacer(minLength: 12)
-                Clock(state: context.state, size: 34)
+                Clock(state: context.state, size: 32)
             }
-            PhaseProgress(state: context.state)
-            if let next = context.state.nextUp {
-                Text("Up next: \(next)").font(.system(size: 14)).foregroundColor(Palette.muted).lineLimit(1)
+            if context.state.prompt == nil { PhaseProgress(state: context.state) }
+            Controls(context: context)
+        }
+        .padding(.horizontal, 16).padding(.vertical, 12)
+    }
+}
+
+// Pause, a minute more and Next, usable without unlocking. Next asks before
+// it moves the practice (LockScreenActions). iOS doesn't let an app answer a
+// press and hold on the lock screen, so the question does that job. In the
+// Dynamic Island a press and hold opens the same buttons.
+private struct Controls: View {
+    let context: ActivityViewContext<LivePracticeAttributes>
+    private var id: String { context.attributes.practiceId }
+
+    var body: some View {
+        if let prompt = context.state.prompt {
+            VStack(alignment: .leading, spacing: 7) {
+                Text(prompt.text).font(.system(size: 17, weight: .bold)).foregroundColor(.white).lineLimit(1).minimumScaleFactor(0.7)
+                HStack(spacing: 8) {
+                    // Yes is away from where Next was, so a double touch can't skip ahead.
+                    if let yes = prompt.yes { button("go", from: prompt.from ?? "", fill: Palette.field) { Text(yes) } }
+                    button("cancel", fill: .white.opacity(0.16)) { Text(prompt.yes == nil ? "OK" : "Not yet") }
+                }
+            }
+        } else if context.attributes.canControl != false {
+            HStack(spacing: 8) {
+                button("pause", fill: .white.opacity(0.16), width: 60) {
+                    Image(systemName: context.state.pausedRemaining == nil ? "pause.fill" : "play.fill")
+                        .accessibilityLabel(context.state.pausedRemaining == nil ? "Pause" : "Resume")
+                }
+                button("add", fill: .white.opacity(0.16), width: 76) { Text("+1 min").accessibilityLabel("Add a minute") }
+                button("ask", fill: Palette.field) { Label("Next", systemImage: "forward.end.fill") }
             }
         }
-        .padding(16)
+    }
+
+    private func button(_ step: String, from: String = "", fill: Color, width: CGFloat? = nil, @ViewBuilder label: () -> some View) -> some View {
+        Button(intent: LockScreenIntent(step, practiceId: id, from: from)) {
+            label().font(.system(size: 16, weight: .bold)).foregroundColor(.white).lineLimit(1)
+                .frame(maxWidth: width ?? .infinity).frame(height: 38)
+                .background(fill, in: Capsule())
+        }
+        .buttonStyle(.plain)
     }
 }
 
@@ -200,6 +241,7 @@ private struct PhaseProgress: View {
 // Same colors as the app's live screen (LivePracticeView.swift).
 private enum Palette {
     static let background = Color(red: 0.03, green: 0.11, blue: 0.067)
+    static let field = Color(red: 0.176, green: 0.416, blue: 0.31)
     static let accent = Color(red: 0.32, green: 0.72, blue: 0.53)
     static let caution = Color(red: 0.96, green: 0.62, blue: 0.2)
     static let muted = Color(white: 0.68)

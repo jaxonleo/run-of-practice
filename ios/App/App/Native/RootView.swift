@@ -201,7 +201,7 @@ final class LivePresenter: ObservableObject {
         if session.inSetup {
             openSetup(sessionId: session.id, practice: practice, store: store)
         } else {
-            await openLive(sessionId: session.id, practice: practice, teamName: store.team(practice.teamId)?.name ?? "", userId: store.userId)
+            await openLive(sessionId: session.id, practice: practice, store: store)
         }
     }
 
@@ -213,7 +213,7 @@ final class LivePresenter: ObservableObject {
         if result.session.setupConfirmedAt == nil {
             openSetup(sessionId: result.session.id, practice: practice, store: store)
         } else {
-            await openLive(sessionId: result.session.id, practice: practice, teamName: store.team(practice.teamId)?.name ?? "", userId: store.userId)
+            await openLive(sessionId: result.session.id, practice: practice, store: store)
         }
         await store.refresh()
     }
@@ -224,17 +224,20 @@ final class LivePresenter: ObservableObject {
                                players: store.players(of: practice.teamId), staff: store.staff(of: practice.teamId), userId: store.userId, canPlan: store.canPlan(teamId: practice.teamId))
         setup.onStarted = { [weak self, weak store] in
             guard let self, let store else { return }
-            Task { await self.openLive(sessionId: sessionId, practice: practice, teamName: store.team(practice.teamId)?.name ?? "", userId: store.userId, replacing: true) }
+            Task { await self.openLive(sessionId: sessionId, practice: practice, store: store, replacing: true) }
         }
         setup.onClose = { [weak self] in self?.close() }
         flow = Flow(id: practice.id, screen: .setup(setup))
         setup.start()
     }
 
-    private func openLive(sessionId: String, practice: Practice, teamName: String, userId: String, replacing: Bool = false) async {
+    private func openLive(sessionId: String, practice: Practice, store: AppStore, replacing: Bool = false) async {
         guard flow == nil || replacing, let token = try? await AuthModel.shared.accessToken() else { return }
         let api = LiveAPI(baseURL: AppConfig.supabaseURL, anonKey: AppConfig.anonKey, accessToken: token)
-        let s = LiveStore(api: api, userId: userId, sessionId: sessionId, practiceId: practice.id, teamName: teamName)
+        let s = LiveStore(api: api, userId: store.userId, sessionId: sessionId, practiceId: practice.id, teamName: store.team(practice.teamId)?.name ?? "")
+        let staff = store.staff(of: practice.teamId)
+        s.myStaffIds = Set(staff.filter { $0.userId?.lowercased() == store.userId }.map(\.id))
+        if store.canPlan(teamId: practice.teamId) { s.coaches = staff.filter { ["head_coach", "assistant_coach"].contains($0.role ?? "") } }
         s.onClose = { [weak self] _ in self?.close() }
         s.showsEndScreen = true
         s.schedule = (practice.date, practice.scheduledDurationMinutes)

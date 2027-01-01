@@ -9,56 +9,38 @@ import SwiftUI
 struct OverviewSheet: View {
     @ObservedObject var store: LiveStore
     @Environment(\.dismiss) private var dismiss
+    @State private var preview: PlanActivity?
 
     var body: some View {
         NavigationStack {
-            OverviewList(store: store) { dismiss() }
-                .navigationTitle("Run of practice")
+            OverviewList(store: store) { preview = $0 }
+                .navigationTitle("Run of Practice")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+                .navigationDestination(item: $preview) { act in
+                    ActivityPreview(store: store, activityId: act.id) { dismiss() }
+                        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+                }
         }
         .preferredColorScheme(.dark)
     }
 }
 
-/// The whole plan, a tap from any activity: a sheet on iPhone, always beside
-/// the clock on a wide iPad.
+/// The whole plan; a tap looks at any activity without moving the practice.
+/// A sheet on iPhone, always beside the clock on a wide iPad.
 struct OverviewList: View {
     @ObservedObject var store: LiveStore
-    var onJump: () -> Void = {}
-    @State private var jumpTarget: PlanActivity?
+    var open: (PlanActivity) -> Void
 
     var body: some View {
-            List {
-                ForEach(Array(store.activities.enumerated()), id: \.element.id) { i, act in
-                    Button {
-                        if i != store.index && store.isController { jumpTarget = act }
-                    } label: {
-                        row(i, act)
-                    }
+        List {
+            ForEach(Array(store.activities.enumerated()), id: \.element.id) { i, act in
+                Button { open(act) } label: { row(i, act) }
                     .listRowBackground(i == store.index ? Palette.field.opacity(0.35) : Palette.card)
-                    .disabled(i == store.index || !store.isController)
-                    // On the row itself, so on iPad the question points at it.
-                    .confirmationDialog("Jump to \(act.name ?? "this activity")?", isPresented: Binding(
-                        get: { jumpTarget?.id == act.id }, set: { if !$0 { jumpTarget = nil } }), titleVisibility: .visible) {
-                        Button("Jump") {
-                            store.jump(to: act.id)
-                            jumpTarget = nil
-                            onJump()
-                        }
-                    } message: {
-                        Text("Its clock starts now, for everyone.")
-                    }
-                }
             }
-            .scrollContentBackground(.hidden)
-            .background(Palette.background)
-            .safeAreaInset(edge: .bottom) {
-                if !store.isController {
-                    Text("Only the coach running the practice can jump.")
-                        .font(.system(size: 13)).foregroundColor(Palette.muted).padding(10)
-                }
-            }
+        }
+        .scrollContentBackground(.hidden)
+        .background(Palette.background)
     }
 
     private func row(_ i: Int, _ act: PlanActivity) -> some View {
@@ -88,10 +70,12 @@ struct OverviewList: View {
                 Text("\(LiveSheets.seconds(act) / 60)m").font(.system(size: 14, weight: .semibold).monospacedDigit())
                     .foregroundColor(Palette.muted)
             }
+            Image(systemName: "chevron.right").font(.system(size: 12, weight: .bold)).foregroundColor(Palette.muted)
         }
         .padding(.vertical, 4)
+        .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
-        .accessibilityHint(i != store.index && store.isController ? "Jumps to this activity" : "")
+        .accessibilityHint("Shows it without moving the practice")
     }
 }
 
@@ -156,7 +140,7 @@ struct TaggedNoteField: View {
     @ObservedObject var store: LiveStore
     @Binding var text: String
     @Binding var tagged: [String]
-    var placeholder = "What did you see? Type @ to tag a player."
+    var placeholder = "What did you see?"
     var focused: FocusState<Bool>.Binding
 
     /// The @word being typed at the end of the note, if any.
@@ -167,61 +151,75 @@ struct TaggedNoteField: View {
         return String(q)
     }
 
-    private var matches: [String] {
-        guard let q = mentionQuery?.lowercased() else { return [] }
-        return store.roster.filter { q.isEmpty || store.playerName($0).lowercased().contains(q) }.prefix(8).map { $0 }
+    /// Everyone, or whoever matches the @name being typed.
+    private var shown: [String] {
+        guard let q = mentionQuery?.lowercased(), !q.isEmpty else { return store.roster }
+        let found = store.roster.filter { store.playerName($0).lowercased().contains(q) }
+        return found.isEmpty ? store.roster : found
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             TextField(placeholder, text: $text, axis: .vertical)
-                .lineLimit(3...8)
+                .lineLimit(2...8)
                 .font(.system(size: 17))
                 .padding(12)
                 .background(Palette.card)
                 .clipShape(RoundedRectangle(cornerRadius: 12))
                 .focused(focused)
-            if !matches.isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(matches, id: \.self) { id in
-                            Button { pick(id) } label: {
-                                Text("@\(store.playerName(id))").font(.system(size: 15, weight: .semibold))
-                                    .padding(.horizontal, 12).padding(.vertical, 8)
-                                    .background(Palette.field).clipShape(Capsule())
-                            }
-                            .foregroundColor(.white)
-                        }
-                    }
+            if !store.roster.isEmpty {
+                LiveLabel(tagged.isEmpty ? "Tap to tag players" : "\(tagged.count) tagged")
+                ScrollView {
+                    FlowLayout(spacing: 7) { ForEach(shown, id: \.self) { chip($0) } }
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
-            }
-            if !tagged.isEmpty {
-                HStack(spacing: 6) {
-                    Text("Tagged:").font(.system(size: 13)).foregroundColor(Palette.muted)
-                    ForEach(tagged, id: \.self) { id in
-                        Button { tagged.removeAll { $0 == id } } label: {
-                            Label(store.playerName(id), systemImage: "xmark").font(.system(size: 13, weight: .semibold))
-                                .labelStyle(TrailingIcon())
-                                .padding(.horizontal, 10).padding(.vertical, 5)
-                                .background(Palette.card).clipShape(Capsule())
-                        }
-                        .foregroundColor(.white)
-                        .accessibilityLabel("Remove tag \(store.playerName(id))")
-                    }
-                }
+                // Room for about three and a half rows, so it's clear there's more to scroll to.
+                .frame(height: min(rows * 43, 146))
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             }
         }
     }
 
-    private func pick(_ id: String) {
-        guard let at = text.lastIndex(of: "@") else { return }
-        text = String(text[..<at]) + "@" + store.playerName(id) + " "
+    @State private var width: CGFloat = 340
+    /// How many lines the names take, near enough to size the list.
+    private var rows: CGFloat {
+        let total = shown.reduce(CGFloat(0)) { $0 + CGFloat(store.playerName($1).count) * 9 + 31 }
+        return max(1, (total / max(200, width - 50)).rounded(.up))
+    }
+
+    private func chip(_ id: String) -> some View {
+        let on = tagged.contains(id)
+        return Button { on ? untag(id) : tag(id) } label: {
+            Text(store.playerName(id)).font(.system(size: 16, weight: .semibold))
+                .foregroundColor(on ? .black : .white)
+                .padding(.horizontal, 12).frame(height: 36)
+                .background(on ? Palette.accent : Palette.card, in: Capsule())
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Tag \(store.playerName(id))")
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    /// Names them in the note too, in place of an @name half typed.
+    private func tag(_ id: String) {
+        if mentionQuery != nil, let at = text.lastIndex(of: "@") { text = String(text[..<at]) }
+        else if let last = text.last, !last.isWhitespace { text += " " }
+        text += "@" + store.playerName(id) + " "
         if !tagged.contains(id) { tagged.append(id) }
+    }
+
+    private func untag(_ id: String) {
+        tagged.removeAll { $0 == id }
+        let name = "@" + store.playerName(id)
+        if let r = text.range(of: name + " ") ?? text.range(of: name) { text.removeSubrange(r) }
     }
 }
 
 struct NoteSheet: View {
     @ObservedObject var store: LiveStore
+    /// The station the coach is looking at, already picked for the note.
+    var station: String?
     @Environment(\.dismiss) private var dismiss
     @State private var text = ""
     @State private var tagged: [String] = []
@@ -277,9 +275,16 @@ struct NoteSheet: View {
             .background(Palette.background)
             .navigationTitle("Note")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
+                // Up here too, clear of the keyboard.
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(saving ? "Saving…" : "Save") { save() }.fontWeight(.bold)
+                        .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || saving)
+                }
+            }
             .task { notes = await store.loadNotes() }
-            .onAppear { focused = true }
+            .onAppear { focused = true; stationId = station }
         }
         .preferredColorScheme(.dark)
     }
@@ -365,7 +370,7 @@ struct EndOfPracticeView: View {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("END OF PRACTICE NOTES").font(.system(size: 12, weight: .heavy)).tracking(1.5).foregroundColor(Palette.muted)
                     TaggedNoteField(store: store, text: $text, tagged: $tagged,
-                                    placeholder: "Observations for next time… (type @ to tag a player)", focused: $focused)
+                                    placeholder: "Observations for next time…", focused: $focused)
                     if let error { Text(error).font(.system(size: 14)).foregroundColor(Palette.danger) }
                     Button { save() } label: {
                         Text(saving ? "Saving…" : "Save note").font(.system(size: 18, weight: .heavy))
@@ -410,11 +415,5 @@ struct EndOfPracticeView: View {
             }
             saving = false
         }
-    }
-}
-
-private struct TrailingIcon: LabelStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        HStack(spacing: 4) { configuration.title; configuration.icon }
     }
 }
