@@ -257,10 +257,10 @@ struct ChecklistSteps: View {
     }
 }
 
-/// One line of a checklist. SwiftUI's own field closes the keyboard on Return
+/// One line of a list typed straight down (checklist steps, areas). SwiftUI's own field closes the keyboard on Return
 /// and opens it again for the next line, and loses what's typed in between.
 /// This one keeps the cursor until the next line takes it.
-private struct StepField: UIViewRepresentable {
+struct StepField: UIViewRepresentable {
     /// Letters typed after Return, before the next line has the cursor.
     final class Carry { var waiting = false; var text = "" }
 

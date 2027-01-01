@@ -233,7 +233,9 @@ struct LocationEditor: View {
     @State private var saving = false
     @State private var confirmDelete = false
     @State private var error: String?
-    @FocusState private var focus: UUID?
+    /// The area being typed.
+    @State private var line: Int?
+    @State private var carry = StepField.Carry()
 
     init(store: AppStore, location: CoachLocation?, teamId: String? = nil, orgOnly: Bool = false,
          onSaved: @escaping (CoachLocation) -> Void, onDeleted: @escaping () -> Void = {}) {
@@ -275,10 +277,14 @@ struct LocationEditor: View {
                     TextField("e.g. Eastside Park", text: $name)
                 }
                 ROPSection {
-                    ForEach($areas) { $a in
+                    ForEach(Array(areas.enumerated()), id: \.element.id) { i, a in
                         HStack {
-                            TextField("e.g. Field 2", text: $a.name).focused($focus, equals: a.id)
-                            Button { areas.removeAll { $0.id == a.id } } label: {
+                            StepField(prompt: "e.g. Field 2",
+                                      text: Binding(get: { areas.first { $0.id == a.id }?.name ?? "" },
+                                                    set: { n in if let j = areas.firstIndex(where: { $0.id == a.id }) { areas[j].name = n } }),
+                                      index: i, cursor: $line, carry: carry) { next(after: i) }
+                                .frame(minHeight: 44)
+                            Button { Keyboard.dismiss(); line = nil; areas.removeAll { $0.id == a.id } } label: {
                                 Image(systemName: "xmark").font(.system(size: 13, weight: .semibold)).foregroundStyle(ROP.textDim)
                                     .frame(width: 44, height: 44).contentShape(Rectangle())
                             }
@@ -287,9 +293,8 @@ struct LocationEditor: View {
                         }
                     }
                     Button {
-                        let draft = AreaDraft()
-                        areas.append(draft)
-                        focus = draft.id
+                        areas.append(AreaDraft())
+                        line = areas.count - 1
                     } label: { Label("Add an area", systemImage: "plus") }
                 } header: { SectionLabel("Areas (optional)") } footer: {
                     if let duplicate {
@@ -333,7 +338,15 @@ struct LocationEditor: View {
         .interactiveDismissDisabled(saving || (isNew && saved != nil))
     }
 
+    /// Return opens the next line; on an empty one it finishes.
+    private func next(after i: Int) {
+        guard areas.indices.contains(i), areas[i].name.nilIfBlank != nil else { Keyboard.dismiss(); return }
+        if !(areas.indices.contains(i + 1) && areas[i + 1].name.nilIfBlank == nil) { areas.insert(AreaDraft(), at: i + 1) }
+        line = i + 1
+    }
+
     private func save() {
+        Keyboard.dismiss()
         saving = true; error = nil
         Task {
             do {
