@@ -111,6 +111,20 @@ function StationPlayerChip({pid,team,note}){
 // practice is actually running at a station just opens their player card
 // (focus areas/notes) instead, and the old long-press-for-profile gesture
 // is gone since a single tap does that job now.
+// Moving a player during a practice: a name to pick up, and where to put it.
+function MoveChip({name,picked,onPick}){
+  return <button type="button" aria-pressed={picked} onClick={onPick} style={{padding:"5px 10px",borderRadius:20,border:"1.5px solid "+(picked?"var(--caution)":"var(--border)"),background:picked?"#fef3c7":"var(--surface)",fontSize:13,fontWeight:600,color:"#1a1a1a",cursor:"pointer"}}>{name}</button>;
+}
+function MoveTarget({onClick,children}){
+  return <button type="button" onClick={onClick} style={{padding:"5px 12px",borderRadius:20,background:"transparent",border:"1.5px dashed #2d6a4f",fontSize:13,fontWeight:700,color:"#2d6a4f",cursor:"pointer"}}>{children}</button>;
+}
+function LatePlayers({ids,pname,movePlayer,setMovePlayer}){
+  if(!ids.length)return null;
+  return <div style={{background:"#fffbeb",border:"1.5px solid #f59e0b",borderRadius:"var(--radius-lg)",padding:"10px 12px",marginBottom:8}}>
+    <div style={{fontSize:13,fontWeight:700,color:"#92400e",marginBottom:6}}>Here, but not in a group. Tap a name, then where they go.</div>
+    <div style={{display:"flex",flexWrap:"wrap",gap:5}}>{ids.map(id=><MoveChip key={id} name={pname(id)} picked={movePlayer===id} onPick={()=>setMovePlayer(m=>m===id?null:id)}/>)}</div>
+  </div>;
+}
 function PlayerChipLive({pid,team,note,onProfile}){
   const pl=team&&team.players.find(p=>p.id===pid);
   if(!pl)return null;
@@ -3208,7 +3222,12 @@ export default function CommandScreen({data,liveId,setLiveId,coachId,goHome,refr
         await saveSessionGroups(session.id,cur.id,coachId,seeded);
       }else{
         const g=cur.grouping||"whole";
-        if(g==="whole"){setLiveGroups(null);return;}
+        if(g==="whole"){
+          // Only split when a coach did that from the app mid-practice.
+          const split=await fetchLatestGroups(session.id,cur.id);
+          if(!cancelled)setLiveGroups(split&&split.length?split:null);
+          return;
+        }
         // Real bug fix: this used to skip straight to a fresh random
         // shuffle every time, on both first entry and any later attendance
         // edit -- silently discarding the coach's manual Builder
@@ -3816,21 +3835,39 @@ export default function CommandScreen({data,liveId,setLiveId,coachId,goHome,refr
     await saveSessionGroups(session.id,cur.id,coachId,groups);
   },[session,cur,presentIds,team,coachId]);
 
-  const movePlayerToStation=useCallback(async(si)=>{
-    if(!session||!cur||!liveGroups||movePlayer==null)return;
-    const n2=cur.stations.length;
-    const fromGroupIdx=liveGroups.findIndex(g=>g.includes(movePlayer));
-    const toGroupIdx=((si-stIdx)%n2+n2)%n2;
-    if(fromGroupIdx===-1||fromGroupIdx===toGroupIdx){setMovePlayer(null);return;}
-    const newGroups=liveGroups.map((g,i)=>{
-      if(i===fromGroupIdx)return g.filter(id=>id!==movePlayer);
-      if(i===toGroupIdx)return [...g,movePlayer];
-      return g;
-    });
-    setLiveGroups(newGroups);
-    await saveSessionGroups(session.id,cur.id,coachId,newGroups);
+  // Here but in no group: someone who came after the groups were made.
+  const unplacedIds=useMemo(()=>!liveGroups?[]:[...presentIds].filter(id=>!liveGroups.some(g=>g.includes(id))),[liveGroups,presentIds]);
+
+  // Puts the picked-up player (or playerId) in a group, adding one past the
+  // end for "New group". Works from the newest saved groups, so a move made
+  // on another coach's phone in the meantime isn't undone.
+  const movePlayerToGroup=useCallback(async(toIdx,playerId)=>{
+    const pid=playerId||movePlayer;
     setMovePlayer(null);
-  },[session,cur,liveGroups,movePlayer,stIdx,coachId]);
+    if(!session||!cur||!liveGroups||pid==null)return;
+    const base=(await fetchLatestGroups(session.id,cur.id))||liveGroups;
+    if(base[toIdx]&&base[toIdx].includes(pid))return;
+    const next=base.map((g,i)=>i===toIdx?[...g,pid]:g.filter(id=>id!==pid));
+    if(toIdx>=base.length)next.push([pid]);
+    setLiveGroups(next);
+    await saveSessionGroups(session.id,cur.id,coachId,next);
+  },[session,cur,liveGroups,movePlayer,coachId]);
+
+  const movePlayerToStation=useCallback((si,playerId)=>{
+    if(!cur||!cur.stations)return;
+    const n2=cur.stations.length;
+    return movePlayerToGroup(((si-stIdx)%n2+n2)%n2,playerId);
+  },[cur,stIdx,movePlayerToGroup]);
+
+  // Moves made on another coach's phone show up here too.
+  useEffect(()=>{
+    if(!session||!cur||!liveGroups||movePlayer)return;
+    const t=setInterval(async()=>{
+      const latest=await fetchLatestGroups(session.id,cur.id);
+      if(latest&&latest.length)setLiveGroups(g=>JSON.stringify(g)===JSON.stringify(latest)?g:latest);
+    },10000);
+    return()=>clearInterval(t);
+  },[session?.id,cur?.id,!!liveGroups,movePlayer]);
 
   const shareLive=useCallback(async(scope)=>{
     if(!session)return;
@@ -4192,7 +4229,7 @@ export default function CommandScreen({data,liveId,setLiveId,coachId,goHome,refr
         {isController&&untaggedOwnLibraryId(cur.libraryId)&&<button type="button" onClick={()=>openTagPicker(cur.libraryId)} style={{textAlign:"left",background:"var(--caution-tint)",border:"1px solid var(--caution-tint-border)",borderRadius:8,padding:"8px 10px",fontSize:12,color:"var(--caution)",fontWeight:600,cursor:"pointer"}}>No skill tag yet. Tap to add one.</button>}
         {categoryIdsForLibraryId(cur.libraryId).length>0&&<button type="button" className="btn ghost bsm" style={{alignSelf:"flex-start"}} onClick={()=>setShowPlayerFocus(true)}>Player Focus</button>}
         {(()=>{const{equipment,playerGear}=splitEquipFor(cur.equipment,data);return<EquipGearRow equipment={equipment} playerGear={playerGear}/>;})()}
-        {(!cur.grouping||cur.grouping==="whole")&&<div style={{borderLeft:"3px solid var(--border)",paddingLeft:10,paddingTop:4,paddingBottom:4}}>
+        {(!cur.grouping||cur.grouping==="whole")&&!(liveGroups&&liveGroups.length)&&<div style={{borderLeft:"3px solid var(--border)",paddingLeft:10,paddingTop:4,paddingBottom:4}}>
           <div style={{fontSize:10,fontWeight:700,letterSpacing:".1em",textTransform:"uppercase",color:"var(--text-dim)",marginBottom:3}}>👥 Players</div>
           <div style={{fontSize:14,color:"var(--ink)"}}>Whole Team Together</div>
         </div>}
@@ -4200,6 +4237,7 @@ export default function CommandScreen({data,liveId,setLiveId,coachId,goHome,refr
           <div style={{fontSize:10,fontWeight:700,letterSpacing:".1em",textTransform:"uppercase",color:"#7c3aed",marginBottom:3}}>👥 {cur.grouping==="partners"?"Partners":"Groups"}</div>
           <div style={{fontSize:13,color:"var(--text-dim)"}}>Assigning groups...</div>
         </div>}
+        {isController&&liveGroups&&liveGroups.length>0&&<LatePlayers ids={unplacedIds} pname={pname} movePlayer={movePlayer} setMovePlayer={setMovePlayer}/>}
         {liveGroups&&liveGroups.length>0&&<div style={{borderLeft:"3px solid #7c3aed",paddingLeft:10,paddingTop:4,paddingBottom:4}}>
           <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:8}}>
             <div style={{fontSize:10,fontWeight:700,letterSpacing:".1em",textTransform:"uppercase",color:"#7c3aed"}}>👥 {cur.grouping==="partners"?"Partners":"Groups"}</div>
@@ -4207,6 +4245,7 @@ export default function CommandScreen({data,liveId,setLiveId,coachId,goHome,refr
           </div>
           <div style={{display:"flex",flexWrap:"wrap",gap:6}}>
             {liveGroups.map((g,i)=>{
+              if(!g.length)return null;
               // Direct feedback (audit): an odd present count leaves one
               // Partners group with a single player, rendered identically
               // to every real pair -- a coach had to notice the missing
@@ -4220,11 +4259,16 @@ export default function CommandScreen({data,liveId,setLiveId,coachId,goHome,refr
               const solo=cur.grouping==="partners"&&g.length===1;
               return (<div key={i} style={{display:"inline-flex",alignItems:"center",gap:6,border:"1.5px solid "+(solo?"var(--caution)":"#c4b5fd"),borderRadius:20,padding:"5px 12px",background:"#fff"}}>
                 <span style={{fontFamily:"DM Mono,monospace",fontSize:11,fontWeight:700,color:solo?"var(--caution)":"#7c3aed",flexShrink:0}}>{cur.grouping==="partners"?"P"+(i+1):"G"+(i+1)}</span>
-                <span style={{fontSize:13,fontWeight:600,color:"var(--ink)"}}>{g.map(pid=>pname(pid)).join(" · ")}</span>
+                {isController
+                  ?<span style={{display:"inline-flex",flexWrap:"wrap",gap:4}}>{g.map(pid=><MoveChip key={pid} name={pname(pid)} picked={movePlayer===pid} onPick={()=>setMovePlayer(m=>m===pid?null:pid)}/>)}</span>
+                  :<span style={{fontSize:13,fontWeight:600,color:"var(--ink)"}}>{g.map(pid=>pname(pid)).join(" · ")}</span>}
+                {isController&&movePlayer&&!g.includes(movePlayer)&&<MoveTarget onClick={()=>movePlayerToGroup(i)}>+ Move here</MoveTarget>}
                 {solo&&<span style={{fontSize:11,color:"var(--caution)",fontWeight:700}}>No partner this round</span>}
               </div>);
             })}
+            {isController&&movePlayer&&<MoveTarget onClick={()=>movePlayerToGroup(liveGroups.length)}>+ New group</MoveTarget>}
           </div>
+          {isController&&<div style={{fontSize:12,color:"var(--text-dim)",marginTop:6}}>{movePlayer?"Tap where they should go.":"Tap a player to move them."}</div>}
         </div>}
       </div>}
       {/* Direct feedback: "Introduce Stations" looked identical to the
@@ -4247,6 +4291,7 @@ export default function CommandScreen({data,liveId,setLiveId,coachId,goHome,refr
       {isBlock&&inBlockIntro&&cur.stations&&<div style={{background:"#0d1512",borderRadius:"var(--radius-lg)",padding:"14px 12px",marginBottom:4}}>
         <div style={{fontFamily:"Barlow Condensed,sans-serif",fontSize:13,fontWeight:700,letterSpacing:".05em",textTransform:"uppercase",color:"#8fa89b",marginBottom:4}}>Get everyone to their station</div>
         {isController&&<div style={{fontSize:11,color:"#8fa89b",marginBottom:8}}>{movePlayer?"Tap the dashed spot in another station to move them there.":"Tap a player to move them."}</div>}
+        {isController&&<LatePlayers ids={unplacedIds} pname={pname} movePlayer={movePlayer} setMovePlayer={setMovePlayer}/>}
         {cur.stations.map((st,i)=>{
           const{equipment:stEquip,playerGear:stGear}=splitEquipFor(st.equipment,data);
           const assignments=liveGroups?(liveGroups[i]||[]):[];
@@ -4330,6 +4375,7 @@ export default function CommandScreen({data,liveId,setLiveId,coachId,goHome,refr
               reveals, not something to see at a glance across every station
               at once. */}
           <div style={{fontSize:13,fontWeight:700,letterSpacing:".05em",textTransform:"uppercase",color:"var(--text-dim)",marginBottom:8}}>{blockRotate?"Round "+(stIdx+1)+" of "+cur.stations.length+" · Tap a station to focus":"Tap a station to focus"}</div>
+          {isController&&<LatePlayers ids={unplacedIds} pname={pname} movePlayer={movePlayer} setMovePlayer={setMovePlayer}/>}
           {rotatedStations.map((st,i)=>{
             const{equipment:equipNames,playerGear:gearNames}=splitEquipFor(st.equipment,data);
             return (<div key={st.id} onClick={()=>setFocusSt(i)} style={{background:"var(--surface)",border:"1.5px solid var(--border)",borderRadius:"var(--radius-lg)",padding:"12px 14px",marginBottom:8,cursor:"pointer"}}>
@@ -4351,6 +4397,7 @@ export default function CommandScreen({data,liveId,setLiveId,coachId,goHome,refr
                 {(st.assignments||[]).map(pid=>isController
                   ?<PlayerChipLive key={pid} pid={pid} team={team} onProfile={pl=>setLivePlayerProfile(pl)}/>
                   :<StationPlayerChip key={pid} pid={pid} team={team}/>)}
+                {isController&&movePlayer&&!(st.assignments||[]).includes(movePlayer)&&<MoveTarget onClick={()=>movePlayerToStation(i)}>+ Move here</MoveTarget>}
               </div>
             </div>);
           })}
@@ -4365,6 +4412,13 @@ export default function CommandScreen({data,liveId,setLiveId,coachId,goHome,refr
               </div>
               <button className="btn ghost bxs" onClick={()=>setLivePlayerProfile(null)}>Close</button>
             </div>
+            {isController&&isBlock&&rotatedStations&&liveGroups&&<div style={{marginBottom:14}}>
+              <div className="clbl mb8">Move to another station</div>
+              <div style={{display:"flex",flexWrap:"wrap",gap:6}}>
+                {rotatedStations.map((st,i)=>(st.assignments||[]).includes(livePlayerProfile.id)?null
+                  :<button key={st.id} type="button" className="btn outline bsm" onClick={()=>{movePlayerToStation(i,livePlayerProfile.id);setLivePlayerProfile(null);}}>{(i+1)+". "+(st.activityName||st.name||"Station")}</button>)}
+              </div>
+            </div>}
             <div>
               {(livePlayerProfile.focusAreas&&livePlayerProfile.focusAreas.length>0)&&<div>
                 <div className="clbl mb8">Player Focus</div>
