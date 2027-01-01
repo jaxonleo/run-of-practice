@@ -12,6 +12,15 @@ private struct FocusArea: Decodable {
     let note: String?
 }
 
+/// One version of a focus note. A nil note means it was cleared.
+private struct FocusEntry: Decodable, Identifiable {
+    let id: String
+    let categoryId: String
+    let note: String?
+    let changedBy: String?
+    let changedAt: String?
+}
+
 private struct PlayerNotesResult: Decodable {
     struct Note: Decodable, Identifiable {
         let id: String
@@ -30,10 +39,16 @@ struct PlayerProfileView: View {
     let teamId: String
     private let initial: Player
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
     @State private var editing = false
     @State private var markingOut: AbsenceMode?
     @State private var focus: [String: FocusArea] = [:]
     @State private var drafts: [String: String] = [:]
+    /// Nil until loaded, or where the server doesn't keep it yet.
+    @State private var history: [FocusEntry]?
+    @State private var showingHistory: SkillCategory?
+    /// What's on its way to the server, so leaving mid-save doesn't send it twice.
+    @State private var sending: Set<String> = []
     @State private var savingCategory: String?
     @State private var savedCategory: String?
     @State private var notes: [PlayerNotesResult.Note] = []
@@ -103,6 +118,43 @@ struct PlayerProfileView: View {
         // Removed from the roster in the editor: nothing left to show.
         .onChange(of: store.data.players.contains { $0.id == initial.id }) { _, still in if !still { dismiss() } }
         .onChange(of: focusedCategory) { old, _ in if let old { commit(old) } }
+        // Going back, or out of the app, with the cursor still in a note keeps it.
+        .onDisappear { commitAll() }
+        .onChange(of: scenePhase) { _, p in if p != .active { commitAll() } }
+        .sheet(item: $showingHistory) { focusHistory($0) }
+    }
+
+    private func commitAll() { for id in Array(drafts.keys) { commit(id) } }
+
+    private func focusHistory(_ c: SkillCategory) -> some View {
+        NavigationStack {
+            List {
+                let entries = (history ?? []).filter { $0.categoryId == c.id }
+                ForEach(entries) { e in
+                    ROPSection {
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack {
+                                Text(Timestamp.parse(e.changedAt).map { $0.formatted(.dateTime.month(.abbreviated).day().year()) } ?? "")
+                                    .font(.barlow(14, .bold)).foregroundStyle(ROP.field)
+                                if e.id == entries.first?.id { Text("Now").font(.barlow(12, .bold)).foregroundStyle(ROP.textMuted) }
+                                Spacer()
+                                Text(coachName(e.changedBy)).font(.barlow(13)).foregroundStyle(ROP.textMuted)
+                            }
+                            Text(e.note ?? "Cleared").font(.barlow(16)).foregroundStyle(e.note == nil ? ROP.textMuted : ROP.ink)
+                        }
+                    }
+                }
+            }
+            .ropForm()
+            .ropInlineTitle("\(c.name) history")
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showingHistory = nil } } }
+        }
+        .tint(ROP.field)
+    }
+
+    private func coachName(_ id: String?) -> String {
+        guard let id else { return "" }
+        return store.staff(of: teamId).first { $0.userId?.lowercased() == id.lowercased() }?.name.nilIfBlank ?? "A coach"
     }
 
     // MARK: Sections
@@ -183,6 +235,14 @@ struct PlayerProfileView: View {
                             Spacer()
                             if savingCategory == c.id { Text("Saving…").font(.barlow(12)).foregroundStyle(ROP.textDim) }
                             if savedCategory == c.id { Text("Saved").font(.barlow(12, .bold)).foregroundStyle(ROP.field) }
+                            if let n = history?.filter({ $0.categoryId == c.id }).count, n > 0 {
+                                Button { focusedCategory = nil; showingHistory = c } label: {
+                                    Label("History (\(n))", systemImage: "clock.arrow.circlepath").font(.barlow(13, .semibold)).foregroundStyle(ROP.field)
+                                        .frame(minHeight: 32).contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("\(c.name) history, \(n) entr\(n == 1 ? "y" : "ies")")
+                            }
                         }
                         if canManage {
                             TextField("What's this player working on…", text: Binding(
@@ -251,10 +311,17 @@ struct PlayerProfileView: View {
         async let n: PlayerNotesResult = api.rpc("get_player_notes", ["p_player_id": initial.id])
         async let b: PlayerBenchmarkReport = api.rpc("get_player_benchmark_report", ["p_team_id": teamId, "p_player_id": initial.id])
         if let rows = try? await f { focus = Dictionary(rows.map { ($0.categoryId, $0) }, uniquingKeysWith: { $1 }) }
+        await loadHistory()
         if let r = try? await n { notes = r.notes ?? []; hiddenNotes = r.hiddenCount ?? 0 }
         // Not allowed to see development history: the section stays hidden, like the website.
         benchmarkCards = (try? await b)?.cards
         await loadOut()
+    }
+
+    private func loadHistory() async {
+        guard let api = try? await store.api() else { return }
+        history = try? await api.select("player_focus_history", [
+            "select": "id,category_id,note,changed_by,changed_at", "player_id": "eq.\(initial.id)", "order": "changed_at.desc", "limit": "200"])
     }
 
     private func loadOut() async {
@@ -264,38 +331,51 @@ struct PlayerProfileView: View {
         outFor = candidates.filter { ids.contains($0.id) }
     }
 
-    /// setPlayerCategoryNote: one row per (player, category); clearing deletes it.
+    /// setPlayerCategoryNote: one row per (player, category); clearing deletes
+    /// it. Runs on after the coach has left the screen, and tries a few times,
+    /// since there is nowhere left to tell them it failed.
     private func commit(_ categoryId: String) {
-        guard let draft = drafts[categoryId] else { return }
+        guard let draft = drafts[categoryId], !sending.contains(categoryId) else { return }
         let trimmed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        let existing = focus[categoryId]
-        guard trimmed != (existing?.note ?? "") else { drafts[categoryId] = nil; return }
+        guard trimmed != (focus[categoryId]?.note ?? "") else { drafts[categoryId] = nil; return }
+        sending.insert(categoryId)
         savingCategory = categoryId
         Task {
-            do {
-                let api = try await store.api()
-                if trimmed.isEmpty {
-                    if let existing { try await api.delete("player_focus_areas", filter: ["id": "eq.\(existing.id)"]) }
-                } else if let existing {
-                    try await api.patch("player_focus_areas", filter: ["id": "eq.\(existing.id)"], values: ["note": trimmed])
-                } else {
-                    try await api.insertRows("player_focus_areas", [[
-                        "player_id": initial.id, "category_id": categoryId, "note": trimmed, "created_by": store.userId,
-                    ]])
-                }
-                let rows: [FocusArea] = try await api.select("player_focus_areas", ["select": "id,category_id,note", "player_id": "eq.\(initial.id)"])
-                focus = Dictionary(rows.map { ($0.categoryId, $0) }, uniquingKeysWith: { $1 })
-                drafts[categoryId] = nil
-                savedCategory = categoryId
-                Task {
-                    try? await Task.sleep(for: .seconds(2.2))
-                    if savedCategory == categoryId { savedCategory = nil }
-                }
-            } catch {
-                self.error = "That focus note didn't save. \(error.localizedDescription)"
+            var failure: Error?
+            for attempt in 0..<3 {
+                if attempt > 0 { try? await Task.sleep(for: .seconds(2)) }
+                do { try await write(trimmed, categoryId); failure = nil; break } catch { failure = error }
             }
+            sending.remove(categoryId)
             savingCategory = nil
+            if let failure {
+                error = "That focus note didn't save. \(failure.localizedDescription)"
+                return
+            }
+            // Typed on while it saved: that's kept, and saves next.
+            if drafts[categoryId] != draft { commit(categoryId); return }
+            drafts[categoryId] = nil
+            savedCategory = categoryId
+            await loadHistory()
+            try? await Task.sleep(for: .seconds(2.2))
+            if savedCategory == categoryId { savedCategory = nil }
         }
+    }
+
+    private func write(_ note: String, _ categoryId: String) async throws {
+        let api = try await store.api()
+        let existing = focus[categoryId]
+        if note.isEmpty {
+            if let existing { try await api.delete("player_focus_areas", filter: ["id": "eq.\(existing.id)"]) }
+        } else if let existing {
+            try await api.patch("player_focus_areas", filter: ["id": "eq.\(existing.id)"], values: ["note": note])
+        } else {
+            try await api.insertRows("player_focus_areas", [[
+                "player_id": initial.id, "category_id": categoryId, "note": note, "created_by": store.userId,
+            ]])
+        }
+        let rows: [FocusArea] = try await api.select("player_focus_areas", ["select": "id,category_id,note", "player_id": "eq.\(initial.id)"])
+        focus = Dictionary(rows.map { ($0.categoryId, $0) }, uniquingKeysWith: { $1 })
     }
 
     private func archive(_ n: PlayerNotesResult.Note) {

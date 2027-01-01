@@ -190,6 +190,9 @@ private struct LocationRow: View {
                 } else {
                     TagChips(names: location.areas.map(\.name))
                 }
+                let shared = location.availableToTeamPlanners == true
+                Label(shared ? "Available to your planners" : "Only you can pick it", systemImage: shared ? "person.2.fill" : "lock.fill")
+                    .font(.barlow(13, .semibold)).foregroundStyle(shared ? ROP.field : ROP.textMuted)
             }
             Spacer(minLength: 0)
             Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(ROP.textDim).accessibilityHidden(true)
@@ -247,6 +250,12 @@ struct LocationEditor: View {
     }
     private let isNew: Bool
 
+    /// The coach's own: an organization's locations are already for everyone in it.
+    private var personal: Bool {
+        if let saved { return saved.organizationId == nil }
+        return !orgOnly && teamId.flatMap { store.team($0) }?.organizationId == nil
+    }
+
     private var trimmed: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     /// Two areas with the same name can't be told apart in a practice.
@@ -289,11 +298,11 @@ struct LocationEditor: View {
                         Text("Fields, courts or cages here. Pick one for each activity or station when you plan.")
                     }
                 }
-                if !isNew, saved?.organizationId == nil {
+                if personal {
                     ROPSection {
                         Toggle("Available to your planners", isOn: $available)
                     } footer: {
-                        Text("Lets a coach who builds practices for you pick this location for future practices.")
+                        Text(available ? "Coaches who build practices for you can pick this location." : "Only you can pick this location. Turn this on so coaches who build practices for you can too.")
                     }
                 }
                 if let error { ROPSection { Text(error).foregroundStyle(ROP.danger) } }
@@ -363,7 +372,7 @@ struct LocationEditor: View {
             }
             areas[i].savedName = n
         }
-        if !isNew, saved?.organizationId == nil, available != (saved?.availableToTeamPlanners ?? false) {
+        if personal, available != (saved?.availableToTeamPlanners ?? false) {
             try await store.setAvailable(id, available)
             saved?.availableToTeamPlanners = available
         }

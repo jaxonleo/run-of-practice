@@ -73,6 +73,7 @@ struct TeamDetailView: View {
     @State private var section = 0
     @State private var sort: RosterSort = .firstName
     @State private var invites: [TeamInvite] = []
+    @State private var attendance: [String: AttendanceRecord] = [:]
     @State private var editingPlayer: PlayerSheet?
     @State private var pastingRoster = false
     @State private var coachEditor: CoachEditorMode?
@@ -140,6 +141,7 @@ struct TeamDetailView: View {
             Button("OK", role: .cancel) {}
         } message: { Text(actionError ?? "") }
         .task { await reloadInvites() }
+        .task(id: store.data.loadedAt) { attendance = await store.attendance(teamId: team.id) }
         .refreshable { await store.refresh(); await reloadInvites() }
     }
 
@@ -199,6 +201,10 @@ struct TeamDetailView: View {
             } else {
                 playerList(sorted(players))
             }
+            if !attendance.isEmpty {
+                Text("The ring counts practices made out of practices they were marked for. The team averages \(Int((teamRate * 100).rounded()))%. Orange is well below that.")
+                    .font(.barlow(13)).foregroundStyle(ROP.textMuted).padding(.top, 4)
+            }
         }
     }
 
@@ -223,18 +229,33 @@ struct TeamDetailView: View {
                 .frame(width: 40, alignment: .leading)
             VStack(alignment: .leading, spacing: 2) {
                 Text(p.name).font(.barlow(17, .semibold)).foregroundStyle(ROP.ink)
-                if let notes = p.notes, !notes.isEmpty {
-                    Text(notes).font(.barlow(13)).foregroundStyle(ROP.textMuted).lineLimit(1)
-                }
+                let positions = p.positions ?? []
+                if !positions.isEmpty { Text(positions.joined(separator: ", ")).font(.barlow(14, .semibold)).foregroundStyle(ROP.field).lineLimit(2) }
+                if let hands = handedness(p) { Text(hands).font(.barlow(14)).foregroundStyle(ROP.textMuted).lineLimit(1) }
             }
             Spacer()
-            if let pos = p.positions, !pos.isEmpty {
-                Text(pos.joined(separator: "/")).font(.barlow(14)).foregroundStyle(ROP.textMuted).lineLimit(1)
-            }
+            if let record = attendance[p.id] { AttendanceRing(record: record, team: teamRate) }
             Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(ROP.textDim)
         }
         .padding(.horizontal, 14).padding(.vertical, 12)
         .contentShape(Rectangle())
+    }
+
+    /// "Bats left, throws right".
+    private func handedness(_ p: Player) -> String? {
+        let parts = RosterRules.handFields(team.sport).compactMap { f -> String? in
+            guard let v = (f.key == "bats" ? p.bats : p.throwHand)?.nilIfBlank else { return nil }
+            return f.label == "Dominant Hand" ? "\(RosterRules.handLabel(v)) handed" : "\(f.label) \(RosterRules.handLabel(v).lowercased())"
+        }
+        return parts.isEmpty ? nil : ([parts[0]] + parts.dropFirst().map { $0.lowercased() }).joined(separator: ", ")
+    }
+
+    /// The team's own average, to set each player against.
+    private var teamRate: Double {
+        let on = Set(store.players(of: team.id).map(\.id))
+        let all = attendance.filter { on.contains($0.key) }.values
+        let of = all.reduce(0) { $0 + $1.of }
+        return of == 0 ? 0 : Double(all.reduce(0) { $0 + $1.came }) / Double(of)
     }
 
     private func sorted(_ players: [Player]) -> [Player] {
