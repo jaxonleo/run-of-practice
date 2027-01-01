@@ -196,6 +196,20 @@ final class AppStore: ObservableObject {
     func stopSync() { sync?.stop() }
 
     private var retries = 0
+    private static let practiceColumns = "id,team_id,name,status,scheduled_at,scheduled_duration_minutes,location_name_snapshot,series_id,practice_activities(count),practice_live_sessions(status)"
+
+    /// One practice, right after it's saved, without waiting for the rest.
+    func reloadPractice(_ id: String) async {
+        guard let api = try? await api() else { return }
+        async let rows: [Practice] = api.select("practices", [
+            "select": Self.practiceColumns, "practice_activities.archived_at": "is.null", "id": "eq.\(id)"])
+        async let plan: [ActivitySummary] = api.select("practice_activities", [
+            "select": Self.summaryColumns, "archived_at": "is.null", "practice_id": "eq.\(id)"])
+        guard let p = try? await rows.first, let plan = try? await plan else { return }
+        if let i = data.practices.firstIndex(where: { $0.id == id }) { data.practices[i] = p } else { data.practices.append(p) }
+        data.activities = data.activities.filter { $0.practiceId != id } + plan
+    }
+    private static let summaryColumns = "practice_id,type,duration_minutes,station_blocks(station_duration_seconds,transition_duration_seconds,stations(archived_at))"
 
     func refresh() async {
         // A change that lands mid-load gets one more pass afterwards, so it
@@ -237,7 +251,7 @@ final class AppStore: ObservableObject {
             async let staff: [StaffMember] = api.select("team_staff", notArchived.merging([
                 "select": "id,team_id,user_id,first_name,last_name,role,can_build_practices,invite_email,head_coach_shares_library,assistant_shares_library,show_on_home"]) { $1 })
             async let practices: [Practice] = api.select("practices", notArchived.merging([
-                "select": "id,team_id,name,status,scheduled_at,scheduled_duration_minutes,location_name_snapshot,series_id,practice_activities(count),practice_live_sessions(status)",
+                "select": Self.practiceColumns,
                 "practice_activities.archived_at": "is.null"]) { $1 })
             async let live: [LiveSessionSummary] = api.select("practice_live_sessions", [
                 "select": "id,practice_id,status,controller_user_id,created_at,setup_confirmed_at", "status": "eq.active"])
@@ -282,7 +296,7 @@ final class AppStore: ObservableObject {
             let upcomingIds = next.practices.filter { ($0.date ?? .distantPast) >= startOfWeek }.map(\.id)
             if !upcomingIds.isEmpty {
                 next.activities = (try? await api.select("practice_activities", [
-                    "select": "practice_id,type,duration_minutes,station_blocks(station_duration_seconds,transition_duration_seconds,stations(archived_at))", "archived_at": "is.null",
+                    "select": Self.summaryColumns, "archived_at": "is.null",
                     "practice_id": "in.(\(upcomingIds.joined(separator: ",")))",
                 ])) ?? []
             }

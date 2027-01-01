@@ -257,8 +257,9 @@ final class BuilderModel: ObservableObject {
     /// Each station as last loaded or saved, so saving leaves alone the ones
     /// not touched here: another coach may have planned theirs since.
     private var savedStations: [String: BuilderStation] = [:]
-    /// Each scrimmage's rules the same way.
-    private var savedRules: [String: String] = [:]
+    /// Each activity the same way, and where everything sat in the order.
+    private var savedActivities: [String: BuilderActivity] = [:]
+    private var savedOrder: [String: Int] = [:]
 
     init(practiceId: String?, teamId: String) {
         self.practiceId = practiceId
@@ -352,7 +353,12 @@ final class BuilderModel: ObservableObject {
 
     private func rememberStations() {
         savedStations = Dictionary(activities.flatMap(\.stations).filter { !$0.isNew }.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        savedRules = Dictionary(activities.filter { !$0.isNew }.compactMap { a in a.scrimmageConfigJSON.map { (a.id, $0) } }, uniquingKeysWith: { a, _ in a })
+        savedActivities = Dictionary(activities.filter { !$0.isNew }.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        savedOrder = [:]
+        for (i, a) in activities.enumerated() {
+            savedOrder[a.id] = i
+            for (n, st) in a.stations.enumerated() { savedOrder[st.id] = n }
+        }
     }
 
     // MARK: Adding
@@ -457,7 +463,9 @@ final class BuilderModel: ObservableObject {
             try await saveTree(api, practiceId: pid!, roster: store.players(of: teamId).filter { !out.contains($0.id) })
             rememberStations()
             baseline = fingerprint
-            await store.refresh()
+            // The saved practice shows at once; everything else catches up behind.
+            await store.reloadPractice(pid!)
+            Task { await store.refresh() }
             return pid
         } catch {
             self.error = libraryErrorMessage(error)
@@ -465,165 +473,241 @@ final class BuilderModel: ObservableObject {
         }
     }
 
+    /// Writes the plan in a few rounds, each round's requests side by side,
+    /// and leaves alone whatever hasn't changed. New rows get their ids here,
+    /// fresh on every try: if a save fails partway, the next one archives
+    /// what it left behind.
     private func saveTree(_ api: LiveAPI, practiceId: String, roster: [Player]) async throws {
-        let existing: [IdRow] = try await api.select("practice_activities", [
-            "select": "id", "practice_id": "eq.\(practiceId)", "archived_at": "is.null"])
+        let plan = activities
+        func changed(_ a: BuilderActivity) -> Bool { a.isNew || savedActivities[a.id] != a }
 
-        // Tag snapshots (Goals & Insights keeps working if a drill is deleted later).
-        let libraryIds = Set(activities.compactMap(\.libraryId) + activities.flatMap { $0.stations.compactMap(\.libraryId) })
+        // What's there now, and what to copy tags from.
+        let existing: [IdRow]
         var tagsByDrill: [String: [String]] = [:]
-        if !libraryIds.isEmpty {
+        var tagsByVersion: [String: [String]] = [:]
+        do {
             struct TagRow: Decodable { let activityLibraryId: String; let skillTagId: String }
-            let tags: [TagRow] = try await api.select("drill_tags", [
+            struct VRow: Decodable { let id: String; let skillTagIds: [String]? }
+            let touched = plan.filter(changed)
+            // Tag snapshots (Goals & Insights keeps working if a drill is deleted later).
+            let libraryIds = Set(touched.compactMap(\.libraryId) + touched.flatMap { $0.stations.compactMap(\.libraryId) })
+            // A new benchmark's tags live on its pinned protocol version.
+            let versionIds = Set(touched.filter(\.isNew).compactMap(\.benchmarkVersionId)
+                + touched.flatMap(\.stations).filter(\.isNew).compactMap(\.benchmarkVersionId))
+            async let rows: [IdRow] = api.select("practice_activities", [
+                "select": "id", "practice_id": "eq.\(practiceId)", "archived_at": "is.null"])
+            async let tags: [TagRow] = libraryIds.isEmpty ? [] : api.select("drill_tags", [
                 "select": "activity_library_id,skill_tag_id", "activity_library_id": "in.(\(libraryIds.joined(separator: ",")))"])
-            for t in tags { tagsByDrill[t.activityLibraryId, default: []].append(t.skillTagId) }
+            async let versions: [VRow] = versionIds.isEmpty ? [] : api.select("benchmark_versions", [
+                "select": "id,skill_tag_ids", "id": "in.(\(versionIds.joined(separator: ",")))"])
+            existing = try await rows
+            for t in try await tags { tagsByDrill[t.activityLibraryId, default: []].append(t.skillTagId) }
+            for v in try await versions { tagsByVersion[v.id] = v.skillTagIds ?? [] }
         }
         func snapshot(_ libraryId: String?) -> Any { libraryId.flatMap { tagsByDrill[$0] }.map { $0 as Any } ?? NSNull() }
-        // A new benchmark's tags live on its pinned protocol version.
-        let versionIds = Set(activities.filter(\.isNew).compactMap(\.benchmarkVersionId)
-            + activities.flatMap(\.stations).filter(\.isNew).compactMap(\.benchmarkVersionId))
-        var tagsByVersion: [String: [String]] = [:]
-        if !versionIds.isEmpty {
-            struct VRow: Decodable { let id: String; let skillTagIds: [String]? }
-            let rows: [VRow] = try await api.select("benchmark_versions", ["select": "id,skill_tag_ids", "id": "in.(\(versionIds.joined(separator: ",")))"])
-            for r in rows { tagsByVersion[r.id] = r.skillTagIds ?? [] }
-        }
 
-        var keep = Set<String>()
+        // Activities.
+        var saved = plan
+        var inserts: [[String: Any]] = []
+        var jobs: [() async throws -> Void] = []
         var needs: [String: [String]] = [:]
-        for (i, a) in activities.enumerated() {
-            var values: [String: Any] = [
-                "position": i, "name": orNull(a.name.nilIfBlank),
-                "duration_minutes": (a.isBlock || a.minutes <= 0) ? NSNull() as Any : a.minutes as Any,
-            ]
-            if a.isSimple || a.isChecklist || a.isNew {
-                values["description"] = orNull(a.description?.nilIfBlank)
-                values["coaching_points"] = orNull(a.coachingPoints?.nilIfBlank)
-                values["library_activity_id"] = orNull(a.libraryId)
-                values["tag_snapshot"] = snapshot(a.libraryId)
-            }
-            if !a.isBlock {
-                values["team_staff_id"] = orNull(a.coachId)
-                values["helper_name"] = a.coachId == nil ? orNull(a.helperName?.nilIfBlank) : NSNull()
-                values["sublocation_id"] = orNull(a.areaId)
-                values["sublocation_name_snapshot"] = areaLabel(a.areaId, a.areaName)
-            }
-            if a.type == "activity" {
-                values["grouping"] = a.grouping
-                values["num_groups"] = a.grouping == "groups" ? (a.numGroups ?? 2) as Any : NSNull()
-                let groups = a.grouping == "whole" ? [] : a.grouping == "groups" ? Array(a.groupAssignments.prefix(a.numGroups ?? 2)) : a.groupAssignments
-                values["group_assignments"] = groups.contains { !$0.isEmpty } ? groups as Any : NSNull()
-            }
-            if a.isNew && a.type == "benchmark" {
-                values["benchmark_id"] = orNull(a.benchmarkId)
-                values["benchmark_version_id"] = orNull(a.benchmarkVersionId)
-                let tags = a.benchmarkVersionId.flatMap { tagsByVersion[$0] } ?? []
-                values["tag_snapshot"] = tags.isEmpty ? NSNull() : tags as Any
-            }
-            if a.type == "scrimmage", let json = a.scrimmageConfigJSON, a.isNew || savedRules[a.id] != json,
-               let cfg = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any] {
-                values["scrimmage_config"] = cfg
-                if let planned = ScrimmageEngine.rounds(fromJSON: a.scrimmageRoundsJSON),
-                   let board = ScrimmageEngine.refit(planned, ScrimmageRules(json: json), players: roster) {
-                    values["scrimmage_rounds"] = board
+        for (i, a) in plan.enumerated() {
+            guard changed(a) else {
+                if savedOrder[a.id] != i {
+                    jobs.append { try await api.patch("practice_activities", filter: ["id": "eq.\(a.id)"], values: ["position": i]) }
                 }
-                let tags = cfg["skillTagIds"] as? [String] ?? []
-                values["tag_snapshot"] = tags.isEmpty ? NSNull() : tags as Any
+                continue
             }
-            var actId = a.id
+            var values = activityValues(a, roster: roster, snapshot: snapshot, benchmarkTags: tagsByVersion)
+            values["position"] = i
             if a.isNew {
+                let id = UUID().uuidString.lowercased()
+                saved[i].id = id
+                values["id"] = id
                 values["practice_id"] = practiceId
                 values["type"] = a.type
                 if a.type != "activity" { values["grouping"] = "whole" }
-                let created: [IdRow] = try await api.insert("practice_activities", values, select: "id")
-                guard let id = created.first?.id else { throw LiveAPI.Failure(message: "An activity wasn't saved.") }
-                actId = id
+                inserts.append(values)
             } else {
-                try await api.patch("practice_activities", filter: ["id": "eq.\(actId)"], values: values)
+                let sending = values
+                jobs.append { try await api.patch("practice_activities", filter: ["id": "eq.\(a.id)"], values: sending) }
             }
-            keep.insert(actId)
-            needs[actId] = a.equipment
-            if a.isChecklist {
-                try await api.delete("practice_activity_checklist_items", filter: ["practice_activity_id": "eq.\(actId)"])
-                let items = a.items.compactMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).nilIfBlank }
-                if !items.isEmpty {
-                    try await api.insertRows("practice_activity_checklist_items", items.enumerated().map {
-                        ["practice_activity_id": actId, "position": $0.offset, "text": $0.element] })
-                }
-            }
-            if a.isBlock { try await saveBlock(api, activityId: actId, a, snapshot: snapshot, benchmarkTags: tagsByVersion) }
+            needs[saved[i].id] = a.equipment
         }
-        try await syncEquipment(api, table: "practice_activity_equipment", key: "practice_activity_id", wanted: needs)
-        let now = ISO8601DateFormatter().string(from: Date())
-        for e in existing where !keep.contains(e.id) {
-            try await api.patch("practice_activities", filter: ["id": "eq.\(e.id)"], values: ["archived_at": now])
+        if !inserts.isEmpty { let rows = inserts; jobs.append { try await Self.insertAll(api, "practice_activities", rows) } }
+        try await Self.together(jobs)
+
+        // What hangs off them: checklist steps, equipment, stations.
+        let changedAt = plan.indices.filter { changed(plan[$0]) }
+        let activityNeeds = needs, rows = saved
+        async let steps: Void = saveSteps(api, changedAt.map { rows[$0] }.filter(\.isChecklist))
+        async let equipment: Void = syncEquipment(api, table: "practice_activity_equipment", key: "practice_activity_id", wanted: activityNeeds)
+        async let blocks = saveBlocks(api, changedAt.map { rows[$0] }.filter(\.isBlock), snapshot: snapshot, benchmarkTags: tagsByVersion)
+        _ = try await (steps, equipment)
+        for b in try await blocks { if let i = saved.firstIndex(where: { $0.id == b.id }) { saved[i] = b } }
+
+        // Last, so a save that fails earlier never takes anything away.
+        let gone = existing.map(\.id).filter { id in !saved.contains { $0.id == id } }
+        if !gone.isEmpty {
+            try await api.patch("practice_activities", filter: ["id": "in.(\(gone.joined(separator: ",")))"],
+                                values: ["archived_at": ISO8601DateFormatter().string(from: Date())])
+        }
+        activities = saved
+    }
+
+    private func activityValues(_ a: BuilderActivity, roster: [Player], snapshot: (String?) -> Any, benchmarkTags: [String: [String]]) -> [String: Any] {
+        var values: [String: Any] = [
+            "name": orNull(a.name.nilIfBlank),
+            "duration_minutes": (a.isBlock || a.minutes <= 0) ? NSNull() as Any : a.minutes as Any,
+        ]
+        if a.isSimple || a.isChecklist || a.isNew {
+            values["description"] = orNull(a.description?.nilIfBlank)
+            values["coaching_points"] = orNull(a.coachingPoints?.nilIfBlank)
+            values["library_activity_id"] = orNull(a.libraryId)
+            values["tag_snapshot"] = snapshot(a.libraryId)
+        }
+        if !a.isBlock {
+            values["team_staff_id"] = orNull(a.coachId)
+            values["helper_name"] = a.coachId == nil ? orNull(a.helperName?.nilIfBlank) : NSNull()
+            values["sublocation_id"] = orNull(a.areaId)
+            values["sublocation_name_snapshot"] = areaLabel(a.areaId, a.areaName)
+        }
+        if a.type == "activity" {
+            values["grouping"] = a.grouping
+            values["num_groups"] = a.grouping == "groups" ? (a.numGroups ?? 2) as Any : NSNull()
+            let groups = a.grouping == "whole" ? [] : a.grouping == "groups" ? Array(a.groupAssignments.prefix(a.numGroups ?? 2)) : a.groupAssignments
+            values["group_assignments"] = groups.contains { !$0.isEmpty } ? groups as Any : NSNull()
+        }
+        if a.isNew && a.type == "benchmark" {
+            values["benchmark_id"] = orNull(a.benchmarkId)
+            values["benchmark_version_id"] = orNull(a.benchmarkVersionId)
+            let tags = a.benchmarkVersionId.flatMap { benchmarkTags[$0] } ?? []
+            values["tag_snapshot"] = tags.isEmpty ? NSNull() : tags as Any
+        }
+        if a.type == "scrimmage", let json = a.scrimmageConfigJSON, a.isNew || savedActivities[a.id]?.scrimmageConfigJSON != json,
+           let cfg = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any] {
+            values["scrimmage_config"] = cfg
+            if let planned = ScrimmageEngine.rounds(fromJSON: a.scrimmageRoundsJSON),
+               let board = ScrimmageEngine.refit(planned, ScrimmageRules(json: json), players: roster) {
+                values["scrimmage_rounds"] = board
+            }
+            let tags = cfg["skillTagIds"] as? [String] ?? []
+            values["tag_snapshot"] = tags.isEmpty ? NSNull() : tags as Any
+        }
+        return values
+    }
+
+    private func saveSteps(_ api: LiveAPI, _ checklists: [BuilderActivity]) async throws {
+        guard !checklists.isEmpty else { return }
+        try await api.delete("practice_activity_checklist_items", filter: ["practice_activity_id": "in.(\(checklists.map(\.id).joined(separator: ",")))"])
+        let rows = checklists.flatMap { a in
+            a.items.compactMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).nilIfBlank }.enumerated().map {
+                ["practice_activity_id": a.id, "position": $0.offset, "text": $0.element] as [String: Any]
+            }
+        }
+        if !rows.isEmpty { try await api.insertRows("practice_activity_checklist_items", rows) }
+    }
+
+    /// Returns the blocks with the ids their new rows were given.
+    private func saveBlocks(_ api: LiveAPI, _ blocks: [BuilderActivity], snapshot: (String?) -> Any,
+                            benchmarkTags: [String: [String]]) async throws -> [BuilderActivity] {
+        guard !blocks.isEmpty else { return [] }
+        var out = blocks
+        struct BlockRow: Decodable { let id: String; let practiceActivityId: String }
+        struct StationRow: Decodable { let id: String }
+        let found: [BlockRow] = try await api.select("station_blocks", [
+            "select": "id,practice_activity_id", "practice_activity_id": "in.(\(blocks.map(\.id).joined(separator: ",")))"])
+        var jobs: [() async throws -> Void] = []
+        var inserts: [[String: Any]] = []
+        for i in out.indices {
+            let a = out[i]
+            var v: [String: Any] = ["rotate": a.rotate, "station_duration_seconds": a.stationMinutes * 60, "transition_duration_seconds": a.transitionMinutes * 60]
+            if let have = found.first(where: { $0.practiceActivityId == a.id })?.id {
+                out[i].blockId = have
+                let sending = v
+                jobs.append { try await api.patch("station_blocks", filter: ["id": "eq.\(have)"], values: sending) }
+            } else {
+                let id = UUID().uuidString.lowercased()
+                out[i].blockId = id
+                v["id"] = id
+                v["practice_activity_id"] = a.id
+                inserts.append(v)
+            }
+        }
+        if !inserts.isEmpty { let rows = inserts; jobs.append { try await Self.insertAll(api, "station_blocks", rows) } }
+        try await Self.together(jobs)
+
+        let existing: [StationRow] = found.isEmpty ? [] : try await api.select("stations", [
+            "select": "id", "station_block_id": "in.(\(found.map(\.id).joined(separator: ",")))", "archived_at": "is.null"])
+        jobs = []
+        inserts = []
+        var needs: [String: [String]] = [:]
+        for i in out.indices {
+            for (n, st) in out[i].stations.enumerated() {
+                // Not touched here: another coach may have planned it since.
+                if !st.isNew, savedStations[st.id] == st {
+                    if savedOrder[st.id] != n {
+                        jobs.append { try await api.patch("stations", filter: ["id": "eq.\(st.id)"], values: ["position": n]) }
+                    }
+                    continue
+                }
+                var v: [String: Any] = [
+                    "position": n, "name": orNull(st.name.nilIfBlank),
+                    "description": orNull(st.description?.nilIfBlank), "coaching_points": orNull(st.coachingPoints?.nilIfBlank),
+                    "library_activity_id": orNull(st.libraryId),
+                    "team_staff_id": orNull(st.coachId),
+                    "helper_name": st.coachId == nil ? orNull(st.helperName?.nilIfBlank) : NSNull(),
+                    "sublocation_id": orNull(st.areaId),
+                    "sublocation_name_snapshot": areaLabel(st.areaId, st.areaName),
+                    "grouping": st.grouping, "num_groups": st.grouping == "groups" ? (st.numGroups ?? 2) as Any : NSNull(),
+                    "assignments": st.assignments, "group_label": orNull(st.groupLabel.nilIfBlank),
+                    "delegated_to": orNull(st.delegatedTo),
+                ]
+                // A station set up without a drill (a benchmark station) keeps its own tags.
+                if st.libraryId != nil || st.isNew { v["tag_snapshot"] = snapshot(st.libraryId) }
+                if st.isNew {
+                    let id = UUID().uuidString.lowercased()
+                    out[i].stations[n].id = id
+                    v["id"] = id
+                    v["station_block_id"] = orNull(out[i].blockId)
+                    if let version = st.benchmarkVersionId {
+                        v["benchmark_id"] = orNull(st.benchmarkId)
+                        v["benchmark_version_id"] = version
+                        v["benchmark_shared_occurrence"] = st.benchmarkShared
+                        if st.libraryId == nil, let tags = benchmarkTags[version], !tags.isEmpty { v["tag_snapshot"] = tags }
+                    }
+                    inserts.append(v)
+                } else {
+                    let sending = v
+                    jobs.append { try await api.patch("stations", filter: ["id": "eq.\(st.id)"], values: sending) }
+                }
+                needs[out[i].stations[n].id] = st.equipment
+            }
+        }
+        if !inserts.isEmpty { let rows = inserts; jobs.append { try await Self.insertAll(api, "stations", rows) } }
+        try await Self.together(jobs)
+        try await syncEquipment(api, table: "station_equipment", key: "station_id", wanted: needs)
+        let keep = Set(out.flatMap(\.stations).map(\.id))
+        let gone = existing.map(\.id).filter { !keep.contains($0) }
+        if !gone.isEmpty {
+            try await api.patch("stations", filter: ["id": "in.(\(gone.joined(separator: ",")))"],
+                                values: ["archived_at": ISO8601DateFormatter().string(from: Date())])
+        }
+        return out
+    }
+
+    /// Requests that don't depend on each other, a few at a time.
+    private static func together(_ jobs: [() async throws -> Void]) async throws {
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            var rest = jobs.makeIterator()
+            for _ in 0..<6 { if let job = rest.next() { group.addTask { try await job() } } }
+            while try await group.next() != nil { if let job = rest.next() { group.addTask { try await job() } } }
         }
     }
 
-    private func saveBlock(_ api: LiveAPI, activityId: String, _ a: BuilderActivity, snapshot: (String?) -> Any, benchmarkTags: [String: [String]]) async throws {
-        let blockValues: [String: Any] = [
-            "rotate": a.rotate, "station_duration_seconds": a.stationMinutes * 60, "transition_duration_seconds": a.transitionMinutes * 60,
-        ]
-        var blockId = a.blockId
-        if blockId == nil {
-            let found: [IdRow] = try await api.select("station_blocks", ["select": "id", "practice_activity_id": "eq.\(activityId)"])
-            blockId = found.first?.id
-        }
-        if let blockId {
-            try await api.patch("station_blocks", filter: ["id": "eq.\(blockId)"], values: blockValues)
-        } else {
-            var v = blockValues
-            v["practice_activity_id"] = activityId
-            let created: [IdRow] = try await api.insert("station_blocks", v, select: "id")
-            blockId = created.first?.id
-        }
-        guard let blockId else { throw LiveAPI.Failure(message: "The stations weren't saved.") }
-        let existing: [IdRow] = try await api.select("stations", ["select": "id", "station_block_id": "eq.\(blockId)", "archived_at": "is.null"])
-        var keep = Set<String>()
-        var needs: [String: [String]] = [:]
-        for (i, st) in a.stations.enumerated() {
-            if !st.isNew, savedStations[st.id] == st {
-                try await api.patch("stations", filter: ["id": "eq.\(st.id)"], values: ["position": i])
-                keep.insert(st.id)
-                continue
-            }
-            var v: [String: Any] = [
-                "position": i, "name": orNull(st.name.nilIfBlank),
-                "description": orNull(st.description?.nilIfBlank), "coaching_points": orNull(st.coachingPoints?.nilIfBlank),
-                "library_activity_id": orNull(st.libraryId),
-                "team_staff_id": orNull(st.coachId),
-                "helper_name": st.coachId == nil ? orNull(st.helperName?.nilIfBlank) : NSNull(),
-                "sublocation_id": orNull(st.areaId),
-                "sublocation_name_snapshot": areaLabel(st.areaId, st.areaName),
-                "grouping": st.grouping, "num_groups": st.grouping == "groups" ? (st.numGroups ?? 2) as Any : NSNull(),
-                "assignments": st.assignments, "group_label": orNull(st.groupLabel.nilIfBlank),
-                "delegated_to": orNull(st.delegatedTo),
-            ]
-            // A station set up without a drill (a benchmark station) keeps its own tags.
-            if st.libraryId != nil || st.isNew { v["tag_snapshot"] = snapshot(st.libraryId) }
-            if st.isNew {
-                v["station_block_id"] = blockId
-                if let version = st.benchmarkVersionId {
-                    v["benchmark_id"] = orNull(st.benchmarkId)
-                    v["benchmark_version_id"] = version
-                    v["benchmark_shared_occurrence"] = st.benchmarkShared
-                    if st.libraryId == nil, let tags = benchmarkTags[version], !tags.isEmpty { v["tag_snapshot"] = tags }
-                }
-                let created: [IdRow] = try await api.insert("stations", v, select: "id")
-                guard let id = created.first?.id else { throw LiveAPI.Failure(message: "A station wasn't saved.") }
-                keep.insert(id)
-                needs[id] = st.equipment
-            } else {
-                try await api.patch("stations", filter: ["id": "eq.\(st.id)"], values: v)
-                keep.insert(st.id)
-                needs[st.id] = st.equipment
-            }
-        }
-        try await syncEquipment(api, table: "station_equipment", key: "station_id", wanted: needs)
-        let now = ISO8601DateFormatter().string(from: Date())
-        for e in existing where !keep.contains(e.id) {
-            try await api.patch("stations", filter: ["id": "eq.\(e.id)"], values: ["archived_at": now])
-        }
+    /// One insert per set of columns (every row in a request needs the same ones).
+    private static func insertAll(_ api: LiveAPI, _ table: String, _ rows: [[String: Any]]) async throws {
+        for same in Dictionary(grouping: rows, by: { $0.keys.sorted() }).values { try await api.insertRows(table, same) }
     }
 
     func deletePractice(_ store: AppStore) async -> Bool {
