@@ -111,7 +111,9 @@ struct AttendanceSheet: View {
                                     Text(store.playerName(id)).font(.system(size: 17, weight: .semibold)).foregroundColor(.white)
                                     if !store.isSample { Image(systemName: "chevron.right").font(.system(size: 11, weight: .bold)).foregroundColor(Palette.muted) }
                                 }
-                                if let n = store.detail?.players[id]?.jerseyNumber, !n.isEmpty {
+                                if let said = store.said[id], said != .out {
+                                    Text(said.label).font(.system(size: 12, weight: .semibold)).foregroundColor(.orange)
+                                } else if let n = store.detail?.players[id]?.jerseyNumber, !n.isEmpty {
                                     Text("#\(n)").font(.system(size: 12)).foregroundColor(Palette.muted)
                                 }
                             }
@@ -134,6 +136,7 @@ struct AttendanceSheet: View {
             .scrollContentBackground(.hidden)
             .background(Palette.background)
             .sheet(item: $card) { LivePlayerCard(store: store, target: $0) }
+            .task { await store.loadSaid() }
             .navigationTitle("Attendance \(store.presentCount ?? 0)/\(store.rosterCount)")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }

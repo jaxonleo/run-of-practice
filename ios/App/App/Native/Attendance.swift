@@ -7,6 +7,8 @@ import SwiftUI
 /// Who a practice will be without, as far as anyone has said.
 struct KnownAbsences: Equatable {
     var players: Set<String> = []
+    var late: Set<String> = []
+    var early: Set<String> = []
     /// Nil when the server can't say (coach absences came later than the app).
     var coaches: Set<String>?
 }
@@ -25,12 +27,14 @@ extension AppStore {
     }
 
     func knownAbsences(practiceId: String) async -> KnownAbsences {
-        async let players = plannedAbsences(practiceIds: [practiceId])
+        async let players = plannedStatuses(practiceIds: [practiceId])
         async let coaches = coachAbsences(practiceId: practiceId)
-        return KnownAbsences(players: Set(await players.map(\.playerId)), coaches: await coaches)
+        let known = await players.known
+        func who(_ s: PlannedStatus) -> Set<String> { Set(known.filter { $0.value == s }.map(\.key.playerId)) }
+        return KnownAbsences(players: who(.out), late: who(.late), early: who(.early), coaches: await coaches)
     }
 
-    private func coachAbsences(practiceId: String) async -> Set<String>? {
+    func coachAbsences(practiceId: String) async -> Set<String>? {
         struct Row: Decodable { let staffId: String }
         guard let api = try? await api() else { return nil }
         let rows: [Row]? = try? await api.select("planned_staff_absences", ["select": "staff_id", "practice_id": "eq.\(practiceId)"])
@@ -95,7 +99,8 @@ struct AttendanceSummary: View {
                 Spacer()
                 if let onEdit { Button("Who's out?", action: onEdit).buttonStyle(.ropSmallGhost) }
             }
-            line("figure.run", "\(players.count - missing.count) of \(players.count) players", nil, out: missing.map(short))
+            line("figure.run", "\(players.count - missing.count) of \(players.count) players", nil, out: missing.map(short),
+                 late: players.filter { out.late.contains($0.id) }.map(short), early: players.filter { out.early.contains($0.id) }.map(short))
             line("person.2.fill", "\(here.count) of \(coaches.count) coaches", here.map { $0.name.nilIfBlank ?? "Coach" }, out: away.map { $0.name.nilIfBlank ?? "Coach" })
             if unstaffed > 0 {
                 note("person.fill.questionmark", "\(unstaffed) station\(unstaffed == 1 ? " has" : "s have") no one assigned yet", ROP.caution)
@@ -106,13 +111,15 @@ struct AttendanceSummary: View {
         }
     }
 
-    private func line(_ icon: String, _ count: String, _ names: [String]?, out: [String]) -> some View {
+    private func line(_ icon: String, _ count: String, _ names: [String]?, out: [String], late: [String] = [], early: [String] = []) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Image(systemName: icon).font(.system(size: 13)).foregroundStyle(ROP.field).frame(width: 22).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
                 Text(count).font(.barlow(16, .semibold)).foregroundStyle(ROP.ink)
                 if let names, !names.isEmpty { Text(names.joined(separator: ", ")).font(.barlow(14)).foregroundStyle(ROP.textMuted) }
                 if !out.isEmpty { Text("Out: " + out.joined(separator: ", ")).font(.barlow(14, .medium)).foregroundStyle(ROP.danger) }
+                if !late.isEmpty { Text("Arriving late: " + late.joined(separator: ", ")).font(.barlow(14, .medium)).foregroundStyle(ROP.caution) }
+                if !early.isEmpty { Text("Leaving early: " + early.joined(separator: ", ")).font(.barlow(14, .medium)).foregroundStyle(ROP.caution) }
             }
         }
         .accessibilityElement(children: .combine)

@@ -380,6 +380,9 @@ final class LiveStore: ObservableObject {
     // MARK: Roster and attendance (mid-practice)
 
     @Published private var pendingStatus: [String: String] = [:]
+    /// Who said ahead of time they'd be out, late or leaving early.
+    @Published private(set) var said: [String: PlannedStatus] = [:]
+    func loadSaid() async { if !isSample, let now = await PlannedStatus.byPlayer(api, practiceId: practiceId) { said = now } }
 
     /// The team's players, by first name.
     var roster: [String] {

@@ -93,6 +93,9 @@ final class SetupStore: ObservableObject {
         apply(r)
     }
 
+    /// Who said they'd be out, late or leaving early.
+    @Published private(set) var said: [String: PlannedStatus] = [:]
+
     private func loadPlan() async {
         if let acts: [PlanActivity] = try? await api().select("practice_activities", [
             "select": PlanActivity.selectColumns, "practice_id": "eq.\(practice.id)", "archived_at": "is.null", "order": "position",
@@ -100,6 +103,7 @@ final class SetupStore: ObservableObject {
         struct Notes: Decodable { let prePracticeNotes: String? }
         if let rows: [Notes] = try? await api().select("practices", ["select": "pre_practice_notes", "id": "eq.\(practice.id)"]),
            let r = rows.first { warmup = r.prePracticeNotes }
+        if let api = try? await api() { said = await PlannedStatus.byPlayer(api, practiceId: practice.id) ?? said }
     }
 
     /// Who's leading what, picked from the coaches marked here.
@@ -388,7 +392,7 @@ struct PracticeSetupView: View {
             }
             LazyVGrid(columns: chipColumns, spacing: 8) {
                 ForEach(store.players) { p in
-                    PresenceChip(title: p.firstName ?? p.name, subtitle: p.jerseyNumber.map { "#\($0)" },
+                    PresenceChip(title: p.firstName ?? p.name, subtitle: p.jerseyNumber.map { "#\($0)" }, said: store.said[p.id],
                                  on: store.isPresent(player: p.id)) { store.toggle(player: p.id) }
                 }
             }
@@ -470,6 +474,8 @@ struct PracticeSetupView: View {
 private struct PresenceChip: View {
     let title: String
     let subtitle: String?
+    /// What the coach was told ahead of time.
+    var said: PlannedStatus?
     let on: Bool
     let action: () -> Void
 
@@ -481,7 +487,8 @@ private struct PresenceChip: View {
                     .foregroundStyle(on ? ROP.field : ROP.textDim)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(title).font(.barlow(16, .semibold)).foregroundStyle(on ? ROP.ink : ROP.textMuted).lineLimit(1)
-                    if let subtitle { Text(subtitle).font(.barlow(12)).foregroundStyle(ROP.textDim).lineLimit(1) }
+                    if let said { Text(said.label).font(.barlow(12, .semibold)).foregroundStyle(said.color).lineLimit(1) }
+                    else if let subtitle { Text(subtitle).font(.barlow(12)).foregroundStyle(ROP.textDim).lineLimit(1) }
                 }
                 Spacer(minLength: 0)
             }
@@ -492,7 +499,7 @@ private struct PresenceChip: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(title)
-        .accessibilityValue(on ? "Here" : "Not here")
+        .accessibilityValue([on ? "Here" : "Not here", said?.label].compactMap { $0 }.joined(separator: ", "))
         .accessibilityAddTraits(on ? .isSelected : [])
         .sensoryFeedback(.selection, trigger: on)
     }

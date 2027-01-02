@@ -53,7 +53,7 @@ struct PlayerProfileView: View {
     @State private var savedCategory: String?
     @State private var notes: [PlayerNotesResult.Note] = []
     @State private var hiddenNotes = 0
-    @State private var outFor: [Practice] = []
+    @State private var outFor: [(practice: Practice, status: PlannedStatus)] = []
     /// nil until loaded, or when this coach can't see development history.
     @State private var benchmarkCards: [PlayerBenchmarkReport.Card]?
     @State private var deleteNote: PlayerNotesResult.Note?
@@ -79,7 +79,7 @@ struct PlayerProfileView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 header
-                Button("Mark out for…") { markingOut = .forPlayer(player) }
+                Button("Out, late or leaving early") { markingOut = .forPlayer(player) }
                     .buttonStyle(.ropOutline)
                 if !outFor.isEmpty { outCard }
                 generalNotes
@@ -203,10 +203,14 @@ struct PlayerProfileView: View {
     private var outCard: some View {
         let tz = team?.timeZone ?? .current
         return Card {
-            SectionLabel("Marked out", color: ROP.danger)
-            ForEach(outFor) { p in
-                if let d = p.date {
-                    Text("\(PracticeFormat.day(d, in: tz)) · \(PracticeFormat.time(d, in: tz))").font(.barlow(15)).foregroundStyle(ROP.ink)
+            SectionLabel("Upcoming practices", color: ROP.caution)
+            ForEach(outFor, id: \.practice.id) { p in
+                if let d = p.practice.date {
+                    HStack {
+                        Text("\(PracticeFormat.day(d, in: tz)) · \(PracticeFormat.time(d, in: tz))").font(.barlow(15)).foregroundStyle(ROP.ink)
+                        Spacer()
+                        Text(p.status.label).font(.barlow(14, .semibold)).foregroundStyle(p.status.color)
+                    }
                 }
             }
         }
@@ -326,9 +330,8 @@ struct PlayerProfileView: View {
 
     private func loadOut() async {
         let candidates = store.absenceCandidates(teamId: teamId)
-        let rows = await store.plannedAbsences(practiceIds: candidates.map(\.id))
-        let ids = Set(rows.filter { $0.playerId == initial.id }.map(\.practiceId))
-        outFor = candidates.filter { ids.contains($0.id) }
+        let known = await store.plannedStatuses(practiceIds: candidates.map(\.id)).known
+        outFor = candidates.compactMap { p in known[PlannedAbsence(practiceId: p.id, playerId: initial.id)].map { (p, $0) } }
     }
 
     /// setPlayerCategoryNote: one row per (player, category); clearing deletes
