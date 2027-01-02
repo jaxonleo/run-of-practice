@@ -93,6 +93,7 @@ enum LiveSheets {
 
 struct AttendanceSheet: View {
     @ObservedObject var store: LiveStore
+    @State private var card: PlayerCardTarget?
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -103,13 +104,21 @@ struct AttendanceSheet: View {
                 }
                 ForEach(store.roster, id: \.self) { id in
                     HStack {
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(store.playerName(id)).font(.system(size: 17, weight: .semibold)).foregroundColor(.white)
-                            if let n = store.detail?.players[id]?.jerseyNumber, !n.isEmpty {
-                                Text("#\(n)").font(.system(size: 12)).foregroundColor(Palette.muted)
+                        // The name opens their card; only the picker marks them.
+                        Button { card = PlayerCardTarget(playerId: id, activityId: store.current?.id) } label: {
+                            VStack(alignment: .leading, spacing: 1) {
+                                HStack(spacing: 5) {
+                                    Text(store.playerName(id)).font(.system(size: 17, weight: .semibold)).foregroundColor(.white)
+                                    if !store.isSample { Image(systemName: "chevron.right").font(.system(size: 11, weight: .bold)).foregroundColor(Palette.muted) }
+                                }
+                                if let n = store.detail?.players[id]?.jerseyNumber, !n.isEmpty {
+                                    Text("#\(n)").font(.system(size: 12)).foregroundColor(Palette.muted)
+                                }
                             }
+                            .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading).contentShape(Rectangle())
                         }
-                        Spacer()
+                        .buttonStyle(.plain).disabled(store.isSample)
+                        .accessibilityHint("Opens their player card")
                         Picker("Attendance for \(store.playerName(id))", selection: Binding(
                             get: { store.status(of: id) }, set: { store.mark(id, $0) })) {
                             Text("Here").tag("present")
@@ -124,6 +133,7 @@ struct AttendanceSheet: View {
             }
             .scrollContentBackground(.hidden)
             .background(Palette.background)
+            .sheet(item: $card) { LivePlayerCard(store: store, target: $0) }
             .navigationTitle("Attendance \(store.presentCount ?? 0)/\(store.rosterCount)")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
@@ -220,6 +230,8 @@ struct NoteSheet: View {
     @ObservedObject var store: LiveStore
     /// The station the coach is looking at, already picked for the note.
     var station: String?
+    /// A player to start with already tagged.
+    var about: String?
     @Environment(\.dismiss) private var dismiss
     @State private var text = ""
     @State private var tagged: [String] = []
@@ -284,7 +296,10 @@ struct NoteSheet: View {
                 }
             }
             .task { notes = await store.loadNotes() }
-            .onAppear { focused = true; stationId = station }
+            .onAppear {
+                focused = true; stationId = station
+                if let about, tagged.isEmpty { tagged = [about]; text = "@\(store.playerName(about)) " }
+            }
         }
         .preferredColorScheme(.dark)
     }
@@ -322,7 +337,8 @@ struct NotesList: View {
                         Text(n.text).font(.system(size: 15)).foregroundColor(.white)
                         let when = Timestamp.parse(n.createdAt).map { $0.formatted(date: .omitted, time: .shortened) } ?? ""
                         let act = n.practiceActivityId == nil ? "General" : store.activities.first { $0.id == n.practiceActivityId }?.name
-                        Text([when, act].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "  ·  "))
+                        let who = store.author(kind: n.authorKind, label: n.authorLabel, by: n.createdBy)
+                        Text([who, when, act].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "  ·  "))
                             .font(.system(size: 12)).foregroundColor(Palette.muted)
                     }
                     .padding(12)

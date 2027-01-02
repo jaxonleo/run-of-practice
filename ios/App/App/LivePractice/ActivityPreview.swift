@@ -37,7 +37,7 @@ struct ActivityPreview: View {
         .background(Palette.background)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 0) {
-                MovingBar(store: store)
+                MovingBar(store: store, activityId: activityId)
                 if !isNow, store.isController {
                     Button { confirmStart = true } label: {
                         Text("Start this now").font(.system(size: 18, weight: .heavy)).frame(maxWidth: .infinity).frame(height: 50)

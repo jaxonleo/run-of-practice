@@ -236,6 +236,8 @@ final class LivePresenter: ObservableObject {
         let api = LiveAPI(baseURL: AppConfig.supabaseURL, anonKey: AppConfig.anonKey, accessToken: token)
         let s = LiveStore(api: api, userId: store.userId, sessionId: sessionId, practiceId: practice.id, teamName: store.team(practice.teamId)?.name ?? "")
         let staff = store.staff(of: practice.teamId)
+        s.staff = staff
+        s.appStore = store
         s.myStaffIds = Set(staff.filter { $0.userId?.lowercased() == store.userId }.map(\.id))
         if store.canPlan(teamId: practice.teamId) { s.coaches = staff.filter { ["head_coach", "assistant_coach"].contains($0.role ?? "") } }
         s.onClose = { [weak self] _ in self?.close() }

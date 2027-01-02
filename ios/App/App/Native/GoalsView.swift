@@ -102,6 +102,8 @@ struct PracticeNote: Decodable, Identifiable {
     let text: String?
     let createdAt: String?
     let authorLabel: String?
+    let authorKind: String?
+    let createdBy: String?
     let notePlayerTags: [Tag]?
 }
 
@@ -872,8 +874,8 @@ struct SessionHistoryDetailView: View {
                             .map { p in [p.firstName, p.lastName.flatMap { $0.first.map { "\($0)." } }].compactMap { $0 }.joined(separator: " ") }
                         if !tagged.isEmpty { Text(tagged.joined(separator: ", ")).font(.barlow(13, .semibold)).foregroundStyle(ROP.fieldAccent) }
                         HStack(spacing: 4) {
-                            if let a = n.authorLabel, !a.isEmpty { Text(a) }
-                            if let d = Timestamp.parse(n.createdAt) { Text(d.formatted(date: .omitted, time: .shortened)) }
+                            Text(NoteAuthor.name(kind: n.authorKind, label: n.authorLabel, by: n.createdBy, staff: store.staff(of: team.id)))
+                            if let d = Timestamp.parse(n.createdAt) { Text("· " + d.formatted(date: .omitted, time: .shortened)) }
                         }
                         .font(.barlow(12)).foregroundStyle(ROP.textDim)
                     }
@@ -895,7 +897,7 @@ struct SessionHistoryDetailView: View {
             scorecard = try? await api.rpc("get_session_execution_scorecard", ["p_session_id": session.sessionId])
         }
         if let pid = session.practiceId {
-            notes = (try? await api.select("notes", ["select": "id,text,created_at,author_label,note_player_tags(player_id)",
+            notes = (try? await api.select("notes", ["select": "id,text,created_at,created_by,author_kind,author_label,note_player_tags(player_id)",
                                                        "practice_id": "eq.\(pid)", "archived_at": "is.null", "order": "created_at"])) ?? []
             if canManage && session.hasUnviewedNotes == true {
                 try? await api.patch("notes", filter: ["practice_id": "eq.\(pid)", "viewed_at": "is.null", "archived_at": "is.null"],

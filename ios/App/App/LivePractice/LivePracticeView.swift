@@ -21,6 +21,7 @@ struct LivePracticeView: View {
         case overview, note, attendance, scrimmage
         case benchmark(BenchmarkTarget)
         case preview(PlanActivity)
+        case player(PlayerCardTarget)
         var id: String {
             switch self {
             case .overview: return "overview"
@@ -29,6 +30,7 @@ struct LivePracticeView: View {
             case .scrimmage: return "scrimmage"
             case .benchmark(let t): return "benchmark-\(t.id)"
             case .preview(let a): return "preview-\(a.id)"
+            case .player(let t): return "player-\(t.id)"
             }
         }
     }
@@ -52,6 +54,9 @@ struct LivePracticeView: View {
         .onChange(of: stationsKey, initial: true) { _, _ in station = nil; goToMyStation() }
         .onChange(of: store.myStation?.id) { _, _ in if station == nil { goToMyStation() } }
         .onChange(of: store.current?.id) { _, _ in store.picked = nil }
+        .onChange(of: store.cardRequest?.id) { _, id in
+            if id != nil, let t = store.cardRequest { sheet = .player(t); store.cardRequest = nil }
+        }
         .alert("End practice?", isPresented: $confirmEnd) {
             Button("End Practice", role: .destructive) { store.endPractice() }
             Button("Keep going", role: .cancel) {}
@@ -64,6 +69,7 @@ struct LivePracticeView: View {
             case .note: NoteSheet(store: store, station: station)
             case .attendance: AttendanceSheet(store: store)
             case .scrimmage: ScrimmageBoardSheet(store: store)
+            case .player(let t): LivePlayerCard(store: store, target: t)
             case .benchmark(let t): BenchmarkSheet(store: store, target: t, teamId: store.detail?.teamId ?? "")
             case .preview(let a):
                 NavigationStack {
@@ -560,7 +566,7 @@ struct LivePracticeView: View {
 
     private var controls: some View {
         VStack(spacing: 0) {
-            MovingBar(store: store)
+            MovingBar(store: store, activityId: store.current?.id)
             buttons
         }
         .background(Palette.background.shadow(radius: 8))
@@ -692,15 +698,21 @@ struct FocusList: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text("PLAYER FOCUS").font(.system(size: 12, weight: .heavy)).tracking(1.5).foregroundColor(Palette.muted)
                 ForEach(rows, id: \.id) { r in
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(r.name).font(.system(size: 16, weight: .bold)).foregroundColor(.white)
-                        Text(r.note).font(.system(size: 15)).foregroundColor(Color(white: 0.85))
+                    Button { store.cardRequest = PlayerCardTarget(playerId: r.id, activityId: store.current?.id) } label: {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(r.name).font(.system(size: 16, weight: .bold)).foregroundColor(.white)
+                                Text(r.note).font(.system(size: 15)).foregroundColor(Color(white: 0.85)).multilineTextAlignment(.leading)
+                            }
+                            Spacer(minLength: 0)
+                            Image(systemName: "chevron.right").font(.system(size: 13, weight: .bold)).foregroundColor(Palette.muted)
+                        }
+                        .padding(.vertical, 8).padding(.horizontal, 12)
+                        .background(Palette.card, in: RoundedRectangle(cornerRadius: 10))
+                        .contentShape(Rectangle())
                     }
-                    .padding(.vertical, 8).padding(.horizontal, 12)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Palette.card)
-                    .clipShape(RoundedRectangle(cornerRadius: 10))
-                    .accessibilityElement(children: .combine)
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Opens their player card")
                 }
             }
         }

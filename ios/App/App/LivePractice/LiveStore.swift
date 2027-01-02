@@ -34,6 +34,13 @@ final class LiveStore: ObservableObject {
     var myStaffIds: Set<String> = []
     /// Coaches who can be picked to lead something; empty when this coach can't change the plan.
     var coaches: [StaffMember] = []
+    /// Everyone on the team's staff, to name who wrote a note.
+    var staff: [StaffMember] = []
+    /// The app's own data, for a player's full page.
+    weak var appStore: AppStore?
+    /// A player card asked for from the live screen, which shows it itself so
+    /// it stays open when the practice moves on.
+    @Published var cardRequest: PlayerCardTarget?
     /// Moves made here that the server doesn't have yet, per activity.
     @Published var groupEdits: [String: [GroupEdit]] = [:]
     /// Groups of activities other than the current one, as last read.
@@ -450,7 +457,7 @@ final class LiveStore: ObservableObject {
     func loadNotes() async -> [NoteRow] {
         guard !isSample else { return [] }
         return (try? await api.select("notes", [
-            "select": "id,text,created_at,practice_activity_id,station_id,note_player_tags(player_id)",
+            "select": "id,text,created_at,created_by,author_kind,author_label,practice_activity_id,station_id,note_player_tags(player_id)",
             "practice_id": "eq.\(practiceId)", "archived_at": "is.null", "order": "created_at.desc",
         ])) ?? []
     }
@@ -817,5 +824,8 @@ struct NoteRow: Decodable, Identifiable, Equatable {
     let createdAt: String
     let practiceActivityId: String?
     let stationId: String?
+    let createdBy: String?
+    let authorKind: String?
+    let authorLabel: String?
     let notePlayerTags: [Tag]?
 }

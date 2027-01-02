@@ -197,7 +197,7 @@ struct PlayerChip: View {
         }
         .accessibilityLabel(store.playerName(id))
         .accessibilityAddTraits(held ? .isSelected : [])
-        .accessibilityHint(store.picked == nil ? "Picks them up to move" : "")
+        .accessibilityHint(store.picked == nil ? "Shows what they're working on, and picks them up to move" : "")
     }
 }
 
@@ -357,20 +357,40 @@ struct GroupEditor: View {
 /// What to do with the player in hand, above the controls where it's always seen.
 struct MovingBar: View {
     @ObservedObject var store: LiveStore
+    /// The activity whose players these are.
+    let activityId: String?
+    @State private var card: PlayerCardTarget?
 
     var body: some View {
+        // Always there, so the card stays open once nobody is held.
+        VStack(spacing: 0) { bar }
+            .sheet(item: $card) { t in LivePlayerCard(store: store, target: t) { store.picked = t.playerId } }
+    }
+
+    @ViewBuilder private var bar: some View {
         if let held = store.picked {
-            HStack(spacing: 10) {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("Moving \(store.playerName(held))").font(.system(size: 16, weight: .heavy))
-                    Text("Tap where they go, or a player to swap").font(.system(size: 14, weight: .medium))
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 10) {
+                    Text(store.playerName(held)).font(.system(size: 18, weight: .heavy)).lineLimit(1)
+                    Spacer(minLength: 0)
+                    if !store.isSample {
+                        Button { card = PlayerCardTarget(playerId: held, activityId: activityId); store.picked = nil } label: {
+                            Label("Player card", systemImage: "person.text.rectangle").font(.system(size: 15, weight: .heavy))
+                                .padding(.horizontal, 12).frame(height: 36).background(.black.opacity(0.14), in: Capsule())
+                        }
+                    }
+                    Button { store.picked = nil } label: {
+                        Image(systemName: "xmark").font(.system(size: 15, weight: .heavy)).frame(width: 36, height: 36)
+                    }
+                    .accessibilityLabel("Put down")
                 }
-                .lineLimit(1).minimumScaleFactor(0.8)
-                Spacer(minLength: 0)
-                Button("Cancel") { store.picked = nil }.font(.system(size: 15, weight: .heavy)).frame(minHeight: 36)
+                if let line = store.focusLine(held, in: activityId) {
+                    Text(line).font(.system(size: 16, weight: .semibold)).lineLimit(3).fixedSize(horizontal: false, vertical: true)
+                }
+                Text("To move them, tap where they go or a player to swap").font(.system(size: 13, weight: .medium)).lineLimit(1).minimumScaleFactor(0.8)
             }
             .foregroundColor(.black)
-            .padding(.horizontal, 16).padding(.vertical, 6)
+            .padding(.horizontal, 16).padding(.vertical, 8)
             .background(Palette.accent)
         }
     }
