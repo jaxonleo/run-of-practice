@@ -1644,6 +1644,13 @@ export async function createNote({ practiceId, practiceActivityId, stationId, te
   }
   return { data }
 }
+// {drill or station id: {player id: their notes for its skills}} for the
+// activity being run (live_session_detail, the same source as the app).
+export async function fetchLiveFocus(sessionId) {
+  const { data, error } = await supabase.rpc('live_session_detail', { p_session_id: sessionId })
+  if (error) { console.error('fetchLiveFocus:', error); return {} }
+  return (data && data.focus) || {}
+}
 export async function archiveNote(id) {
   const { error } = await supabase.from('notes').update({ archived_at: new Date().toISOString() }).eq('id', id)
   if (error) console.error('archiveNote:', error)

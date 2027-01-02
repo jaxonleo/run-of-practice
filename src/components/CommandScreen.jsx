@@ -6,11 +6,13 @@ import { uid, fmt, fmt12, actSecs, sumMins, rebalanceKeep, rebalanceEven, reconc
 import AttendanceTimeline from "./AttendanceTimeline.jsx";
 import PlanItemDetails from "./PlanItemDetails.jsx";
 import { SessionHistoryDetail } from "./GoalsScreen.jsx";
-import { checkPracticeHistoryVisible, savePracticeTree, saveTemplateTree, fetchPracticesFull, findActiveLiveSession, startOrJoinLiveSession, updateLiveSession, liveSessionCommand, takeControl, subscribeToLiveSession, submitOperation, submitAttendanceSnapshot, fetchLatestAttendance, saveSessionGroups, fetchLatestGroups, saveSessionScrimmageBoard, fetchLatestScrimmageBoard, openActivityLog, createHelperShareToken, getPreviewByToken, getLiveSessionByToken, linkPreviewToLiveSession, submitHelperAttendanceByToken, fetchPlannedAbsences, fetchNotesForPractice, fetchNotesForPlayer, fetchPracticeActualStart, fetchPracticeRunStatus, fetchTeamSessionHistory, createNote, updateStationLead, updateActivityLead, submitPracticeNoteByToken, archiveNote, subscribeToPracticePresence, teamLocalToScheduledAt, findOrCreatePreviewToken, updateDrill, findMissingEquipment, resolveDrillEquipmentForCoach, toggleSetupPresence } from "../supabase.js";
+import { fetchLiveFocus, checkPracticeHistoryVisible, savePracticeTree, saveTemplateTree, fetchPracticesFull, findActiveLiveSession, startOrJoinLiveSession, updateLiveSession, liveSessionCommand, takeControl, subscribeToLiveSession, submitOperation, submitAttendanceSnapshot, fetchLatestAttendance, saveSessionGroups, fetchLatestGroups, saveSessionScrimmageBoard, fetchLatestScrimmageBoard, openActivityLog, createHelperShareToken, getPreviewByToken, getLiveSessionByToken, linkPreviewToLiveSession, submitHelperAttendanceByToken, fetchPlannedAbsences, fetchNotesForPractice, fetchNotesForPlayer, fetchPracticeActualStart, fetchPracticeRunStatus, fetchTeamSessionHistory, createNote, updateStationLead, updateActivityLead, submitPracticeNoteByToken, archiveNote, subscribeToPracticePresence, teamLocalToScheduledAt, findOrCreatePreviewToken, updateDrill, findMissingEquipment, resolveDrillEquipmentForCoach, toggleSetupPresence } from "../supabase.js";
 import { ActConfig, ChecklistConfig, StationConfig, useActivityDnd, ActivityDndContext, SortableActivityRow } from "./ActivityConfigs.jsx";
 import { SkillTagPicker } from "./ModalLayer.jsx";
 import EquipmentMismatchDialog from "./EquipmentMismatchDialog.jsx";
 import PracticePlanPrint from "./PracticePlanPrint.jsx";
+import LivePlayerCard from "./LivePlayerCard.jsx";
+import { noteAuthorName } from "../noteAuthor.js";
 import BenchmarkLivePanel from "./BenchmarkLivePanel.jsx";
 import { EntitlementLockedMessage } from "./EntitlementNotice.jsx";
 import { catalogIdForError } from "../upsellCatalog.js";
@@ -91,15 +93,16 @@ function DurStepper({value,min,onChange,step}){
   </div>);
 }
 
-function StationPlayerChip({pid,team,note}){
+function StationPlayerChip({pid,team,note,onProfile}){
   const pl=team&&team.players.find(p=>p.id===pid);
   if(!pl)return null;
-  return (<span style={{display:"inline-flex",flexDirection:"column",alignItems:"flex-start",gap:1,maxWidth:note?150:undefined}}>
+  const Tag=onProfile?"button":"span";
+  return (<Tag {...(onProfile?{type:"button",onClick:()=>onProfile(pl)}:{})} style={{display:"inline-flex",flexDirection:"column",alignItems:"flex-start",gap:1,maxWidth:note?150:undefined,...(onProfile?{background:"none",border:"none",padding:0,font:"inherit",textAlign:"left",cursor:"pointer"}:{})}}>
     <span style={{background:"var(--surface-soft)",border:"1px solid var(--border)",borderRadius:8,padding:"3px 8px",fontSize:12,fontWeight:600,display:"inline-flex",alignItems:"center",gap:4}}>
       {pl.jersey&&<span style={{fontFamily:"DM Mono,monospace",fontSize:11,color:"var(--field)"}}>#{pl.jersey}</span>}{pl.firstName}
     </span>
     {note&&<span style={{fontSize:10,color:"var(--field-accent)",lineHeight:1.3,whiteSpace:"normal"}}>{note}</span>}
-  </span>);
+  </Tag>);
 }
 
 // `note` is this player's freeform text for whichever skill tag(s) the
@@ -1203,7 +1206,7 @@ function PlanHistoryViewer({data,practice,team,canManage,canBuildPractices,onRun
     return(<div style={{marginTop:8,paddingTop:8,borderTop:"1px dashed var(--border)"}}>
       {notes.map(n=>(<div key={n.id} style={{display:"flex",gap:8,marginBottom:6,alignItems:"flex-start"}}>
         <span style={{fontSize:11,color:"var(--text-dim)",flexShrink:0,marginTop:2}}>{new Date(n.createdAt).toLocaleTimeString(undefined,{hour:"numeric",minute:"2-digit"})}</span>
-        <span style={{fontSize:13,color:"var(--ink)",lineHeight:1.4,flex:1}}>{n.text}</span>
+        <span style={{fontSize:13,color:"var(--ink)",lineHeight:1.4,flex:1}}>{n.text}<span style={{display:"block",fontSize:12,color:"var(--text-dim)"}}>{noteAuthorName(n,team)}</span></span>
       </div>))}
     </div>);
   };
@@ -1643,15 +1646,6 @@ function NoteComposer({roster,currentActivityLabel,onSubmit,showAuthorLabel}){
     {error&&<div style={{fontSize:12,color:"var(--danger)",marginTop:4}}>{error}</div>}
     {justSaved&&<div style={{fontSize:12,color:"var(--field)",marginTop:4}}>Note added.</div>}
   </div>);
-}
-// Author-role labeling (handoff §2.3): resolve a staff note's real name +
-// role from the already-loaded team roster (same source myTeamRole/
-// isHeadCoach already read elsewhere), never a raw stored name; anonymous
-// notes show their freeform author_label as "Helper" instead.
-function noteAuthorDisplay(note,team){
-  if(note.authorKind==="anonymous")return (note.authorLabel||"A helper")+" (Helper)";
-  const c=team&&(team.coaches||[]).find(c=>c.userId===note.authorId);
-  return (c?c.name:"A coach")+(c?" ("+c.role+")":"");
 }
 function HelperView({token}){
   const [session,setSession]=useState(null);
@@ -2470,6 +2464,9 @@ export default function CommandScreen({data,liveId,setLiveId,coachId,goHome,refr
   const [showEditBuilder,setShowEditBuilder]=useState(false);
   const [focusSt,setFocusSt]=useState(null);
   const [livePlayerProfile,setLivePlayerProfile]=useState(null);
+  // What the server says each player is working on, per drill or station of
+  // the current activity. Covers drills whose tags this coach can't read.
+  const [liveFocus,setLiveFocus]=useState({});
   const [shareToken,setShareToken]=useState(null);
   const [shareScope,setShareScope]=useState("helper_read");
   const [showShare,setShowShare]=useState(false);
@@ -3799,13 +3796,25 @@ export default function CommandScreen({data,liveId,setLiveId,coachId,goHome,refr
     if(!pl||!pl.focusAreas)return "";
     return pl.focusAreas.filter(a=>catIds.includes(a.categoryId)&&a.note).map(a=>a.note).join(" · ");
   };
+  const skillsForLibraryId=libraryId=>categoryIdsForLibraryId(libraryId).map(id=>({
+    categoryId:id,
+    category:((data.skillCategories||[]).find(c=>c.id===id)||{}).name||"Skill",
+    names:tagIdsForLibraryId(libraryId).map(t=>(data.skillTags||[]).find(x=>x.id===t)).filter(t=>t&&t.categoryId===id).map(t=>t.name),
+  }));
+  // The drill a player is doing: the activity, or their station in a block.
+  const spotOf=pid=>{
+    if(!cur)return null;
+    if(!isBlock)return {id:cur.id,name:cur.name,libraryId:cur.libraryId};
+    const st=inBlockIntro||!rotatedStations?(cur.stations||[])[(liveGroups||[]).findIndex(g=>g.includes(pid))]:rotatedStations.find(st=>(st.assignments||[]).includes(pid));
+    return st?{id:st.id,name:st.activityName||st.name,libraryId:st.libraryId}:null;
+  };
   // Not cleared until the write actually succeeds -- a network hiccup
   // during a live practice silently losing a typed note is exactly the
   // kind of thing that's easy to not notice until it's too late to redo.
   const addNote=async()=>{
     if(!noteText.trim()||savingNote)return;
     setSavingNote(true);setNoteError("");
-    const focusedStation=isBlock&&cur.stations?cur.stations[stIdx]:null;
+    const focusedStation=isBlock&&focusSt!==null&&rotatedStations?rotatedStations[focusSt]:null;
     const {error}=await createNote({practiceId:liveId,practiceActivityId:cur?cur.id:null,stationId:focusedStation?focusedStation.id:null,text:noteText.trim(),createdBy:coachId,playerIds:noteTaggedIds});
     setSavingNote(false);
     if(error){setNoteError("Couldn't save note. Try again.");return;}
@@ -3858,6 +3867,13 @@ export default function CommandScreen({data,liveId,setLiveId,coachId,goHome,refr
     const n2=cur.stations.length;
     return movePlayerToGroup(((si-stIdx)%n2+n2)%n2,playerId);
   },[cur,stIdx,movePlayerToGroup]);
+
+  useEffect(()=>{
+    if(!session||!cur)return;
+    let gone=false;
+    fetchLiveFocus(session.id).then(f=>{if(!gone)setLiveFocus(f);});
+    return()=>{gone=true;};
+  },[session?.id,cur?.id]);
 
   // Moves made on another coach's phone show up here too.
   useEffect(()=>{
@@ -4261,14 +4277,14 @@ export default function CommandScreen({data,liveId,setLiveId,coachId,goHome,refr
                 <span style={{fontFamily:"DM Mono,monospace",fontSize:11,fontWeight:700,color:solo?"var(--caution)":"#7c3aed",flexShrink:0}}>{cur.grouping==="partners"?"P"+(i+1):"G"+(i+1)}</span>
                 {isController
                   ?<span style={{display:"inline-flex",flexWrap:"wrap",gap:4}}>{g.map(pid=><MoveChip key={pid} name={pname(pid)} picked={movePlayer===pid} onPick={()=>setMovePlayer(m=>m===pid?null:pid)}/>)}</span>
-                  :<span style={{fontSize:13,fontWeight:600,color:"var(--ink)"}}>{g.map(pid=>pname(pid)).join(" · ")}</span>}
+                  :<span style={{display:"inline-flex",flexWrap:"wrap",gap:4}}>{g.map(pid=><StationPlayerChip key={pid} pid={pid} team={team} onProfile={pl=>setLivePlayerProfile(pl)}/>)}</span>}
                 {isController&&movePlayer&&!g.includes(movePlayer)&&<MoveTarget onClick={()=>movePlayerToGroup(i)}>+ Move here</MoveTarget>}
                 {solo&&<span style={{fontSize:11,color:"var(--caution)",fontWeight:700}}>No partner this round</span>}
               </div>);
             })}
             {isController&&movePlayer&&<MoveTarget onClick={()=>movePlayerToGroup(liveGroups.length)}>+ New group</MoveTarget>}
           </div>
-          {isController&&<div style={{fontSize:12,color:"var(--text-dim)",marginTop:6}}>{movePlayer?"Tap where they should go.":"Tap a player to move them."}</div>}
+          {isController&&<div style={{fontSize:12,color:"var(--text-dim)",marginTop:6}}>{movePlayer?"Tap where they should go.":"Tap a player to see what they're working on, or to move them."}</div>}
         </div>}
       </div>}
       {/* Direct feedback: "Introduce Stations" looked identical to the
@@ -4309,7 +4325,7 @@ export default function CommandScreen({data,liveId,setLiveId,coachId,goHome,refr
             {(stEquip.length>0||stGear.length>0)&&<div style={{marginBottom:6}}><EquipGearRow equipment={stEquip} playerGear={stGear} labelColor="#8fa89b"/></div>}
             <div style={{display:"flex",flexWrap:"wrap",gap:5}}>
               {assignments.map(pid=>{
-                if(!isController)return <StationPlayerChip key={pid} pid={pid} team={team}/>;
+                if(!isController)return <StationPlayerChip key={pid} pid={pid} team={team} onProfile={pl=>setLivePlayerProfile(pl)}/>;
                 const isPicked=movePlayer===pid;
                 const pl=team&&team.players.find(p=>p.id===pid);
                 return(<button key={pid} type="button" onClick={()=>setMovePlayer(m=>m===pid?null:pid)} style={{padding:"6px 10px",borderRadius:20,background:isPicked?"rgba(245,158,11,.25)":"rgba(255,255,255,.1)",border:"1.5px solid "+(isPicked?"#f59e0b":"rgba(255,255,255,.25)"),fontSize:12,fontWeight:600,color:isPicked?"#fde68a":"#fff",cursor:"pointer"}}>
@@ -4362,7 +4378,7 @@ export default function CommandScreen({data,liveId,setLiveId,coachId,goHome,refr
             <div style={{display:"flex",flexWrap:"wrap",gap:6}}>
               {(rotatedStations[focusSt].assignments||[]).map(pid=>isController
                 ?<PlayerChipLive key={pid} pid={pid} team={team} note={noteForPlayerAtDrill(pid,rotatedStations[focusSt].libraryId)} onProfile={pl=>setLivePlayerProfile(pl)}/>
-                :<StationPlayerChip key={pid} pid={pid} team={team} note={noteForPlayerAtDrill(pid,rotatedStations[focusSt].libraryId)}/>)}
+                :<StationPlayerChip key={pid} pid={pid} team={team} note={noteForPlayerAtDrill(pid,rotatedStations[focusSt].libraryId)} onProfile={pl=>setLivePlayerProfile(pl)}/>)}
             </div>
           </div>
         </div>}
@@ -4396,43 +4412,11 @@ export default function CommandScreen({data,liveId,setLiveId,coachId,goHome,refr
               <div style={{display:"flex",flexWrap:"wrap",gap:5}} onClick={e=>e.stopPropagation()}>
                 {(st.assignments||[]).map(pid=>isController
                   ?<PlayerChipLive key={pid} pid={pid} team={team} onProfile={pl=>setLivePlayerProfile(pl)}/>
-                  :<StationPlayerChip key={pid} pid={pid} team={team}/>)}
+                  :<StationPlayerChip key={pid} pid={pid} team={team} onProfile={pl=>setLivePlayerProfile(pl)}/>)}
                 {isController&&movePlayer&&!(st.assignments||[]).includes(movePlayer)&&<MoveTarget onClick={()=>movePlayerToStation(i)}>+ Move here</MoveTarget>}
               </div>
             </div>);
           })}
-        </div>}
-        {livePlayerProfile&&<div className="movly" onClick={()=>setLivePlayerProfile(null)}>
-          <div className="modal" onClick={e=>e.stopPropagation()}>
-            <div className="mhandle"/>
-            <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:14}}>
-              <div>
-                <div style={{fontFamily:"Barlow Condensed,sans-serif",fontSize:22,fontWeight:900}}>{livePlayerProfile.firstName} {livePlayerProfile.lastName}</div>
-                {livePlayerProfile.jersey&&<div style={{fontFamily:"DM Mono,monospace",fontSize:13,color:"var(--field)"}}>#{livePlayerProfile.jersey}</div>}
-              </div>
-              <button className="btn ghost bxs" onClick={()=>setLivePlayerProfile(null)}>Close</button>
-            </div>
-            {isController&&isBlock&&rotatedStations&&liveGroups&&<div style={{marginBottom:14}}>
-              <div className="clbl mb8">Move to another station</div>
-              <div style={{display:"flex",flexWrap:"wrap",gap:6}}>
-                {rotatedStations.map((st,i)=>(st.assignments||[]).includes(livePlayerProfile.id)?null
-                  :<button key={st.id} type="button" className="btn outline bsm" onClick={()=>{movePlayerToStation(i,livePlayerProfile.id);setLivePlayerProfile(null);}}>{(i+1)+". "+(st.activityName||st.name||"Station")}</button>)}
-              </div>
-            </div>}
-            <div>
-              {(livePlayerProfile.focusAreas&&livePlayerProfile.focusAreas.length>0)&&<div>
-                <div className="clbl mb8">Player Focus</div>
-                {livePlayerProfile.focusAreas.map(a=>{
-                  const cat=(data.skillCategories||[]).find(c=>c.id===a.categoryId);
-                  return(<div key={a.id} style={{marginBottom:8,padding:"10px 12px",background:"var(--surface-soft)",borderRadius:"var(--radius-md)"}}>
-                    <div style={{fontSize:12,fontWeight:700,color:"var(--text-dim)"}}>{cat?cat.name:""}</div>
-                    {a.note&&<div style={{fontSize:14,lineHeight:1.5,marginTop:2}}>{a.note}</div>}
-                  </div>);
-                })}
-              </div>}
-              {(!livePlayerProfile.focusAreas||livePlayerProfile.focusAreas.length===0)&&<div style={{fontSize:14,color:"var(--text-dim)",textAlign:"center",padding:"16px 0"}}>No focus areas added yet.</div>}
-            </div>
-          </div>
         </div>}
       </div>}
       {/* Real bug: this modal used to be nested inside the isBlock-only
@@ -4627,6 +4611,25 @@ export default function CommandScreen({data,liveId,setLiveId,coachId,goHome,refr
         </div>
       </div>}
     </div>
+    {livePlayerProfile&&(()=>{
+      const spot=spotOf(livePlayerProfile.id);
+      return <LivePlayerCard player={livePlayerProfile} team={team} data={data} drillName={spot&&spot.name} skills={spot?skillsForLibraryId(spot.libraryId):[]} drillNote={spot&&((liveFocus[spot.id]||{})[livePlayerProfile.id]||"")}
+        moves={isController&&isBlock&&!inBlockIntro&&!inTrans&&rotatedStations&&liveGroups?rotatedStations.map((st,i)=>({index:i,name:st.activityName||st.name||"Station",here:(st.assignments||[]).includes(livePlayerProfile.id)})).filter(m=>!m.here):[]}
+        onMove={i=>{movePlayerToStation(i,livePlayerProfile.id);setLivePlayerProfile(null);}} onClose={()=>setLivePlayerProfile(null)}/>;
+    })()}
+    {movePlayer&&(()=>{
+      const pl=team&&team.players.find(p=>p.id===movePlayer),spot=spotOf(movePlayer);
+      if(!pl)return null;
+      const line=spot?noteForPlayerAtDrill(movePlayer,spot.libraryId):"";
+      return <div role="status" style={{background:"#fef3c7",borderTop:"1.5px solid #f59e0b",padding:"8px 14px",color:"#1a1a1a"}}>
+        <div style={{display:"flex",alignItems:"center",gap:8}}>
+          <b style={{fontSize:16,flex:1}}>{pl.firstName}</b>
+          <button type="button" className="btn outline bsm" onClick={()=>{setLivePlayerProfile(pl);setMovePlayer(null);}}>Player Card</button>
+          <button type="button" className="btn ghost bsm" onClick={()=>setMovePlayer(null)}>Cancel</button>
+        </div>
+        {line&&<div style={{fontSize:15,fontWeight:600,lineHeight:1.35,marginTop:4}}>{line}</div>}
+      </div>;
+    })()}
     <div className="cc-note-bar" style={{position:"relative"}}>
       <input ref={noteTaRef} className="inp" placeholder="Quick note... (@ to tag a player)" value={noteText} onChange={onNoteTextChange} onKeyDown={e=>e.key==="Enter"&&noteMentionQuery===null&&addNote()} style={{fontSize:14}}/>
       <button className="btn primary bsm" onClick={addNote} disabled={savingNote}>{savingNote?"Saving...":"Save"}</button>
