@@ -2,7 +2,7 @@ import React, { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { sumMins, isHeadCoach, myTeamRole, canManageTeamInMode, canPlanTeamInMode, planningState, localDateStr, stripIdsForCopy, articleFor, resolveDevelopmentPulseFocusTeamId, isMoreThanTwoHoursAway, practiceScheduledMs, getGettingStartedHidden, setGettingStartedHidden, menuNeedsToOpenUpward, useBigBrowser } from "../constants.js";
 import { TwoPane } from "./BBShells.jsx";
-import { adminPartnerRenewalsDue, fetchTeamInviteHeadCoachName, archivePractice, fetchPlannedAbsences, fetchPracticeRunStatus, markTeamStaffWelcomed, hasCompletedSession, submitFeedback, savePracticeTree, acceptOrgInvite, declineOrgInvite, acknowledgeTeamDeparture, acknowledgeTeamJoinNotice, acknowledgeStationAssignmentNotice, fetchOrgWeeklyPracticeRollup, findActiveLiveSession, fetchActiveLiveSessions, fetchTeamsRecentCompletedSession, fetchTeamsWithUnviewedNotes, ORG_ROLE_LABELS, acceptTeamInvite, declineTeamInvite } from "../supabase.js";
+import { adminPartnerRenewalsDue, fetchTeamInviteHeadCoachName, archivePractice, fetchPlannedAbsences, fetchPracticeRunStatus, markTeamStaffWelcomed, hasCompletedSession, submitFeedback, savePracticeTree, acceptOrgInvite, declineOrgInvite, acknowledgeTeamDeparture, acknowledgeTeamJoinNotice, acknowledgeStationAssignmentNotice, fetchOrgWeeklyPracticeRollup, findActiveLiveSession, fetchActiveLiveSessions, fetchTeamsRecentCompletedSession, fetchTeamsWithUnviewedNotes, ignoreTeamPracticeNotes, ORG_ROLE_LABELS, acceptTeamInvite, declineTeamInvite } from "../supabase.js";
 import PracticeDetail from "./PracticeDetail.jsx";
 import AbsencePicker from "./AbsencePicker.jsx";
 import { HistoryViewer } from "./CommandScreen.jsx";
@@ -457,6 +457,16 @@ export default function HomeScreen({ data, allTeams, liveId, goToBuilder, goToRu
     const id = unviewedNoteTeamIds.find(tid => canManageTeamInMode(teamById(tid), coachId, mode));
     return id ? teamById(id) : null;
   })();
+  const [ignoringNotes, setIgnoringNotes] = useState(false);
+  const [ignoreNotesFailed, setIgnoreNotesFailed] = useState(false);
+  const ignoreNotes = async () => {
+    const id = unviewedNoteTeam.id;
+    setIgnoringNotes(true);
+    const { error } = await ignoreTeamPracticeNotes(id);
+    setIgnoringNotes(false);
+    setIgnoreNotesFailed(!!error);
+    if (!error) setUnviewedNoteTeamIds(ids => ids.filter(x => x !== id));
+  };
   // Direct feedback: an assistant coach (or helper) who'd just accepted an
   // invite saw Development Pulse for that team even though they don't head
   // -coach it -- the card is a head-coach planning tool (goal-setting/
@@ -799,7 +809,11 @@ export default function HomeScreen({ data, allTeams, liveId, goToBuilder, goToRu
     </div></div>}
     {unviewedNoteTeam && <div style={{ margin: "0 16px 12px" }}><div className="card" style={{ padding: "14px 16px" }}>
       <div style={{ fontSize: 14, marginBottom: 10 }}>A practice note from <strong>{unviewedNoteTeam.name}</strong>'s history hasn't been reviewed yet.</div>
-      <button className="btn primary bxs bfull" onClick={() => navigate("/team/" + unviewedNoteTeam.id + "/goals", { state: { openGoalsView: "history" } })}>Review Practice History</button>
+      {ignoreNotesFailed && <div style={{ fontSize: 13, color: "var(--danger)", marginBottom: 10 }}>Couldn't clear that. Try again.</div>}
+      <div style={{ display: "flex", gap: 8 }}>
+        <button className="btn primary bxs" style={{ flex: 1 }} disabled={ignoringNotes} onClick={() => navigate("/team/" + unviewedNoteTeam.id + "/goals", { state: { openGoalsView: "history" } })}>Review Practice History</button>
+        <button className="btn ghost bxs" style={{ flex: 1 }} disabled={ignoringNotes} onClick={ignoreNotes}>Ignore</button>
+      </div>
     </div></div>}
   </>);
 

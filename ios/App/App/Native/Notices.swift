@@ -220,13 +220,13 @@ extension AppStore {
                                  createdAt: Timestamp.parse(s.createdAt)))
         }
         // One at a time, after everything that has a date. It stays until the
-        // practice is opened in History, which is what marks its notes reviewed.
+        // practice is opened in History, or Ignore clears it for the team.
         let waiting = Set(((try? await unreviewed) ?? []).map { $0.lowercased() })
         if let t = homeTeams.first(where: { waiting.contains($0.id.lowercased()) }) {
             out.append(AppNotice(kind: .unreviewedNote, rowId: t.id,
                                  message: message([("A practice note from ", false), (t.name, true),
                                                    ("'s history hasn't been reviewed yet.", false)]),
-                                 primary: "Review practice history", secondary: nil,
+                                 primary: "Review practice history", secondary: "Ignore",
                                  primaryTarget: .practiceHistory(teamId: t.id), secondaryTarget: nil, createdAt: nil))
         }
         return out.sorted { ($0.createdAt ?? .distantPast) > ($1.createdAt ?? .distantPast) }
@@ -250,7 +250,8 @@ extension AppStore {
         case .stationAssignment:
             try await api.call("acknowledge_station_assignment_notice", ["p_notice_id": notice.rowId])
         case .unreviewedNote:
-            break
+            // Reviewing happens in History, which marks each practice as it's opened.
+            if !primary { try await api.call("ignore_team_practice_notes", ["p_team_id": notice.rowId]) }
         }
         if notice.kind == .teamInvite || notice.kind == .orgInvite { await refresh() }
     }

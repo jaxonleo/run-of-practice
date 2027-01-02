@@ -2271,6 +2271,13 @@ export async function fetchTeamsWithUnviewedNotes(teamIds) {
   if (error) { console.error('fetchTeamsWithUnviewedNotes:', error); return [] }
   return data || []
 }
+// "Ignore" on that nudge: marks the team's waiting notes viewed in one go.
+// A note added later prompts again.
+export async function ignoreTeamPracticeNotes(teamId) {
+  const { error } = await supabase.rpc('ignore_team_practice_notes', { p_team_id: teamId })
+  if (error) console.error('ignoreTeamPracticeNotes:', error)
+  return { error }
+}
 export async function fetchTeamGoalTrends(teamId, windowWeeks) {
   const { data, error } = await supabase.rpc('get_team_goal_trends', { p_team_id: teamId, p_window_weeks: windowWeeks || null })
   if (error) { console.error('fetchTeamGoalTrends:', error); return null }
