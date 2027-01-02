@@ -1,13 +1,14 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import AbsencePicker from './AbsencePicker.jsx'
-import { fetchPlannedAbsences, createPlannedAbsence, deletePlannedAbsence } from '../supabase.js'
+import { fetchPlannedAbsences, fetchPlannedPartials, createPlannedAbsence, deletePlannedAbsence, setPlannedAttendance } from '../supabase.js'
 
 vi.mock('../supabase.js', () => ({
   fetchPlannedAbsences: vi.fn(),
   createPlannedAbsence: vi.fn(),
   deletePlannedAbsence: vi.fn(),
-  setPlannedAbsences: vi.fn(),
+  fetchPlannedPartials: vi.fn(),
+  setPlannedAttendance: vi.fn(),
 }))
 
 const team = {
@@ -29,6 +30,8 @@ describe('AbsencePicker (pickPlayersForPractice mode)', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     fetchPlannedAbsences.mockResolvedValue([])
+    fetchPlannedPartials.mockResolvedValue([])
+    setPlannedAttendance.mockResolvedValue({ error: null })
   })
 
   it('renders the roster and disables Save until the existing absences have loaded', async () => {
@@ -39,18 +42,33 @@ describe('AbsencePicker (pickPlayersForPractice mode)', () => {
     await waitFor(() => expect(screen.getByText('Save')).not.toBeDisabled())
   })
 
-  it('saves checked players as absent and unchecked players as present, then closes', async () => {
-    createPlannedAbsence.mockResolvedValue({ error: null })
-    deletePlannedAbsence.mockResolvedValue({ error: null })
+  const choose = (name, label) => fireEvent.click(within(screen.getByRole('radiogroup', { name })).getByText(label))
+
+  it('offers four choices, and saves only what changed', async () => {
+    fetchPlannedAbsences.mockResolvedValue([{ practice_id: 'prac1', player_id: 'p2' }])
     const onClose = renderPicker()
     await waitFor(() => expect(screen.getByText('Save')).not.toBeDisabled())
+    expect(within(screen.getByRole('radiogroup', { name: 'Blair Two' })).getByRole('radio', { checked: true })).toHaveTextContent('Out')
 
-    fireEvent.click(screen.getByText('Alex One').closest('label').querySelector('input'))
+    choose('Alex One', 'Late')
     fireEvent.click(screen.getByText('Save'))
 
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1))
+    expect(setPlannedAttendance).toHaveBeenCalledWith([{ practice_id: 'prac1', player_id: 'p1', status: 'late' }])
+  })
+
+  it('falls back to coming and out when the database has no late or early yet', async () => {
+    fetchPlannedPartials.mockResolvedValue(null)
+    createPlannedAbsence.mockResolvedValue({ error: null })
+    const onClose = renderPicker()
+    await waitFor(() => expect(screen.getByText('Save')).not.toBeDisabled())
+    expect(screen.queryByText('Late')).toBeNull()
+
+    choose('Alex One', 'Out')
+    fireEvent.click(screen.getByText('Save'))
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1))
     expect(createPlannedAbsence).toHaveBeenCalledWith('prac1', 'p1', 'coach1', null)
-    expect(deletePlannedAbsence).toHaveBeenCalledWith('prac1', 'p2')
+    expect(setPlannedAttendance).not.toHaveBeenCalled()
   })
 
   // Regression test for this session's fix: setPlannedAbsences/createPlannedAbsence/
@@ -58,15 +76,14 @@ describe('AbsencePicker (pickPlayersForPractice mode)', () => {
   // looked identical to success and the modal closed anyway. Now a failed write
   // must surface a real error and keep the modal open.
   it('shows an error and does not close when a write fails', async () => {
-    createPlannedAbsence.mockResolvedValue({ error: { message: 'RLS rejected it' } })
-    deletePlannedAbsence.mockResolvedValue({ error: null })
+    setPlannedAttendance.mockResolvedValue({ error: { message: 'RLS rejected it' } })
     const onClose = renderPicker()
     await waitFor(() => expect(screen.getByText('Save')).not.toBeDisabled())
 
-    fireEvent.click(screen.getByText('Alex One').closest('label').querySelector('input'))
+    choose('Alex One', 'Out')
     fireEvent.click(screen.getByText('Save'))
 
-    await waitFor(() => expect(screen.getByText("Couldn't save -- please try again.")).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByText("Couldn't save. Please try again.")).toBeInTheDocument())
     expect(onClose).not.toHaveBeenCalled()
   })
 
@@ -75,18 +92,15 @@ describe('AbsencePicker (pickPlayersForPractice mode)', () => {
   // has re-rendered `disabled`) used to both pass the `if (saving) return`
   // check. Only the first should ever start writing.
   it('only processes one save pass when clicked twice before the first resolves', async () => {
-    createPlannedAbsence.mockReturnValue(new Promise(() => {}))
-    deletePlannedAbsence.mockReturnValue(new Promise(() => {}))
+    setPlannedAttendance.mockReturnValue(new Promise(() => {}))
     renderPicker()
     await waitFor(() => expect(screen.getByText('Save')).not.toBeDisabled())
+    choose('Alex One', 'Out')
 
     const saveButton = screen.getByText('Save')
     fireEvent.click(saveButton)
     fireEvent.click(saveButton)
 
-    // The roster loop processes players sequentially and awaits each call, so
-    // a second concurrent pass would show up as a second call to whichever
-    // player's write fires first (Alex, unchecked -> deletePlannedAbsence).
-    expect(deletePlannedAbsence).toHaveBeenCalledTimes(1)
+    expect(setPlannedAttendance).toHaveBeenCalledTimes(1)
   })
 })

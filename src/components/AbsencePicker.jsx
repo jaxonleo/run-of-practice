@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from "react";
-import { fetchPlannedAbsences, createPlannedAbsence, deletePlannedAbsence, setPlannedAbsences } from "../supabase.js";
+import { fetchPlannedAbsences, fetchPlannedPartials, createPlannedAbsence, deletePlannedAbsence, setPlannedAttendance } from "../supabase.js";
 import { localDateStr, myTeamRole } from "../constants.js";
 
 // Real gap found live: a multi-team coach/director hit one long flat player
@@ -15,6 +15,25 @@ const roleRank = (t, coachId) => {
   return 2;
 };
 
+const CHOICES = [["coming", "Coming"], ["late", "Late"], ["early", "Leaves early"], ["out", "Out"]];
+const ON = { coming: ["var(--field)", "#fff"], late: ["#B45309", "#fff"], early: ["#B45309", "#fff"], out: ["var(--danger)", "#fff"] };
+
+function StatusRow({ name, sub, value, canPart, onPick }) {
+  const choices = canPart ? CHOICES : CHOICES.filter(([k]) => k === "coming" || k === "out");
+  return (<div className="li" style={{ marginBottom: 6, display: "block", padding: "10px 12px" }}>
+    <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+      <div style={{ flex: "1 1 130px", minWidth: 0 }}><div className="lin">{name}</div>{sub && <div className="limt">{sub}</div>}</div>
+      <div className="segtrack" role="radiogroup" aria-label={name} style={{ flex: "1 1 270px" }}>
+        {choices.map(([k, label]) => {
+          const on = value === k;
+          return (<button key={k} type="button" role="radio" aria-checked={on} className={"seg2" + (on ? " on" : "")}
+            style={{ minHeight: 40, whiteSpace: "nowrap", ...(on ? { background: ON[k][0], color: ON[k][1] } : {}) }} onClick={() => onPick(k)}>{label}</button>);
+        })}
+      </div>
+    </div>
+  </div>);
+}
+
 // Two entry shapes (§7): a fixed practice picking which roster players are
 // out ("Who's out?" from PracticeDetail), or a player picking which of
 // their upcoming practices they're out for ("Mark out for..."/Home quick
@@ -29,7 +48,11 @@ export default function AbsencePicker({ data, coachId, mode, practice, team, pre
   const [step, setStep] = useState(presetPlayer ? "practices" : (needsTeamStep ? "team" : "player"));
   const [teamFilter, setTeamFilter] = useState(null);
   const [player, setPlayer] = useState(presetPlayer || null);
-  const [selected, setSelected] = useState(new Set());
+  // Status by player (one practice) or by practice (one player); a missing
+  // entry means coming. `was` is what's saved, so Save sends only changes.
+  const [statuses, setStatuses] = useState({});
+  const [was, setWas] = useState({});
+  const [canPart, setCanPart] = useState(false);
   const [saving, setSaving] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [saveError, setSaveError] = useState("");
@@ -44,19 +67,23 @@ export default function AbsencePicker({ data, coachId, mode, practice, team, pre
     ? (data.practices || []).filter(p => p.teamId === player.teamId && p.date >= todayStr && p.status !== "cancelled").sort((a, b) => a.date.localeCompare(b.date))
     : [];
 
+  const byPractice = mode === "pickPlayerThenPractices";
   useEffect(() => {
-    if (mode === "pickPlayersForPractice" && practice) {
-      fetchPlannedAbsences([practice.id]).then(rows => { setSelected(new Set(rows.map(r => r.player_id))); setLoaded(true); });
-    } else if (mode === "pickPlayerThenPractices" && player && step === "practices") {
-      const ids = candidatePractices.map(p => p.id);
-      fetchPlannedAbsences(ids).then(rows => {
-        setSelected(new Set(rows.filter(r => r.player_id === player.id).map(r => r.practice_id)));
-        setLoaded(true);
-      });
-    }
+    const ids = byPractice ? (player && step === "practices" ? candidatePractices.map(p => p.id) : null) : (practice ? [practice.id] : null);
+    if (!ids) return;
+    let stale = false;
+    Promise.all([fetchPlannedAbsences(ids), fetchPlannedPartials(ids)]).then(([outs, parts]) => {
+      if (stale) return;
+      const found = {};
+      const put = (r, status) => { if (!byPractice) found[r.player_id] = status; else if (r.player_id === player.id) found[r.practice_id] = status; };
+      (parts || []).forEach(r => put(r, r.kind));
+      outs.forEach(r => put(r, "out"));
+      setStatuses(found); setWas(found); setCanPart(parts !== null); setLoaded(true);
+    });
+    return () => { stale = true; };
   }, [mode, practice && practice.id, player && player.id, step]);
 
-  const toggle = id => setSelected(s => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const pick = (id, status) => setStatuses(s => ({ ...s, [id]: status }));
 
   const savingRef = useRef(false);
   const save = async () => {
@@ -65,19 +92,20 @@ export default function AbsencePicker({ data, coachId, mode, practice, team, pre
     setSaving(true);
     setSaveError("");
     let failed = false;
-    if (mode === "pickPlayersForPractice") {
-      const roster = team ? team.players : [];
-      for (const p of roster) {
-        const res = selected.has(p.id) ? await createPlannedAbsence(practice.id, p.id, coachId, null) : await deletePlannedAbsence(practice.id, p.id);
+    const changes = Object.entries(statuses).filter(([id, s]) => s !== (was[id] || "coming"))
+      .map(([id, status]) => ({ practice_id: byPractice ? id : practice.id, player_id: byPractice ? player.id : id, status }));
+    if (canPart) {
+      const res = await setPlannedAttendance(changes);
+      failed = !!(res && res.error);
+    } else {
+      for (const c of changes) {
+        const res = c.status === "out" ? await createPlannedAbsence(c.practice_id, c.player_id, coachId, null) : await deletePlannedAbsence(c.practice_id, c.player_id);
         if (res && res.error) { failed = true; break; }
       }
-    } else if (player) {
-      const res = await setPlannedAbsences(player.id, coachId, [...selected], candidatePractices.map(p => p.id), null);
-      if (res && res.error) failed = true;
     }
     setSaving(false);
     savingRef.current = false;
-    if (failed) { setSaveError("Couldn't save -- please try again."); return; }
+    if (failed) { setSaveError("Couldn't save. Please try again."); return; }
     onClose();
   };
 
@@ -114,14 +142,11 @@ export default function AbsencePicker({ data, coachId, mode, practice, team, pre
       </div>}
 
       {mode === "pickPlayerThenPractices" && step === "practices" && <div>
-        <div style={{ fontFamily: "Barlow Condensed,sans-serif", fontSize: 20, fontWeight: 900, marginBottom: 4 }}>Mark out for...</div>
+        <div style={{ fontFamily: "Barlow Condensed,sans-serif", fontSize: 20, fontWeight: 900, marginBottom: 4 }}>Out, late or leaving early</div>
         {player && <div style={{ fontSize: 13, color: "var(--text-dim)", marginBottom: 12 }}>{player.firstName} {player.lastName}</div>}
         {candidatePractices.length === 0 && <div style={{ fontSize: 13, color: "var(--text-dim)", marginBottom: 12 }}>No upcoming practices scheduled.</div>}
-        <div style={{ maxHeight: 320, overflowY: "auto" }}>
-          {candidatePractices.map(p => (<label key={p.id} className="li" style={{ marginBottom: 6, cursor: "pointer" }}>
-            <div className="lim"><div className="lin">{dayLbl(p.date)}</div><div className="limt">{timeLbl(p)}</div></div>
-            <input type="checkbox" checked={selected.has(p.id)} onChange={() => toggle(p.id)} />
-          </label>))}
+        <div style={{ maxHeight: "min(60vh, 560px)", overflowY: "auto" }}>
+          {candidatePractices.map(p => (<StatusRow key={p.id} name={dayLbl(p.date)} sub={timeLbl(p)} value={statuses[p.id] || "coming"} canPart={canPart} onPick={v => pick(p.id, v)} />))}
         </div>
         {saveError && <div style={{ fontSize: 13, color: "var(--danger)", marginTop: 4 }}>{saveError}</div>}
         <div className="brow" style={{ marginTop: 12 }}>
@@ -133,11 +158,8 @@ export default function AbsencePicker({ data, coachId, mode, practice, team, pre
       {mode === "pickPlayersForPractice" && <div>
         <div style={{ fontFamily: "Barlow Condensed,sans-serif", fontSize: 20, fontWeight: 900, marginBottom: 12 }}>Who's out?</div>
         {(!team || team.players.length === 0) && <div style={{ fontSize: 13, color: "var(--text-dim)", marginBottom: 12 }}>No players on this team.</div>}
-        <div style={{ maxHeight: 320, overflowY: "auto" }}>
-          {team && team.players.map(p => (<label key={p.id} className="li" style={{ marginBottom: 6, cursor: "pointer" }}>
-            <div className="lim"><div className="lin">{p.firstName} {p.lastName}</div></div>
-            <input type="checkbox" checked={selected.has(p.id)} onChange={() => toggle(p.id)} />
-          </label>))}
+        <div style={{ maxHeight: "min(60vh, 560px)", overflowY: "auto" }}>
+          {team && team.players.map(p => (<StatusRow key={p.id} name={p.firstName + " " + p.lastName} value={statuses[p.id] || "coming"} canPart={canPart} onPick={v => pick(p.id, v)} />))}
         </div>
         {saveError && <div style={{ fontSize: 13, color: "var(--danger)", marginTop: 4 }}>{saveError}</div>}
         <div className="brow" style={{ marginTop: 12 }}>

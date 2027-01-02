@@ -6,7 +6,7 @@ import { uid, fmt, fmt12, actSecs, sumMins, rebalanceKeep, rebalanceEven, reconc
 import AttendanceTimeline from "./AttendanceTimeline.jsx";
 import PlanItemDetails from "./PlanItemDetails.jsx";
 import { SessionHistoryDetail } from "./GoalsScreen.jsx";
-import { fetchLiveFocus, checkPracticeHistoryVisible, savePracticeTree, saveTemplateTree, fetchPracticesFull, findActiveLiveSession, startOrJoinLiveSession, updateLiveSession, liveSessionCommand, takeControl, subscribeToLiveSession, submitOperation, submitAttendanceSnapshot, fetchLatestAttendance, saveSessionGroups, fetchLatestGroups, saveSessionScrimmageBoard, fetchLatestScrimmageBoard, openActivityLog, createHelperShareToken, getPreviewByToken, getLiveSessionByToken, linkPreviewToLiveSession, submitHelperAttendanceByToken, fetchPlannedAbsences, fetchNotesForPractice, fetchNotesForPlayer, fetchPracticeActualStart, fetchPracticeRunStatus, fetchTeamSessionHistory, createNote, updateStationLead, updateActivityLead, submitPracticeNoteByToken, archiveNote, subscribeToPracticePresence, teamLocalToScheduledAt, findOrCreatePreviewToken, updateDrill, findMissingEquipment, resolveDrillEquipmentForCoach, toggleSetupPresence } from "../supabase.js";
+import { fetchLiveFocus, checkPracticeHistoryVisible, savePracticeTree, saveTemplateTree, fetchPracticesFull, findActiveLiveSession, startOrJoinLiveSession, updateLiveSession, liveSessionCommand, takeControl, subscribeToLiveSession, submitOperation, submitAttendanceSnapshot, fetchLatestAttendance, saveSessionGroups, fetchLatestGroups, saveSessionScrimmageBoard, fetchLatestScrimmageBoard, openActivityLog, createHelperShareToken, getPreviewByToken, getLiveSessionByToken, linkPreviewToLiveSession, submitHelperAttendanceByToken, fetchPlannedAbsences, fetchPlannedPartials, fetchNotesForPractice, fetchNotesForPlayer, fetchPracticeActualStart, fetchPracticeRunStatus, fetchTeamSessionHistory, createNote, updateStationLead, updateActivityLead, submitPracticeNoteByToken, archiveNote, subscribeToPracticePresence, teamLocalToScheduledAt, findOrCreatePreviewToken, updateDrill, findMissingEquipment, resolveDrillEquipmentForCoach, toggleSetupPresence } from "../supabase.js";
 import { ActConfig, ChecklistConfig, StationConfig, useActivityDnd, ActivityDndContext, SortableActivityRow } from "./ActivityConfigs.jsx";
 import { SkillTagPicker } from "./ModalLayer.jsx";
 import EquipmentMismatchDialog from "./EquipmentMismatchDialog.jsx";
@@ -2376,7 +2376,9 @@ export default function CommandScreen({data,liveId,setLiveId,coachId,goHome,refr
   const [plannedAbsentIds,setPlannedAbsentIds]=useState(new Set());
   useEffect(()=>{
     if(!practice){setPlannedAbsentIds(new Set());return;}
-    fetchPlannedAbsences([practice.id]).then(rows=>setPlannedAbsentIds(new Set(rows.map(r=>r.player_id))));
+    // Arriving late starts unchecked too, like out, until they show up.
+    Promise.all([fetchPlannedAbsences([practice.id]),fetchPlannedPartials([practice.id])]).then(([rows,parts])=>
+      setPlannedAbsentIds(new Set([...rows,...(parts||[]).filter(r=>r.kind==="late")].map(r=>r.player_id))));
   },[practice&&practice.id]);
   const [presentIds,setPresentIds]=useState(new Set());
   const [coachPresentIds,setCoachPresentIds]=useState(new Set());

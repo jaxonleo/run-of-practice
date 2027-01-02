@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from "react";
-import { findOrCreatePreviewToken, cancelPractice, restorePractice, fetchPlannedAbsences, findActiveLiveSession, savePracticeTree } from "../supabase.js";
+import { findOrCreatePreviewToken, cancelPractice, restorePractice, fetchPlannedAbsences, fetchPlannedPartials, findActiveLiveSession, savePracticeTree } from "../supabase.js";
 import { canManageTeamInMode, planningState, localDateStr, stripIdsForCopy, isMoreThanTwoHoursAway, useBigBrowser, SCRIMMAGE_FIELD_SLOTS } from "../constants.js";
 import { TwoPane } from "./BBShells.jsx";
 import AbsencePicker from "./AbsencePicker.jsx";
@@ -81,6 +81,7 @@ export default function PracticeDetail({practice,data,goToBuilder,goToRun,onBack
   const [showPrint,setShowPrint]=useState(false);
   const [confirmCancel,setConfirmCancel]=useState(false);
   const [absentPlayers,setAbsentPlayers]=useState([]);
+  const [partPlayers,setPartPlayers]=useState({late:[],early:[]});
   const timeLbl=p=>{if(!p.startTime)return "";const pts=p.startTime.split(":");const h=parseInt(pts[0]);const m=parseInt(pts[1]);return (h%12||12)+":"+(m<10?"0"+m:m)+(h>=12?" PM":" AM");};
   const actMins=a=>{if(a.type==="station_block")return a.stations.length*(a.stationDuration||0)+Math.max(0,a.stations.length-1)*(a.transitionDuration||0);return a.duration||0;};
   const totalMins=(practice.activities||[]).reduce((s,a)=>s+actMins(a),0);
@@ -116,6 +117,10 @@ export default function PracticeDetail({practice,data,goToBuilder,goToRun,onBack
     fetchPlannedAbsences([practice.id]).then(rows=>{
       const ids=new Set(rows.map(r=>r.player_id));
       setAbsentPlayers(team?team.players.filter(p=>ids.has(p.id)):[]);
+    });
+    fetchPlannedPartials([practice.id]).then(rows=>{
+      const of=kind=>{const ids=new Set((rows||[]).filter(r=>r.kind===kind).map(r=>r.player_id));return team?team.players.filter(p=>ids.has(p.id)):[];};
+      setPartPlayers({late:of("late"),early:of("early")});
     });
   };
   useEffect(()=>{refreshAbsences();},[practice.id]);
@@ -199,6 +204,7 @@ export default function PracticeDetail({practice,data,goToBuilder,goToRun,onBack
         </div>);
       })()}
       {absentPlayers.length>0&&<div style={{fontSize:13,color:"var(--danger)",marginBottom:12}}>Out: {absentPlayers.map(p=>p.firstName+" "+(p.lastName||"").slice(0,1)).join(", ")}</div>}
+      {[["late","Arriving late"],["early","Leaving early"]].map(([k,label])=>partPlayers[k].length>0&&<div key={k} style={{fontSize:13,color:"#B45309",marginBottom:12}}>{label}: {partPlayers[k].map(p=>p.firstName+" "+(p.lastName||"").slice(0,1)).join(", ")}</div>)}
       {!isCancelled&&!isPlanned&&canEdit&&<div className="brow" style={{marginBottom:8}}>
         <button className="btn primary bmd bfull" onClick={()=>goToBuilder(practice.id)}>Plan Practice</button>
       </div>}

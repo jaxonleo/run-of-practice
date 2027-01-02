@@ -1542,6 +1542,23 @@ export async function fetchPlannedAbsences(practiceIds) {
   if (error) console.error('fetchPlannedAbsences:', error)
   return data || []
 }
+// Who said they'd arrive late or leave early, kept apart from planned_absences
+// so nothing ever reads "late" as "out". null means this database can't record
+// it yet, and the picker then offers only coming and out.
+export async function fetchPlannedPartials(practiceIds) {
+  if (!practiceIds || !practiceIds.length) return []
+  const { data, error } = await supabase.from('planned_partial_attendance').select('practice_id, player_id, kind').in('practice_id', practiceIds)
+  if (error) { console.error('fetchPlannedPartials:', error); return null }
+  return data || []
+}
+// changes: [{ practice_id, player_id, status: 'coming'|'late'|'early'|'out' }],
+// all saved or none.
+export async function setPlannedAttendance(changes) {
+  if (!changes.length) return {}
+  const { error } = await supabase.rpc('set_planned_attendance', { p_changes: changes })
+  if (error) console.error('setPlannedAttendance:', error)
+  return { error }
+}
 // ON CONFLICT DO NOTHING (ignoreDuplicates), not DO UPDATE -- the table
 // only grants select/insert/delete to authenticated (no update policy,
 // matching the addendum's spec), so a plain upsert would 403.
@@ -1555,26 +1572,6 @@ export async function deletePlannedAbsence(practiceId, playerId) {
   if (error) console.error('deletePlannedAbsence:', error)
   return { error }
 }
-// "Pick player, pick practice(s)" capture flow -- sets the exact set of
-// practices this player is marked out for among the given candidates
-// (adds new rows, removes any no longer selected), rather than only adding.
-export async function setPlannedAbsences(playerId, notedBy, selectedPracticeIds, candidatePracticeIds, note) {
-  const selected = new Set(selectedPracticeIds)
-  const toRemove = (candidatePracticeIds || []).filter(id => !selected.has(id))
-  if (toRemove.length) {
-    const { error } = await supabase.from('planned_absences').delete().eq('player_id', playerId).in('practice_id', toRemove)
-    if (error) { console.error('setPlannedAbsences:', error); return { error } }
-  }
-  if (selectedPracticeIds.length) {
-    const { error } = await supabase.from('planned_absences').upsert(
-      selectedPracticeIds.map(practiceId => ({ practice_id: practiceId, player_id: playerId, noted_by: notedBy, note: note || null })),
-      { onConflict: 'practice_id,player_id', ignoreDuplicates: true }
-    )
-    if (error) { console.error('setPlannedAbsences:', error); return { error } }
-  }
-  return {}
-}
-
 // ── Notes (§8) -- captured live during a drill/station or at the end of a
 // practice. practiceActivityId + stationId (both optional) record what was
 // "current" at note-taking time via real ids, not the old blob's fragile
