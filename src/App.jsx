@@ -26,6 +26,7 @@ import MyStationBuilderScreen, { StationPresenceIndicator } from "./components/M
 import HomeScreen from "./components/HomeScreen.jsx";
 import ScheduleScreen from "./components/ScheduleScreen.jsx";
 import AbsencePicker from "./components/AbsencePicker.jsx";
+import CopyPlanStep from "./components/CopyPlanStep.jsx";
 import PermissionsModal from "./components/PermissionsModal.jsx";
 import EquipmentMismatchDialog from "./components/EquipmentMismatchDialog.jsx";
 import PrivateDrillWarningDialog from "./components/PrivateDrillWarningDialog.jsx";
@@ -1864,14 +1865,15 @@ function BuilderScreen({data,openModal,launchRun,editPracticeId,setEditPracticeI
   // Appends rather than replaces -- safe to offer regardless of whether acts
   // is already empty (a fresh/unplanned build) or has drills in it (editing
   // an already-scheduled practice and wanting to pull in a template on top).
-  const applyTemplate=tpl=>{setActs(p=>[...p,...stripIdsForCopy(tpl.activities)]);setShowTplPicker(false);};
+  const [copying,setCopying]=useState(null);
+  const closeTplPicker=()=>{setShowTplPicker(false);setCopying(null);};
   // Ready-made practices: nothing is added to the library or templates, so
   // they work on every plan. An unset length takes the practice's own.
   const starters=startersFor(teamSport);
-  const applyStarter=s=>{
-    setActs(p=>[...p,...starterActivities(s,{assignments:defaultAssignIds,coachId:headCoachId})]);
-    if(!schedDuration&&!acts.length)setSchedDuration(s.minutes);
-    setShowTplPicker(false);
+  const copyPicked=(picked,all)=>{
+    setActs(p=>[...p,...stripIdsForCopy(picked)]);
+    if(all&&copying.minutes&&!schedDuration&&!acts.length)setSchedDuration(copying.minutes);
+    closeTplPicker();
   };
   const headCoach=(team&&(team.coaches.find(c=>c.role==="Head Coach")||team.coaches[0]))||null;
   const headCoachId=(headCoach&&headCoach.id)||"";
@@ -2175,20 +2177,22 @@ function BuilderScreen({data,openModal,launchRun,editPracticeId,setEditPracticeI
         </div>
       </div>}
       {showAddLocation&&<AddLocationDialog coachId={coachId} orgId={team&&team.organizationId} onClose={()=>setShowAddLocation(false)} onCreated={async(loc)=>{await refreshPlanning();setLocId(loc.id);}}/>}
-      {showTplPicker&&<div className="movly" onClick={e=>{if(e.target===e.currentTarget)setShowTplPicker(false);}}>
+      {showTplPicker&&<div className="movly" onClick={e=>{if(e.target===e.currentTarget)closeTplPicker();}}>
         <div className="modal">
+          {copying?<CopyPlanStep title={copying.title} activities={copying.activities} onCopy={copyPicked} onBack={()=>setCopying(null)} onCancel={closeTplPicker}/>:<>
           <div style={{fontFamily:"Barlow Condensed,sans-serif",fontSize:20,fontWeight:900,marginBottom:12}}>Start with a plan</div>
           {teamTemplates.length>0&&<div className="clbl">Your templates</div>}
-          {teamTemplates.map(tpl=>(<div key={tpl.id} className="li tap" onClick={()=>applyTemplate(tpl)}>
+          {teamTemplates.map(tpl=>(<button type="button" key={tpl.id} className="li tap" style={{width:"100%",textAlign:"left",font:"inherit"}} onClick={()=>setCopying({title:tpl.name,activities:tpl.activities||[]})}>
             <div className="lim"><div className="lin">{tpl.name}</div><div className="limt">{(tpl.activities||[]).length} activities · {tpl.durMin||0}min</div></div>
-            <span style={{color:"var(--field)",fontSize:20,fontWeight:700,flexShrink:0}}>+</span>
-          </div>))}
-          <div className="clbl" style={{marginTop:teamTemplates.length?14:0}}>Ready-made practices</div>
-          {starters.map(s=>(<button type="button" key={s.id} className="li tap" style={{width:"100%",textAlign:"left",font:"inherit"}} onClick={()=>applyStarter(s)}>
-            <div className="lim"><div className="lin">{s.name}</div><div className="limt">{s.about} {s.minutes} min</div></div>
-            <span style={{color:"var(--field)",fontSize:20,fontWeight:700,flexShrink:0}}>+</span>
+            <span style={{color:"var(--text-dim)",fontSize:20,flexShrink:0}}>&#8250;</span>
           </button>))}
-          <button className="btn ghost bmd bfull mt10" onClick={()=>setShowTplPicker(false)}>Cancel</button>
+          <div className="clbl" style={{marginTop:teamTemplates.length?14:0}}>Ready-made practices</div>
+          {starters.map(s=>(<button type="button" key={s.id} className="li tap" style={{width:"100%",textAlign:"left",font:"inherit"}} onClick={()=>setCopying({title:s.name,minutes:s.minutes,activities:starterActivities(s,{assignments:defaultAssignIds,coachId:headCoachId})})}>
+            <div className="lim"><div className="lin">{s.name}</div><div className="limt">{s.about} {s.minutes} min</div></div>
+            <span style={{color:"var(--text-dim)",fontSize:20,flexShrink:0}}>&#8250;</span>
+          </button>))}
+          <button className="btn ghost bmd bfull mt10" onClick={closeTplPicker}>Cancel</button>
+          </>}
         </div>
       </div>}
       {/* Add a Practice Component -- direct feedback (audit): this used to
