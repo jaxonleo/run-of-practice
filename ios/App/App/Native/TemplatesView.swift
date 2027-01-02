@@ -213,7 +213,7 @@ struct TemplateDetailView: View {
             await load()
             await editor.loadForTemplate(store, templateId: templateId, sport: template?.sport)
         }
-        .scrollDismissesKeyboard(.interactively)
+        .easyKeyboard()
         .onChange(of: warmupFocused) { _, on in if !on { saveWarmup() } }
         .onDisappear { saveWarmup() }
         .alert("Rename template", isPresented: $renaming) {

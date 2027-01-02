@@ -249,13 +249,15 @@ final class BuilderModel: ObservableObject {
     @Published var assets: [PlanAsset] = []
     /// Players already marked out for this practice.
     @Published var out: Set<String> = []
+    @Published var late: Set<String> = []
+    @Published var early: Set<String> = []
     /// Coaches marked out for it (team_staff ids).
     @Published var coachesOut: Set<String> = []
 
     func loadOut(_ store: AppStore) async {
         guard let practiceId else { return }
         let known = await store.knownAbsences(practiceId: practiceId)
-        out = known.players
+        out = known.players; late = known.late; early = known.early
         coachesOut = known.coaches ?? []
     }
     @Published var loading = false
@@ -395,9 +397,32 @@ final class BuilderModel: ObservableObject {
         }
     }
 
-    func addTemplate(_ t: PracticeTemplate, store: AppStore) async {
-        guard let rows = try? await store.templateActivities(t.id) else { error = "Couldn't load that template. Check your connection."; return }
-        if notes.nilIfBlank == nil, let warmup = await store.templateWarmup(t.id) { notes = warmup }
+    /// Puts a looked-over copy after what's here.
+    func add(_ copy: PlanCopy, store: AppStore) {
+        // A length the coach hasn't set follows the plan.
+        if activities.isEmpty, let m = copy.minutes, durationMinutes == 0 || (isNew && durationMinutes == 90) { durationMinutes = m }
+        activities += copy.activities
+        if notes.nilIfBlank == nil, let w = copy.warmup { notes = w }
+        // What these drills need, if it isn't listed yet.
+        Task { if let api = try? await store.api() { await loadAssets(api) } }
+    }
+
+    func read(_ source: PlanChooser.Source, store: AppStore) async -> PlanCopy? {
+        var copy: PlanCopy?
+        switch source {
+        case .starter(let s):
+            copy = PlanCopy(title: s.name, activities: s.builderActivities(lead: store.staff(of: teamId).first { $0.role == "head_coach" }?.id), minutes: s.minutes)
+        case .template(let t): copy = await readTemplate(t, store: store)
+        case .practice(let p): copy = await readPractice(p, store: store)
+        }
+        if notes.nilIfBlank != nil { copy?.warmup = nil }
+        return copy
+    }
+
+    private func readTemplate(_ t: PracticeTemplate, store: AppStore) async -> PlanCopy? {
+        guard let rows = try? await store.templateActivities(t.id) else { return nil }
+        var copies: [BuilderActivity] = []
+        let warmup = await store.templateWarmup(t.id)
         // Its areas belong to the template's own location, so they come along
         // only when this practice is there too.
         let home = try? await store.templateLocation(t.id)
@@ -435,14 +460,15 @@ final class BuilderModel: ObservableObject {
                 let p = area(a.stations[i].areaId)
                 a.stations[i].areaId = p?.id; a.stations[i].areaName = p?.name
             }
-            activities.append(a)
+            copies.append(a)
         }
+        return PlanCopy(title: t.name, activities: copies, warmup: warmup?.nilIfBlank)
     }
 
-    /// Another practice's plan, copied in after what's here. Who leads what
+    /// Another practice's plan. Who leads what
     /// comes along on the same team, and areas at the same location; player
     /// groups and the scrimmage lineup don't.
-    func addPractice(_ p: Practice, store: AppStore) async {
+    private func readPractice(_ p: Practice, store: AppStore) async -> PlanCopy? {
         struct Place: Decodable { let locationId: String?; let prePracticeNotes: String? }
         do {
             let api = try await store.api()
@@ -478,10 +504,8 @@ final class BuilderModel: ObservableObject {
                 }
                 copies.append(a)
             }
-            activities += copies
-            if notes.nilIfBlank == nil, let warmup = from?.prePracticeNotes?.nilIfBlank { notes = warmup }
-            await loadAssets(api)   // what these drills need, if it isn't listed yet
-        } catch { self.error = "Couldn't copy that practice. Check your connection." }
+            return PlanCopy(title: PracticeFormat.title(p), activities: copies, warmup: from?.prePracticeNotes?.nilIfBlank)
+        } catch { return nil }
     }
 
     // MARK: Saving
@@ -822,6 +846,11 @@ struct BuilderView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var sheet: BuilderSheet?
     @State private var editing: BuilderActivity?
+    /// The library, full screen, on one goal's drills when it's from a goal.
+    private struct Adding: Identifiable { let id = UUID(); var category: String? }
+    @State private var adding: Adding?
+    @StateObject private var goals = PlanGoalsModel()
+    @State private var panelCategory: String?
     @State private var addingLocation = false
     @State private var confirmDiscard = false
     @State private var confirmDelete = false
@@ -854,7 +883,7 @@ struct BuilderView: View {
         }
     }
 
-    enum BuilderSheet: String, Identifiable { case drill, template, benchmark; var id: String { rawValue } }
+    enum BuilderSheet: String, Identifiable { case template, benchmark; var id: String { rawValue } }
 
     init(store: AppStore, route: BuilderRoute) {
         self.store = store
@@ -879,6 +908,8 @@ struct BuilderView: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .interactiveDismissDisabled(model.hasChanges)
         .task { await model.load(store) }
+        .task(id: model.teamId) { await goals.load(store, teamId: model.teamId) }
+        .task(id: "\(goals.goals.count) \(model.activities.count)") { await goals.learn(model.activities, store) }
         .onChange(of: removing == nil) { _, closed in
             guard closed else { awaitingAnswer = true; return }
             Task { // dismissed without deleting
@@ -902,7 +933,7 @@ struct BuilderView: View {
                 .id(a.id + (editingStation ?? ""))
                 .disabled(model.saving)
         } else {
-            DrillChooser(store: store, sport: team?.sport, onPick: addDrill, stays: true, inPanel: true)
+            DrillChooser(store: store, sport: team?.sport, onPick: addDrill, stays: true, inPanel: true, category: $panelCategory)
         }
     }
 
@@ -927,6 +958,7 @@ struct BuilderView: View {
 
     private var planColumn: some View {
         NavigationStack {
+            ScrollViewReader { proxy in
             List {
                 detailsSection
                 attendanceSection
@@ -941,8 +973,13 @@ struct BuilderView: View {
             }
             .ropForm()
             .disabled(model.saving)
-            .scrollDismissesKeyboard(.interactively)
+            .easyKeyboard()
+            // Beside the library on iPad, the drill just added stays in sight.
+            .onChange(of: model.activities.count) { was, now in
+                if wide, now > was, let id = model.activities.last?.id { withAnimation { proxy.scrollTo(id) } }
+            }
             .environment(\.editMode, .constant(reordering ? .active : .inactive))
+            }
             .navigationTitle(model.isNew ? "New practice" : "Edit practice")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -967,15 +1004,9 @@ struct BuilderView: View {
             .overlay { if model.loading { ProgressView() } }
             .sheet(item: $sheet) { s in
                 switch s {
-                case .drill:
-                    DrillChooser(store: store, sport: team?.sport, onPick: addDrill, stays: true)
                 case .template:
-                    PlanChooser(store: store, teamId: model.teamId, sport: team?.sport, practiceId: model.practiceId, adding: !model.activities.isEmpty, onStarter: { s in
-                        // A length the coach hasn't set follows the plan.
-                        if model.activities.isEmpty, model.durationMinutes == 0 || (model.isNew && model.durationMinutes == 90) { model.durationMinutes = s.minutes }
-                        model.activities += s.builderActivities(lead: headCoachId)
-                    }, onTemplate: { t in Task { await model.addTemplate(t, store: store) } },
-                       onPractice: { p in Task { await model.addPractice(p, store: store) } })
+                    PlanChooser(store: store, teamId: model.teamId, sport: team?.sport, practiceId: model.practiceId, adding: !model.activities.isEmpty,
+                                read: { await model.read($0, store: store) }, onCopy: { c in withAnimation { model.add(c, store: store) } })
                 case .benchmark:
                     BenchmarkChooser(store: store, teamId: model.teamId, sport: team?.sport) { bm, v in
                         model.add(BuilderActivity(type: "benchmark", name: bm.title, minutes: v.plannedMinutes ?? 10,
@@ -986,6 +1017,9 @@ struct BuilderView: View {
             .sheet(item: Binding(get: { wide ? nil : editing }, set: { if !wide { editing = $0 } })) { a in
                 ActivityEditor(store: store, model: model, activity: a, sport: team?.sport, staff: store.staff(of: model.teamId),
                                station: editingStation, onRemove: model.activities.contains { $0.id == a.id } ? { remove(Removal(activity: a)) } : nil) { apply($0) }
+            }
+            .fullScreenCover(item: $adding) { a in
+                AddDrillsView(store: store, model: model, goals: goals, sport: team?.sport, onPick: addDrill, category: a.category)
             }
             .sheet(item: $markingOut) { AbsencePicker(store: store, mode: $0) { Task { await model.loadOut(store) } } }
             .sheet(isPresented: $addingLocation) {
@@ -1125,7 +1159,7 @@ struct BuilderView: View {
             let stations = model.activities.flatMap(\.stations)
             let leading = Set(model.activities.compactMap(\.coachId) + stations.compactMap(\.coachId))
             ROPSection {
-                AttendanceSummary(store: store, teamId: model.teamId, out: KnownAbsences(players: model.out, coaches: model.coachesOut),
+                AttendanceSummary(store: store, teamId: model.teamId, out: KnownAbsences(players: model.out, late: model.late, early: model.early, coaches: model.coachesOut),
                                   free: stations.isEmpty ? [] : store.coaches(of: model.teamId).filter { !model.coachesOut.contains($0.id) && !leading.contains($0.id) },
                                   unstaffed: stations.filter { $0.coachId == nil && $0.helperName?.nilIfBlank == nil }.count,
                                   onEdit: practice.map { p in { markingOut = .forPractice(p) } })
@@ -1138,10 +1172,28 @@ struct BuilderView: View {
     /// has no minutes and can't be moved. Always there, so nobody has to
     /// remember to add it.
     private var planSection: some View {
-        ROPSection {
+        Section {
+            VStack(spacing: 2) {
+                HStack {
+                    Text("Run of Practice").font(.condensed(21, .black)).foregroundStyle(.white).accessibilityAddTraits(.isHeader)
+                    Spacer()
+                    planTotal
+                }
+                .padding(.horizontal, 24)
+                if !goals.goals.isEmpty {
+                    GoalStrip(goals: goals.goals, mix: PlanMix(model.activities, store.data.library, borrowed: goals.borrowed),
+                              length: model.durationMinutes > 0 ? model.durationMinutes : model.planMinutes,
+                              selected: wide ? panelCategory : nil) { openLibrary($0) }
+                        .padding(.horizontal, 10)
+                }
+            }
+            .listRowInsets(EdgeInsets(top: 12, leading: 0, bottom: 4, trailing: 0))
+            .panelRow(top: true)
             if model.activities.isEmpty && !model.loading {
                 Text("Nothing planned yet. Start with a drill from your library.")
-                    .font(.barlow(15)).foregroundStyle(ROP.textMuted)
+                    .font(.barlow(15)).foregroundStyle(.white.opacity(0.9))
+                    .listRowInsets(EdgeInsets(top: 4, leading: 24, bottom: 14, trailing: 24))
+                    .panelRow(bottom: true)
             }
             ForEach(Array(model.activities.enumerated()), id: \.element.id) { i, a in
                 ActivityRow(number: i + 1, activity: a, startsAt: startTime(of: i), tz: tz, staff: store.staff(of: model.teamId), out: model.coachesOut,
@@ -1158,42 +1210,41 @@ struct BuilderView: View {
                     Button { removing = Removal(activity: a) } label: { Label("Delete", systemImage: "trash") }.tint(.red)
                 }
                 .accessibilityAction(named: "Delete") { removing = Removal(activity: a) }
-                .planRow(selected: wide && editing?.id == a.id, handle: reordering)
+                .planRow(selected: wide && editing?.id == a.id, handle: reordering, panel: true)
             }
             .onMove { model.activities.move(fromOffsets: $0, toOffset: $1) }
             .deleteDisabled(true)
             if !model.activities.isEmpty {
                 HStack {
                     Text(reordering ? "Drag by the lines on the right." : "Swipe left to delete. Hold for more.")
-                        .font(.barlow(13)).foregroundStyle(ROP.textMuted)
+                        .font(.barlow(13)).foregroundStyle(.white.opacity(0.85))
                     Spacer()
                     if model.activities.count > 1 {
-                        Button(reordering ? "Done" : "Reorder") { withAnimation { reordering.toggle() } }.buttonStyle(.ropSmallGhost)
+                        Button(reordering ? "Done" : "Reorder") { withAnimation { reordering.toggle() } }
+                            .buttonStyle(.borderless).font(.condensed(16, .bold)).foregroundStyle(.white).frame(minHeight: 44)
                     }
                 }
-                .listRowBackground(Color.clear).listRowSeparator(.hidden)
-                .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 10))
-                .moveDisabled(true)
+                .listRowInsets(EdgeInsets(top: 0, leading: 24, bottom: 4, trailing: 24))
+                .panelRow(bottom: true)
             }
-        } header: {
-            HStack {
-                SectionLabel("Run of Practice")
-                Spacer()
-                if model.durationMinutes > 0 {
-                    Button { showLeft.toggle() } label: {
-                        Text(showLeft ? leftLabel : "\(model.planMinutes) / \(model.durationMinutes) min")
-                            .font(.mono(13, .medium)).textCase(nil)
-                            .foregroundStyle(overPlan ? ROP.caution : ROP.field)
-                            .padding(.horizontal, 10).padding(.vertical, 5)
-                            .background(overPlan ? ROP.caution.opacity(0.12) : ROP.fieldTint, in: Capsule())
-                            .contentShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityHint("Switches between minutes planned and minutes left")
-                } else {
-                    Text(PracticeFormat.minutes(model.planMinutes)).font(.mono(13)).textCase(nil).foregroundStyle(ROP.textDim)
-                }
+        }
+    }
+
+    @ViewBuilder private var planTotal: some View {
+        let amber = Color(hex: 0xFFD28A)
+        if model.durationMinutes > 0 {
+            Button { showLeft.toggle() } label: {
+                Text(showLeft ? leftLabel : "\(model.planMinutes) / \(model.durationMinutes) min")
+                    .font(.mono(13, .medium))
+                    .foregroundStyle(overPlan ? ROP.buttonFill : .white)
+                    .padding(.horizontal, 10).padding(.vertical, 6)
+                    .background(overPlan ? amber : .white.opacity(0.16), in: Capsule())
+                    .contentShape(Capsule())
             }
+            .buttonStyle(.borderless)
+            .accessibilityHint("Switches between minutes planned and minutes left")
+        } else {
+            Text(PracticeFormat.minutes(model.planMinutes)).font(.mono(13)).foregroundStyle(.white)
         }
     }
 
@@ -1223,7 +1274,7 @@ struct BuilderView: View {
     /// tiles, with the small set pieces together under Practice component.
     private var addSection: some View {
         AddToPlanSection(
-            onLibrary: { if wide { editing = nil } else { sheet = .drill } },
+            onLibrary: { openLibrary(nil) },
             onStations: {
                 edit(BuilderActivity(type: "station_block", name: "Stations",
                                      stations: [BuilderStation(name: "Station 1"), BuilderStation(name: "Station 2")]))
@@ -1235,8 +1286,14 @@ struct BuilderView: View {
             onScrimmage: BuilderComponent.scrimmageSports.contains(team?.sport?.lowercased() ?? "") ? { model.add(scrimmage()) } : nil)
     }
 
+    private func openLibrary(_ category: String?) {
+        Keyboard.dismiss()
+        if wide { editing = nil; panelCategory = category } else { adding = Adding(category: category) }
+    }
+
     private func addDrill(_ d: Drill) {
-        model.add(.from(d))
+        goals.remember(d)
+        withAnimation(.spring(response: 0.36, dampingFraction: 0.86)) { model.add(.from(d)) }
         // Equipment added to the coach's list along with it.
         if !Set(d.equipmentIds).isSubset(of: model.assets.map(\.id)) {
             Task { if let api = try? await store.api() { await model.loadAssets(api) } }
@@ -1337,7 +1394,7 @@ private struct ActivityRow: View {
             HStack(alignment: .center, spacing: 10) {
                 Button { onOpen(nil) } label: { heading }
                 if let minutes {
-                    MinutesChip(title: "\(activity.label), length", minutes: minutes, slides: false)
+                    MinutesChip(title: "\(activity.label), length", minutes: minutes)
                 } else {
                     Text(PracticeFormat.minutes(activity.totalMinutes)).font(.mono(14, .medium)).foregroundStyle(ROP.field)
                 }
@@ -1404,15 +1461,38 @@ private struct ActivityRow: View {
 extension View {
     /// An activity in the plan: a white card with a green edge, which reaches
     /// far enough right to hold the list's own drag handle.
-    func planRow(selected: Bool = false, handle: Bool = false) -> some View {
+    /// panel: on the green Run of Practice, which runs on behind every row.
+    func planRow(selected: Bool = false, handle: Bool = false, panel: Bool = false) -> some View {
         listRowBackground(
             RoundedRectangle(cornerRadius: ROP.radiusLarge).fill(ROP.surface)
-                .overlay(alignment: .leading) { Rectangle().fill(ROP.field).frame(width: 5) }
+                .overlay(alignment: .leading) { if !panel { Rectangle().fill(ROP.field).frame(width: 5) } }
                 .clipShape(RoundedRectangle(cornerRadius: ROP.radiusLarge))
-                .overlay(RoundedRectangle(cornerRadius: ROP.radiusLarge).strokeBorder(selected ? ROP.field : ROP.border, lineWidth: selected ? 2 : 1))
-                .padding(.leading, 10).padding(.trailing, handle ? 5 : 10).padding(.vertical, 4))
+                .overlay(RoundedRectangle(cornerRadius: ROP.radiusLarge).strokeBorder(selected ? ROP.fieldAccent : ROP.border, lineWidth: selected ? 3 : 1))
+                .padding(.leading, panel ? 18 : 10).padding(.trailing, panel ? (handle ? 12 : 18) : handle ? 5 : 10).padding(.vertical, 4)
+                .background { if panel { FieldPanel() } })
             .listRowSeparator(.hidden)
-            .listRowInsets(EdgeInsets(top: 12, leading: 26, bottom: 12, trailing: handle ? 10 : 24))
+            .listRowInsets(EdgeInsets(top: 12, leading: panel ? 32 : 26, bottom: 12, trailing: panel ? (handle ? 18 : 30) : handle ? 10 : 24))
+    }
+
+    /// A row of words on the green panel.
+    func panelRow(top: Bool = false, bottom: Bool = false) -> some View {
+        listRowBackground(FieldPanel(top: top, bottom: bottom))
+            .listRowSeparator(.hidden)
+            .moveDisabled(true)
+    }
+}
+
+/// The green behind the Run of Practice, one row's worth.
+struct FieldPanel: View {
+    var top = false
+    var bottom = false
+    var body: some View {
+        UnevenRoundedRectangle(topLeadingRadius: top ? 16 : 0, bottomLeadingRadius: bottom ? 16 : 0,
+                               bottomTrailingRadius: bottom ? 16 : 0, topTrailingRadius: top ? 16 : 0)
+            .fill(ROP.fieldStrong)
+            .padding(.horizontal, 10)
+            // Overlaps its neighbor, so no line shows between rows.
+            .padding(.top, top ? 0 : -1)
     }
 }
 
@@ -1515,7 +1595,7 @@ struct ActivityEditor: View {
             List {
                 ROPSection {
                     TextField("Name", text: $activity.name)
-                    if !activity.isBlock { MinutesField(title: "Minutes", minutes: $activity.minutes, hint: true) }
+                    if !activity.isBlock { MinutesField(title: "Minutes", minutes: $activity.minutes) }
                 }
                 if activity.isSimple { DrillWords(description: $activity.description, focus: $activity.coachingPoints) }
                 if activity.isChecklist { ChecklistSteps(items: $activity.items) }
@@ -1546,7 +1626,7 @@ struct ActivityEditor: View {
                 }
             }
             .ropForm()
-            .scrollDismissesKeyboard(.interactively)
+            .easyKeyboard()
             .navigationTitle(activity.isBlock ? "Station block" : activity.label)
             .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(item: $step) { s in
@@ -1608,7 +1688,7 @@ struct ActivityEditor: View {
 
     @ViewBuilder private var stationSections: some View {
         ROPSection {
-            MinutesField(title: "Each station", minutes: $activity.stationMinutes, range: 1...120, hint: true)
+            MinutesField(title: "Each station", minutes: $activity.stationMinutes, range: 1...120)
             Toggle("Groups rotate", isOn: $activity.rotate)
             if activity.rotate { MinutesField(title: "Transition", minutes: $activity.transitionMinutes, range: 0...15) }
             LabeledContent("Total", value: PracticeFormat.minutes(activity.totalMinutes))

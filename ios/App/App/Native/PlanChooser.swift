@@ -10,9 +10,20 @@ struct PlanChooser: View {
     let practiceId: String?
     /// The plan already has something in it, so this goes after it.
     let adding: Bool
-    var onStarter: (StarterPractice) -> Void
-    var onTemplate: (PracticeTemplate) -> Void
-    var onPractice: (Practice) -> Void
+    /// Reads a plan and fits it to this practice, ready to look over.
+    let read: (Source) async -> PlanCopy?
+    var onCopy: (PlanCopy) -> Void
+    enum Source {
+        case starter(StarterPractice), template(PracticeTemplate), practice(Practice)
+    }
+    private struct Opened: Hashable, Identifiable {
+        let id: String
+        let title: String
+        let source: Source
+        static func == (a: Opened, b: Opened) -> Bool { a.id == b.id }
+        func hash(into h: inout Hasher) { h.combine(id) }
+    }
+    @State private var opened: Opened?
     @Environment(\.dismiss) private var dismiss
     private enum Kind: Hashable { case ready, templates, past }
     @State private var kind = Kind.ready
@@ -52,7 +63,7 @@ struct PlanChooser: View {
                         let list = StarterPractice.forSport(sport).filter { matches($0.name) }
                         if list.isEmpty { note("No ready-made practices match.") }
                         ForEach(list) { s in
-                            Button { onStarter(s); dismiss() } label: { row(s.name, s.about, PracticeFormat.minutes(s.minutes)) }
+                            Button { look("s:" + s.id, s.name, .starter(s)) } label: { row(s.name, s.about, PracticeFormat.minutes(s.minutes)) }
                         }
                     } footer: { Text(end("Complete practices you can use as they are or change.")) }
                 case .templates:
@@ -64,7 +75,7 @@ struct PlanChooser: View {
                                     : "No templates match.")
                             }
                             ForEach(list) { t in
-                                Button { onTemplate(t); dismiss() } label: {
+                                Button { look("t:" + t.id, t.name, .template(t)) } label: {
                                     row(t.name, "\(count(t.activities.count)) · \(t.sport ?? "General")", PracticeFormat.minutes(t.minutes))
                                 }
                             }
@@ -75,7 +86,7 @@ struct PlanChooser: View {
                         let list = past
                         if list.isEmpty { note(query.isEmpty ? "Practices you've planned show up here once their day has passed." : "No practices match.") }
                         ForEach(list.prefix(60)) { p in
-                            Button { onPractice(p); dismiss() } label: {
+                            Button { look("p:" + p.id, when(p), .practice(p)) } label: {
                                 row(when(p), [store.team(p.teamId)?.name, count(p.practiceActivities?.first?.count ?? 0)].compactMap { $0 }.joined(separator: " · "),
                                     p.isCompleted ? "Run" : "")
                             }
@@ -87,10 +98,15 @@ struct PlanChooser: View {
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search plans")
             .ropInlineTitle("Copy a plan")
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+            .navigationDestination(item: $opened) { o in
+                CopyPlanView(title: o.title, adding: adding, load: { await read(o.source) }, onCopy: { onCopy($0); dismiss() }, onCancel: { dismiss() })
+            }
         }
         .tint(ROP.field)
         .task { do { templates = try await store.loadTemplates() } catch { failed = true } }
     }
+
+    private func look(_ id: String, _ title: String, _ source: Source) { Keyboard.dismiss(); opened = Opened(id: id, title: title, source: source) }
 
     private func end(_ text: String) -> String { adding ? text + " Goes after what's already in your plan." : text }
     private func count(_ n: Int) -> String { "\(n) activit\(n == 1 ? "y" : "ies")" }

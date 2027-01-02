@@ -23,6 +23,8 @@ enum ROP {
     static let cautionTint = dynamic(light: 0xFFFBEB, dark: 0x3A2A12)
     static let textMuted = dynamic(light: 0x5A6B62, dark: 0xA3B3AA)
     static let textDim = dynamic(light: 0x8A9E94, dark: 0x7D9187)
+    /// The Run of Practice panel (the website's --field-strong).
+    static let fieldStrong = dynamic(light: 0x2D6A4F, dark: 0x1B4332)
     /// Solid brand green for buttons in both modes (white text on it).
     static let buttonFill = Color(hex: 0x2D6A4F)
 

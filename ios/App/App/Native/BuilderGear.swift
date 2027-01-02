@@ -377,7 +377,7 @@ struct StationEditor: View {
             }
         }
         .ropForm()
-        .scrollDismissesKeyboard(.interactively)
+        .easyKeyboard()
         .ropInlineTitle(station.name.nilIfBlank ?? "Station")
         .navigationBarBackButtonHidden()
         .toolbar {

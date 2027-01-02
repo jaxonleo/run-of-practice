@@ -61,7 +61,7 @@ struct DrillEditor: View {
                     TextField("What you're watching for", text: $form.coachingPoints, axis: .vertical).lineLimit(2...8)
                 }
                 ROPSection {
-                    MinutesField(title: "Duration", minutes: $form.duration, range: 1...120, hint: true)
+                    MinutesField(title: "Duration", minutes: $form.duration, range: 1...120)
                     Picker("Sport", selection: $form.sport) {
                         ForEach(Sports.ordered(teams: store.data.teams), id: \.self) { Text($0).tag($0) }
                     }
@@ -113,7 +113,7 @@ struct DrillEditor: View {
                 }
             }
             .ropForm()
-            .scrollDismissesKeyboard(.interactively)
+            .easyKeyboard()
             .navigationDestination(isPresented: $taggingSkills) { SkillTagPicker(store: store, sport: form.sport, selected: $form.skillTagIds) }
             .ropConfirm("Save this drill?", isPresented: $asking, ownCancel: true) {
                 if canSave { Button("Save") { save() } }

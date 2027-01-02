@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-// The controls planning is made of: minutes you type or slide, a checklist
+// The controls planning is made of: minutes you slide, step or type, a checklist
 // you type straight down, the description and coaching focus that come first
 // on every drill, and the extra settings folded away under More options.
 
@@ -13,81 +13,133 @@ enum Keyboard {
     }
 }
 
+extension View {
+    /// Two easy ways to put the keyboard away while filling in a form: tap
+    /// anywhere that isn't a field, or the button above the keys. Notes have no
+    /// return key to finish with, and a short form has nothing to scroll.
+    func easyKeyboard() -> some View {
+        scrollDismissesKeyboard(.interactively)
+            .background(TapAway())
+            .toolbar {
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    // Not "Done": the screen has one of those, and it saves.
+                    Button { Keyboard.dismiss() } label: { Image(systemName: "keyboard.chevron.compact.down") }
+                        .accessibilityLabel("Hide keyboard")
+                }
+            }
+    }
+}
+
+/// Watches the window for taps outside a field while its screen is showing.
+/// Never takes the tap, so whatever was tapped still works.
+struct TapAway: UIViewRepresentable {
+    func makeUIView(context: Context) -> Watcher { Watcher() }
+    func updateUIView(_ v: Watcher, context: Context) {}
+
+    final class Watcher: UIView, UIGestureRecognizerDelegate {
+        private lazy var tap: UITapGestureRecognizer = {
+            let t = UITapGestureRecognizer(target: self, action: #selector(tapped))
+            t.cancelsTouchesInView = false
+            t.delegate = self
+            return t
+        }()
+        override init(frame: CGRect) { super.init(frame: frame); isUserInteractionEnabled = false }
+        required init?(coder: NSCoder) { fatalError() }
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            tap.view?.removeGestureRecognizer(tap)
+            window?.addGestureRecognizer(tap)
+        }
+        @objc private func tapped() { Keyboard.dismiss() }
+        func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            var v = touch.view
+            while let now = v {
+                if now is UITextField || now is UITextView { return false }
+                v = now.superview
+            }
+            return true
+        }
+        func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith o: UIGestureRecognizer) -> Bool { true }
+    }
+}
+
 // MARK: - Minutes
 
-/// Minutes, typed on a number pad with a tap, or held and slid up or down.
+/// How long something takes: slide to get close, minus and plus to be exact,
+/// or tap the number to type it.
 struct MinutesField: View {
     let title: String
     @Binding var minutes: Int
     var range = 1...240
-    /// Says how it works, on the first one of a screen.
-    var hint = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                Text(title).foregroundStyle(ROP.ink)
-                Spacer(minLength: 12)
-                MinutesChip(title: title, minutes: $minutes, range: range)
-            }
-            if hint {
-                Text("Tap the number to type, or hold it and slide up or down.").font(.barlow(13)).foregroundStyle(ROP.textMuted)
-            }
-        }
-    }
-}
-
-struct MinutesChip: View {
-    let title: String
-    @Binding var minutes: Int
-    var range = 1...240
-    /// Off where holding already means something else (a row that can be dragged).
-    var slides = true
+    /// Off in a small pop-up, where the keyboard would cover it.
+    var types = true
+    @State private var top: Int
     @State private var text = ""
     @State private var typing = false
-    @State private var slidFrom: Int?
     @FocusState private var focused: Bool
 
-    private func set(_ m: Int) { minutes = min(max(m, range.lowerBound), range.upperBound) }
+    init(title: String, minutes: Binding<Int>, range: ClosedRange<Int> = 1...240, types: Bool = true) {
+        self.title = title; _minutes = minutes; self.range = range; self.types = types
+        _top = State(initialValue: Self.top(for: minutes.wrappedValue, range))
+    }
+
+    /// An hour covers almost everything. Longer things get a longer slider.
+    private static func top(for m: Int, _ range: ClosedRange<Int>) -> Int {
+        min(range.upperBound, m <= 60 ? 60 : m <= 120 ? 120 : range.upperBound)
+    }
+
+    private func set(_ m: Int) {
+        minutes = min(max(m, range.lowerBound), range.upperBound)
+        let needed = Self.top(for: minutes, range)
+        if needed > top { top = needed }
+    }
 
     var body: some View {
-        Group {
-            if typing { field }
-            else if slides { chip.overlay { HoldAndSlide(onTap: type, onSlide: slid) } }
-            else { chip.onTapGesture(perform: type) }
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 4) {
+                Text(title).foregroundStyle(ROP.ink).accessibilityHidden(true)
+                Spacer(minLength: 8)
+                step("minus", -1)
+                number
+                step("plus", 1)
+            }
+            Slider(value: Binding(get: { Double(min(minutes, top)) }, set: { now in
+                if typing { focused = false }
+                set(Int(now.rounded()))
+            }), in: Double(range.lowerBound)...Double(top), step: 1)
+                .tint(ROP.field)
+                .accessibilityLabel(title)
+                .accessibilityValue("\(minutes) minutes")
+            HStack {
+                Text("\(range.lowerBound)")
+                Spacer()
+                Text("\(top) min")
+            }
+            .font(.mono(11)).foregroundStyle(ROP.textDim).accessibilityHidden(true)
         }
-        .sensoryFeedback(.selection, trigger: slidFrom == nil ? nil : minutes)
-        .accessibilityElement(children: typing ? .contain : .ignore)
-        .accessibilityLabel(title)
-        .accessibilityValue("\(minutes) minutes")
-        .accessibilityHint("Double tap to type a number")
-        .accessibilityAddTraits(.isButton)
-        .accessibilityAction { type() }
-        .accessibilityAdjustableAction { set(minutes + ($0 == .increment ? 1 : -1)) }
+        .buttonStyle(.borderless)
+        .sensoryFeedback(.selection, trigger: minutes)
     }
 
-    private func type() { if !typing { text = "\(minutes)"; typing = true } }
-
-    private var chip: some View {
-        HStack(spacing: 5) {
-            Text("\(minutes) min").font(.mono(15, .medium)).monospacedDigit()
-            if slides { Image(systemName: "chevron.up.chevron.down").font(.system(size: 10, weight: .bold)) }
+    private func step(_ icon: String, _ by: Int) -> some View {
+        Button { if typing { focused = false }; set(minutes + by) } label: {
+            Image(systemName: icon).font(.system(size: 15, weight: .bold)).foregroundStyle(ROP.field)
+                .frame(width: 38, height: 38).background(ROP.fieldTint, in: Circle())
+                .frame(width: 44, height: 44).contentShape(Rectangle())
         }
-        .foregroundStyle(slidFrom == nil ? ROP.field : .white)
-        .padding(.horizontal, 12).frame(minHeight: 36)
-        .background(slidFrom == nil ? ROP.fieldTint : ROP.buttonFill, in: Capsule())
-        .scaleEffect(slidFrom == nil ? 1 : 1.15, anchor: .trailing)
-        .animation(.snappy(duration: 0.15), value: slidFrom)
-        .frame(minHeight: 44).contentShape(Rectangle())
+        .buttonRepeatBehavior(.enabled)
+        .disabled(by < 0 ? minutes <= range.lowerBound : minutes >= range.upperBound)
+        .accessibilityLabel(by < 0 ? "One minute less" : "One minute more")
     }
 
-    private var field: some View {
-        HStack(spacing: 4) {
+    @ViewBuilder private var number: some View {
+        if typing {
             TextField("0", text: $text)
-                .keyboardType(.numberPad)
-                .multilineTextAlignment(.trailing)
-                .font(.mono(15, .medium)).foregroundStyle(ROP.field)
-                .frame(width: 44)
+                .keyboardType(.numberPad).multilineTextAlignment(.center)
+                .font(.mono(18, .medium)).foregroundStyle(ROP.field)
+                .frame(width: 74, height: 38)
+                .overlay(RoundedRectangle(cornerRadius: ROP.radiusMedium).strokeBorder(ROP.field, lineWidth: 1.5))
                 .focused($focused)
                 .onAppear {
                     focused = true
@@ -96,63 +148,46 @@ struct MinutesChip: View {
                 }
                 .onChange(of: text) { _, now in if let n = Int(now), n > 0 { set(n) } }
                 .onChange(of: focused) { _, now in if !now { typing = false } }
-                .toolbar {
-                    // The number pad has no return key.
-                    if focused {
-                        ToolbarItemGroup(placement: .keyboard) {
-                            Spacer()
-                            Button("Done") { focused = false }.fontWeight(.bold)
-                        }
-                    }
-                }
-            Text("min").font(.barlow(14)).foregroundStyle(ROP.textMuted)
-        }
-        .padding(.horizontal, 12).frame(minHeight: 36)
-        .background(ROP.surface, in: Capsule())
-        .overlay(Capsule().strokeBorder(ROP.field, lineWidth: 1.5))
-        .frame(minHeight: 44)
-    }
-
-    private func slid(_ state: UIGestureRecognizer.State, _ up: CGFloat) {
-        switch state {
-        case .began: slidFrom = minutes
-        case .changed: if let from = slidFrom { set(from + Int((up / 9).rounded())) }
-        default: slidFrom = nil
+                .accessibilityLabel(title)
+        } else {
+            Button { if types { text = "\(minutes)"; typing = true } } label: {
+                Text("\(minutes) min").font(.mono(18, .medium)).monospacedDigit().foregroundStyle(ROP.field)
+                    .frame(width: 74, height: 44).lineLimit(1).minimumScaleFactor(0.7).contentShape(Rectangle())
+            }
+            .allowsHitTesting(types)
+            .accessibilityLabel("\(title), \(minutes) minutes")
+            .accessibilityHint(types ? "Type a number" : "")
         }
     }
 }
 
-/// Hold, then move up or down. UIKit's own long press, because in a list
-/// SwiftUI's loses the finger to scrolling. Reports points moved upward.
-private struct HoldAndSlide: UIViewRepresentable {
-    let onTap: () -> Void
-    let onSlide: (UIGestureRecognizer.State, CGFloat) -> Void
+/// The minutes on a row of the plan. Tap for the same controls.
+struct MinutesChip: View {
+    let title: String
+    @Binding var minutes: Int
+    @State private var open = false
 
-    func makeUIView(context: Context) -> UIView {
-        let v = UIView()
-        v.backgroundColor = .clear
-        v.isAccessibilityElement = false
-        let hold = UILongPressGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.held(_:)))
-        hold.minimumPressDuration = 0.2
-        v.addGestureRecognizer(hold)
-        v.addGestureRecognizer(UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.tapped)))
-        return v
-    }
-    func updateUIView(_ v: UIView, context: Context) { context.coordinator.parent = self }
-    func makeCoordinator() -> Coordinator { Coordinator(self) }
-
-    final class Coordinator: NSObject {
-        var parent: HoldAndSlide
-        private var start: CGFloat = 0
-        init(_ p: HoldAndSlide) { parent = p }
-
-        @objc func tapped() { parent.onTap() }
-        @objc func held(_ g: UILongPressGestureRecognizer) {
-            // In the window, since the view itself can move.
-            let y = g.location(in: nil).y
-            if g.state == .began { start = y }
-            parent.onSlide(g.state, start - y)
+    var body: some View {
+        Button { Keyboard.dismiss(); open = true } label: {
+            HStack(spacing: 5) {
+                Text("\(minutes) min").font(.mono(15, .medium)).monospacedDigit()
+                Image(systemName: "slider.horizontal.3").font(.system(size: 11, weight: .bold))
+            }
+            .foregroundStyle(open ? .white : ROP.field)
+            .padding(.horizontal, 12).frame(minHeight: 36)
+            .background(open ? ROP.buttonFill : ROP.fieldTint, in: Capsule())
+            .frame(minHeight: 44).contentShape(Rectangle())
         }
+        .buttonStyle(.borderless)
+        .popover(isPresented: $open) {
+            MinutesField(title: "Minutes", minutes: $minutes, types: false)
+                .font(.barlow(16, .medium))
+                .padding(.horizontal, 18).padding(.vertical, 12).frame(width: 320)
+                .presentationCompactAdaptation(.popover)
+        }
+        .accessibilityLabel(title)
+        .accessibilityValue("\(minutes) minutes")
+        .accessibilityHint("Changes how long it takes")
     }
 }
 

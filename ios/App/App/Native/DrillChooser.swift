@@ -25,6 +25,14 @@ struct DrillChooser: View {
     var stays = false
     /// Beside the plan on iPad.
     var inPanel = false
+    /// The library part of AddDrillsView: no bar of its own.
+    var drawer = false
+    /// Only the drawer's top is showing, so its list stays put.
+    var tucked = false
+    /// Drills for one skill category (a goal the coach tapped).
+    @Binding var category: String?
+    var onWake: () -> Void = {}
+    var onPullDown: () -> Void = {}
 
     @StateObject private var explore = ExploreModel()
     @AppStorage private var lastUsed: DrillSource
@@ -40,8 +48,11 @@ struct DrillChooser: View {
     @State private var error: String?
     @Environment(\.dismiss) private var dismiss
 
-    init(store: AppStore, sport: String?, onPick: @escaping (Drill) -> Void, stays: Bool = false, inPanel: Bool = false) {
+    init(store: AppStore, sport: String?, onPick: @escaping (Drill) -> Void, stays: Bool = false, inPanel: Bool = false,
+         drawer: Bool = false, tucked: Bool = false, category: Binding<String?> = .constant(nil),
+         onWake: @escaping () -> Void = {}, onPullDown: @escaping () -> Void = {}) {
         self.store = store; self.sport = sport; self.onPick = onPick; self.stays = stays; self.inPanel = inPanel
+        self.drawer = drawer; self.tucked = tucked; _category = category; self.onWake = onWake; self.onPullDown = onPullDown
         let key = DrillSource.key(store.userId)
         _lastUsed = AppStorage(wrappedValue: .mine, key)
         _source = State(initialValue: UserDefaults.standard.string(forKey: key).flatMap(DrillSource.init) ?? .mine)
@@ -65,6 +76,7 @@ struct DrillChooser: View {
 
     private func matches(_ d: Drill) -> Bool {
         if let skill, !tags(d).contains(skill) { return false }
+        if let category, !d.skillTagIds.contains(where: { id in lib.tags.first { $0.id == id }?.categoryId == category }) { return false }
         let q = query.trimmingCharacters(in: .whitespaces)
         return q.isEmpty || d.name.localizedCaseInsensitiveContains(q) || tags(d).contains { $0.localizedCaseInsensitiveContains(q) }
     }
@@ -102,12 +114,62 @@ struct DrillChooser: View {
     // MARK: Screen
 
     var body: some View {
-        NavigationStack {
+        Group {
+            if drawer {
+                VStack(spacing: 8) {
+                    VStack(spacing: 8) {
+                        ROPSearchField(prompt: "Search drills or skills", text: $query)
+                        ROPSegmented(items: DrillSource.allCases.map { ($0, $0.label) }, selection: $source)
+                    }
+                    .padding(.horizontal, 16)
+                    list
+                        .contentMargins(.top, 0, for: .scrollContent)
+                        .scrollDisabled(tucked)
+                        .scrollDismissesKeyboard(.immediately)
+                        .modifier(PullPastTop(action: onPullDown))
+                }
+                .onChange(of: query) { onWake() }
+                .onChange(of: source) { onWake() }
+                .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in onWake() }
+            } else {
+                NavigationStack {
+                    list
+                        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search drills or skills")
+                        .navigationTitle("Add from library")
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar {
+                            if !inPanel {
+                                let n = added.values.reduce(0, +)
+                                ToolbarItem(placement: n > 0 ? .confirmationAction : .cancellationAction) {
+                                    Button(n > 0 ? "Done (\(n))" : "Cancel") { dismiss() }
+                                }
+                            }
+                        }
+                }
+            }
+        }
+        .sensoryFeedback(.success, trigger: added)
+        .task(id: source) { if source != .mine { await explore.load(store) } }
+        .onChange(of: source) { skill = nil }
+        .onChange(of: category) { skill = nil }
+        .ropConfirm("This drill needs equipment you don\u{2019}t have", isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }), presenting: asking) { drill in
+            Button("Add with equipment") { finish(drill, haveIt: true) }
+            Button("Add anyway") { finish(drill, haveIt: false) }
+        } message: { _ in
+            Text("Missing: \(missing.map(\.name).joined(separator: ", ")). Add \(missing.count == 1 ? "it" : "them") to your equipment, or add the drill and sort out equipment later.")
+        }
+        .alert("Couldn\u{2019}t add the drill", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: { Text(error ?? "") }
+    }
+
+    private var list: some View {
             List {
                 Section {
                     VStack(spacing: 10) {
-                        ROPSegmented(items: DrillSource.allCases.map { ($0, $0.label) }, selection: $source)
-                        if !skills.isEmpty { skillMenu }
+                        if !drawer { ROPSegmented(items: DrillSource.allCases.map { ($0, $0.label) }, selection: $source) }
+                        if let category { categoryChip(category) }
+                        else if !skills.isEmpty { skillMenu }
                     }
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
@@ -126,31 +188,22 @@ struct DrillChooser: View {
                 }
             }
             .ropForm()
-            .sensoryFeedback(.success, trigger: added)
-            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search drills or skills")
-            .navigationTitle("Add from library")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                if !inPanel {
-                    let n = added.values.reduce(0, +)
-                    ToolbarItem(placement: n > 0 ? .confirmationAction : .cancellationAction) {
-                        Button(n > 0 ? "Done (\(n))" : "Cancel") { dismiss() }
-                    }
-                }
-            }
-            .task(id: source) { if source != .mine { await explore.load(store) } }
-            .onChange(of: source) { skill = nil }
-            .ropConfirm("This drill needs equipment you don\u{2019}t have", isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }), presenting: asking) { drill in
-                Button("Add with equipment") { finish(drill, haveIt: true) }
-                Button("Add anyway") { finish(drill, haveIt: false) }
-            } message: { _ in
-                Text("Missing: \(missing.map(\.name).joined(separator: ", ")). Add \(missing.count == 1 ? "it" : "them") to your equipment, or add the drill and sort out equipment later.")
-            }
-            .alert("Couldn\u{2019}t add the drill", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
-                Button("OK", role: .cancel) {}
-            } message: { Text(error ?? "") }
-        }
     }
+
+    private func categoryChip(_ id: String) -> some View {
+        Button { withAnimation(.snappy) { category = nil } } label: {
+            HStack(spacing: 7) {
+                Image(systemName: "target").font(.system(size: 13, weight: .bold))
+                Text("\(categoryName(id)) drills").font(.barlow(15, .semibold))
+                Image(systemName: "xmark").font(.system(size: 11, weight: .bold))
+            }
+            .foregroundStyle(.white).padding(.horizontal, 13).frame(minHeight: 34).background(ROP.buttonFill, in: Capsule())
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("Shows every drill again")
+    }
+    private func categoryName(_ id: String) -> String { lib.categories.first { $0.id == id }?.name ?? "Skill" }
 
     private var skills: [String] { Set(pool.flatMap(tags)).sorted() }
 
@@ -172,6 +225,9 @@ struct DrillChooser: View {
     }
 
     private var emptyMessage: String {
+        if let category, query.isEmpty {
+            return "No \(categoryName(category)) drills here. " + (source == .mine ? "Look in Public, or tag your own drills with it." : "Try another library.")
+        }
         if !query.isEmpty || skill != nil { return "No drills match." }
         switch source {
         case .mine: return "No drills in your library yet. Look in Public for ready-made ones."
@@ -288,5 +344,24 @@ private struct DrillDetails: View {
                 Text(text).font(.barlow(15)).foregroundStyle(ROP.inkSoft).multilineTextAlignment(.leading)
             }
         }
+    }
+}
+
+/// Pulling the list down past its first drill opens the plan, the way a
+/// sheet closes.
+private struct PullPastTop: ViewModifier {
+    let action: () -> Void
+    @State private var pulled = false
+    @State private var touching = false
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *) {
+            content
+                .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top < -64 } action: { _, now in
+                    pulled = now
+                    if now, touching { action() }
+                }
+                .onScrollPhaseChange { _, phase in touching = phase == .interacting }
+        } else { content }
     }
 }
